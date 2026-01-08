@@ -1,4 +1,4 @@
-module github.com/binary-jerry/polymarket-sdk
+module github.com/polymarket/go-sdk
 
 go 1.23.0
 

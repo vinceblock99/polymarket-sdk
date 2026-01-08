@@ -3,7 +3,7 @@ package gamma
 import (
 	"time"
 
-	"github.com/binary-jerry/polymarket-sdk/common"
+	"github.com/polymarket/go-sdk/common"
 )
 
 // Client Gamma API 客户端

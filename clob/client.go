@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/binary-jerry/polymarket-sdk/auth"
-	"github.com/binary-jerry/polymarket-sdk/common"
+	"github.com/polymarket/go-sdk/auth"
+	"github.com/polymarket/go-sdk/common"
 )
 
 // Client CLOB API 客户端

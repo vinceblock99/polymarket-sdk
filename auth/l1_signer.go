@@ -14,7 +14,7 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/signer/core/apitypes"
 
-	pmcommon "github.com/binary-jerry/polymarket-sdk/common"
+	pmcommon "github.com/polymarket/go-sdk/common"
 )
 
 // L1Signer L1 EIP-712 签名器

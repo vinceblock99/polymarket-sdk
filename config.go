@@ -62,6 +62,12 @@ type Config struct {
 	NegRiskCTFExchangeAddress string // NegRisk 市场交易合约
 	NegRiskAdapterAddress     string // NegRisk 适配器合约
 	CollateralAddress         string // 抵押品合约地址
+	ConditionalTokenAddress   string // 条件代币合约地址
+
+	// CTF 配置
+	RPCEndpoint     string // Polygon RPC 端点
+	BuilderEndpoint string // Polymarket Builder 端点（Gasless）
+	UseGasless      bool   // 是否使用 Gasless 模式（推荐）
 }
 
 // DefaultConfig 返回默认配置
@@ -92,6 +98,12 @@ func DefaultConfig() *Config {
 		NegRiskCTFExchangeAddress: NegRiskCTFExchangeAddress,
 		NegRiskAdapterAddress:     NegRiskAdapterAddress,
 		CollateralAddress:         CollateralAddress,
+		ConditionalTokenAddress:   ConditionalTokensAddress,
+
+		// Polygon 配置
+		RPCEndpoint:     "https://polygon-rpc.com",
+		BuilderEndpoint: "https://builder.polymarket.com",
+		UseGasless:      true, // 默认启用 Gasless 模式
 	}
 }
 

@@ -9,8 +9,8 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	polymarket "github.com/binary-jerry/polymarket-sdk"
-	"github.com/binary-jerry/polymarket-sdk/clob"
+	polymarket "github.com/polymarket/go-sdk"
+	"github.com/polymarket/go-sdk/clob"
 )
 
 func main() {

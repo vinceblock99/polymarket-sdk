@@ -11,7 +11,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	"github.com/binary-jerry/polymarket-sdk/auth"
+	"github.com/polymarket/go-sdk/auth"
 )
 
 func setupTradesTestClient(t *testing.T, handler http.HandlerFunc) (*Client, *httptest.Server) {

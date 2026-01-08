@@ -4,10 +4,11 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/binary-jerry/polymarket-sdk/auth"
-	"github.com/binary-jerry/polymarket-sdk/clob"
-	"github.com/binary-jerry/polymarket-sdk/gamma"
-	"github.com/binary-jerry/polymarket-sdk/orderbook"
+	"github.com/polymarket/go-sdk/auth"
+	"github.com/polymarket/go-sdk/clob"
+	"github.com/polymarket/go-sdk/gamma"
+	"github.com/polymarket/go-sdk/orderbook"
+	"github.com/polymarket/go-sdk/polygon"
 )
 
 // SDK Polymarket 统一 SDK
@@ -18,6 +19,7 @@ type SDK struct {
 	OrderBook *orderbook.SDK // 订单簿 (WebSocket)
 	Markets   *gamma.Client  // 市场查询 (Gamma API)
 	Trading   *clob.Client   // 交易 (CLOB API)
+	Polygon   polygon.Client // Polygon 链上操作 (Split/Merge/Redeem)
 
 	// 内部
 	l1Signer *auth.L1Signer
@@ -76,11 +78,39 @@ func NewSDK(config *Config, privateKey string) (*SDK, error) {
 		return nil, fmt.Errorf("failed to create CLOB client: %w", err)
 	}
 
+	// 创建 Polygon 客户端 (Gasless 模式，默认启用)
+	polygonConfig := &polygon.Config{
+		RPCEndpoint:             config.RPCEndpoint,
+		CTFExchangeAddress:      config.CTFExchangeAddress,
+		CollateralAddress:       config.CollateralAddress,
+		ConditionalTokenAddress: config.ConditionalTokenAddress,
+		BuilderEndpoint:         config.BuilderEndpoint,
+		ChainID:                 ChainID,
+		GasLimit:                500000,
+		GasPrice:                nil, // Auto
+	}
+
+	var polygonClient polygon.Client
+	if config.UseGasless {
+		// Gasless mode: 无需 POL, Builder 代付 gas
+		polygonClient, err = polygon.NewGaslessClient(privateKey, polygonConfig)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create Gasless Polygon client: %w", err)
+		}
+	} else {
+		// Standard mode: 需要 POL 支付 gas
+		polygonClient, err = polygon.NewStandardClient(privateKey, polygonConfig)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create Polygon client: %w", err)
+		}
+	}
+
 	return &SDK{
 		config:    config,
 		OrderBook: obSDK,
 		Markets:   gammaClient,
 		Trading:   clobClient,
+		Polygon:   polygonClient,
 		l1Signer:  l1Signer,
 	}, nil
 }

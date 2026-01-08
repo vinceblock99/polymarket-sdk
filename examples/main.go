@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/binary-jerry/polymarket-sdk/orderbook"
+	"github.com/polymarket/go-sdk/orderbook"
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/shopspring/decimal"
 )

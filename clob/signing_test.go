@@ -6,7 +6,7 @@ import (
 
 	"github.com/shopspring/decimal"
 
-	"github.com/binary-jerry/polymarket-sdk/auth"
+	"github.com/polymarket/go-sdk/auth"
 )
 
 // 测试用私钥

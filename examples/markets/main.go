@@ -6,7 +6,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/binary-jerry/polymarket-sdk/gamma"
+	"github.com/polymarket/go-sdk/gamma"
 )
 
 func main() {

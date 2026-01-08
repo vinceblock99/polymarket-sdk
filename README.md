@@ -14,7 +14,7 @@
 ## 安装
 
 ```bash
-go get github.com/binary-jerry/polymarket-sdk
+go get github.com/polymarket/go-sdk
 ```
 
 ## 快速开始
@@ -26,7 +26,7 @@ import (
     "log"
     "time"
 
-    "github.com/binary-jerry/polymarket-sdk/orderbook"
+    "github.com/polymarket/go-sdk/orderbook"
 )
 
 func main() {

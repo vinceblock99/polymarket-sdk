@@ -6,7 +6,7 @@ import (
 	"encoding/base64"
 	"net/http"
 
-	"github.com/binary-jerry/polymarket-sdk/common"
+	"github.com/polymarket/go-sdk/common"
 )
 
 // L2Signer L2 HMAC 签名器
