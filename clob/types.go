@@ -1,10 +1,53 @@
 package clob
 
 import (
+	"context"
 	"time"
 
+	"github.com/polymarket/go-sdk/auth"
 	"github.com/shopspring/decimal"
 )
+
+// Client 定义 CLOB 客户端接口
+type Client interface {
+	// 基础方法
+	GetAddress() string
+	GetCredentials() *auth.Credentials
+	SetCredentials(creds *auth.Credentials)
+	CreateOrDeriveAPICredentials(ctx context.Context) (*auth.Credentials, error)
+	DeriveAPICredentials(ctx context.Context, nonce int64) (*auth.Credentials, error)
+	GetConfig() *Config
+	GetL1Signer() *auth.L1Signer
+	GetOrderSigner() *OrderSigner
+	Close()
+
+	// 订单相关
+	CreateOrder(ctx context.Context, req *CreateOrderRequest) (*OrderResponse, error)
+	CreateOrders(ctx context.Context, reqs []*CreateOrderRequest) ([]*OrderResponse, error)
+	GetOrder(ctx context.Context, orderID string) (*Order, error)
+	GetOrders(ctx context.Context, params *OrdersQueryParams) ([]*Order, error)
+	GetOpenOrders(ctx context.Context) ([]*Order, error)
+	CancelOrder(ctx context.Context, orderID string) error
+	CancelOrders(ctx context.Context, orderIDs []string) (*CancelResponse, error)
+	CancelOrdersByMarket(ctx context.Context, marketID string) (*CancelResponse, error)
+	CancelOrdersByAsset(ctx context.Context, assetID string) (*CancelResponse, error)
+	CancelAllOrders(ctx context.Context) error
+
+	// 交易相关
+	GetTrades(ctx context.Context, params *TradesQueryParams) ([]*Trade, error)
+	GetTradesByMarket(ctx context.Context, marketID string, limit int) ([]*Trade, error)
+	GetTradesByAsset(ctx context.Context, assetID string, limit int) ([]*Trade, error)
+	GetRecentTrades(ctx context.Context, limit int) ([]*Trade, error)
+	GetTradesByTimeRange(ctx context.Context, after, before string, limit int) ([]*Trade, error)
+
+	// 账户与市场数据
+	GetBalanceAllowance(ctx context.Context, params *BalanceAllowanceParams) (*BalanceAllowance, error)
+	GetCollateralBalance(ctx context.Context) (*BalanceAllowance, error)
+	GetConditionalBalance(ctx context.Context, tokenID string) (*BalanceAllowance, error)
+	GetTickSize(ctx context.Context, tokenID string) (*TickSize, error)
+	GetPrice(ctx context.Context, tokenID string) (*PriceInfo, error)
+	GetPrices(ctx context.Context, tokenIDs []string) ([]*PriceInfo, error)
+}
 
 // OrderType 订单类型
 type OrderType string
@@ -54,30 +97,30 @@ const (
 
 // Order 订单
 type Order struct {
-	ID              string          `json:"id"`
-	OrderID         string          `json:"order_id,omitempty"`
-	Market          string          `json:"market"`
-	AssetID         string          `json:"asset_id"`
-	Side            OrderSide       `json:"side"`
-	Type            OrderType       `json:"type,omitempty"`
-	Price           decimal.Decimal `json:"price"`
-	OriginalSize    decimal.Decimal `json:"original_size"`
-	SizeMatched     decimal.Decimal `json:"size_matched"`
-	Status          OrderStatus     `json:"status"`
-	Owner           string          `json:"owner"`
-	Outcome         string          `json:"outcome,omitempty"`
+	ID           string          `json:"id"`
+	OrderID      string          `json:"order_id,omitempty"`
+	Market       string          `json:"market"`
+	AssetID      string          `json:"asset_id"`
+	Side         OrderSide       `json:"side"`
+	Type         OrderType       `json:"type,omitempty"`
+	Price        decimal.Decimal `json:"price"`
+	OriginalSize decimal.Decimal `json:"original_size"`
+	SizeMatched  decimal.Decimal `json:"size_matched"`
+	Status       OrderStatus     `json:"status"`
+	Owner        string          `json:"owner"`
+	Outcome      string          `json:"outcome,omitempty"`
 
 	// 合约相关
-	MakerAddress    string          `json:"maker_address,omitempty"`
-	Salt            string          `json:"salt,omitempty"`
-	Signature       string          `json:"signature,omitempty"`
+	MakerAddress string `json:"maker_address,omitempty"`
+	Salt         string `json:"salt,omitempty"`
+	Signature    string `json:"signature,omitempty"`
 
 	// 时间
-	CreatedAt       time.Time       `json:"created_at,omitempty"`
-	ExpiresAt       *time.Time      `json:"expiration,omitempty"`
+	CreatedAt time.Time  `json:"created_at,omitempty"`
+	ExpiresAt *time.Time `json:"expiration,omitempty"`
 
 	// 费率
-	FeeRateBps      int             `json:"fee_rate_bps,omitempty"`
+	FeeRateBps int `json:"fee_rate_bps,omitempty"`
 }
 
 // GetRemainingSize 获取剩余数量
@@ -97,17 +140,17 @@ func (o *Order) IsActive() bool {
 
 // CreateOrderRequest 创建订单请求
 type CreateOrderRequest struct {
-	TokenID       string          `json:"tokenID"`
-	Side          OrderSide       `json:"side"`
-	Price         decimal.Decimal `json:"price"`
-	Size          decimal.Decimal `json:"size"`
-	Type          OrderType       `json:"type,omitempty"`
-	ExpiresAt     int64           `json:"expiration,omitempty"`  // GTD 订单的过期时间戳
-	FeeRateBps    int             `json:"feeRateBps,omitempty"`
-	Nonce         string          `json:"nonce,omitempty"`
+	TokenID    string          `json:"tokenID"`
+	Side       OrderSide       `json:"side"`
+	Price      decimal.Decimal `json:"price"`
+	Size       decimal.Decimal `json:"size"`
+	Type       OrderType       `json:"type,omitempty"`
+	ExpiresAt  int64           `json:"expiration,omitempty"` // GTD 订单的过期时间戳
+	FeeRateBps int             `json:"feeRateBps,omitempty"`
+	Nonce      string          `json:"nonce,omitempty"`
 
 	// NegRisk 标识（内部使用）
-	IsNegRisk     bool            `json:"-"`
+	IsNegRisk bool `json:"-"`
 }
 
 // SignedOrder 已签名订单
@@ -136,12 +179,12 @@ type PostOrderRequest struct {
 
 // OrdersQueryParams 订单查询参数
 type OrdersQueryParams struct {
-	Market    string `url:"market,omitempty"`
-	AssetID   string `url:"asset_id,omitempty"`
-	Side      string `url:"side,omitempty"`
-	Status    string `url:"status,omitempty"`
-	Limit     int    `url:"limit,omitempty"`
-	Offset    int    `url:"offset,omitempty"`
+	Market  string `url:"market,omitempty"`
+	AssetID string `url:"asset_id,omitempty"`
+	Side    string `url:"side,omitempty"`
+	Status  string `url:"status,omitempty"`
+	Limit   int    `url:"limit,omitempty"`
+	Offset  int    `url:"offset,omitempty"`
 }
 
 // OrderResponse 订单响应
@@ -165,18 +208,18 @@ type Trade struct {
 	Owner           string          `json:"owner,omitempty"`
 	OrderID         string          `json:"order_id,omitempty"`
 	MatchedOrderID  string          `json:"matched_order_id,omitempty"`
-	TradeType       string          `json:"trade_type,omitempty"`  // "MAKER" 或 "TAKER"
+	TradeType       string          `json:"trade_type,omitempty"` // "MAKER" 或 "TAKER"
 	TransactionHash string          `json:"transaction_hash,omitempty"`
 }
 
 // TradesQueryParams 交易查询参数
 type TradesQueryParams struct {
-	Market    string `url:"market,omitempty"`
-	AssetID   string `url:"asset_id,omitempty"`
-	Maker     string `url:"maker,omitempty"`
-	Before    string `url:"before,omitempty"`
-	After     string `url:"after,omitempty"`
-	Limit     int    `url:"limit,omitempty"`
+	Market  string `url:"market,omitempty"`
+	AssetID string `url:"asset_id,omitempty"`
+	Maker   string `url:"maker,omitempty"`
+	Before  string `url:"before,omitempty"`
+	After   string `url:"after,omitempty"`
+	Limit   int    `url:"limit,omitempty"`
 }
 
 // BalanceAllowance 余额和授权
@@ -203,12 +246,12 @@ type BalanceAllowanceParams struct {
 
 // Position 持仓
 type Position struct {
-	TokenID     string          `json:"token_id"`
-	MarketID    string          `json:"market_id,omitempty"`
-	Outcome     string          `json:"outcome"`  // "Yes" 或 "No"
-	Size        decimal.Decimal `json:"size"`
-	AvgPrice    decimal.Decimal `json:"avg_price,omitempty"`
-	Value       decimal.Decimal `json:"value,omitempty"`
+	TokenID  string          `json:"token_id"`
+	MarketID string          `json:"market_id,omitempty"`
+	Outcome  string          `json:"outcome"` // "Yes" 或 "No"
+	Size     decimal.Decimal `json:"size"`
+	AvgPrice decimal.Decimal `json:"avg_price,omitempty"`
+	Value    decimal.Decimal `json:"value,omitempty"`
 }
 
 // CancelOrderRequest 取消订单请求
@@ -225,7 +268,7 @@ type BatchCancelRequest struct {
 
 // CancelResponse 取消订单响应
 type CancelResponse struct {
-	Canceled []string `json:"canceled,omitempty"`
+	Canceled    []string `json:"canceled,omitempty"`
 	NotCanceled []string `json:"not_canceled,omitempty"`
 }
 

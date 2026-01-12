@@ -12,7 +12,10 @@ const sdkTestPrivateKey = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784
 
 func TestNewSDK(t *testing.T) {
 	// Test with nil config
-	sdk, err := NewSDK(nil, sdkTestPrivateKey)
+	cfg := DefaultConfig()
+	cfg.DisablePolygon = true
+
+	sdk, err := NewSDK(cfg, sdkTestPrivateKey)
 	if err != nil {
 		t.Fatalf("NewSDK() error: %v", err)
 	}
@@ -35,8 +38,9 @@ func TestNewSDK(t *testing.T) {
 
 func TestNewSDKWithConfig(t *testing.T) {
 	config := &Config{
-		GammaEndpoint: "https://custom-gamma.example.com",
-		CLOBEndpoint:  "https://custom-clob.example.com",
+		GammaEndpoint:  "https://custom-gamma.example.com",
+		CLOBEndpoint:   "https://custom-clob.example.com",
+		DisablePolygon: true,
 	}
 
 	sdk, err := NewSDK(config, sdkTestPrivateKey)
@@ -95,7 +99,10 @@ func TestNewPublicSDKWithConfig(t *testing.T) {
 }
 
 func TestNewTradingSDK(t *testing.T) {
-	sdk, err := NewTradingSDK(nil, sdkTestPrivateKey, nil)
+	cfg := DefaultConfig()
+	cfg.DisablePolygon = true
+
+	sdk, err := NewTradingSDK(cfg, sdkTestPrivateKey, nil)
 	if err != nil {
 		t.Fatalf("NewTradingSDK() error: %v", err)
 	}
@@ -113,7 +120,10 @@ func TestNewTradingSDKWithCredentials(t *testing.T) {
 		Passphrase: "test-passphrase",
 	}
 
-	sdk, err := NewTradingSDK(nil, sdkTestPrivateKey, creds)
+	cfg := DefaultConfig()
+	cfg.DisablePolygon = true
+
+	sdk, err := NewTradingSDK(cfg, sdkTestPrivateKey, creds)
 	if err != nil {
 		t.Fatalf("NewTradingSDK() error: %v", err)
 	}
@@ -229,7 +239,10 @@ func TestPublicSDKSetCredentials(t *testing.T) {
 
 func TestSDKIsTradingEnabled(t *testing.T) {
 	// Full SDK should have trading enabled
-	sdk, _ := NewSDK(nil, sdkTestPrivateKey)
+	cfg := DefaultConfig()
+	cfg.DisablePolygon = true
+
+	sdk, _ := NewSDK(cfg, sdkTestPrivateKey)
 	defer sdk.Close()
 
 	if !sdk.IsTradingEnabled() {
@@ -258,7 +271,10 @@ func TestSDKCreateOrDeriveAPICredentialsWithoutTrading(t *testing.T) {
 }
 
 func TestSDKComponentsIndependence(t *testing.T) {
-	sdk, _ := NewSDK(nil, sdkTestPrivateKey)
+	cfg := DefaultConfig()
+	cfg.DisablePolygon = true
+
+	sdk, _ := NewSDK(cfg, sdkTestPrivateKey)
 	defer sdk.Close()
 
 	// Each component should be accessible independently
@@ -269,8 +285,9 @@ func TestSDKComponentsIndependence(t *testing.T) {
 
 func TestSDKConfigAppliedToComponents(t *testing.T) {
 	config := &Config{
-		GammaEndpoint: "https://custom-gamma.example.com",
-		CLOBEndpoint:  "https://custom-clob.example.com",
+		GammaEndpoint:  "https://custom-gamma.example.com",
+		CLOBEndpoint:   "https://custom-clob.example.com",
+		DisablePolygon: true,
 	}
 
 	sdk, _ := NewSDK(config, sdkTestPrivateKey)
@@ -286,7 +303,10 @@ func TestSDKConfigAppliedToComponents(t *testing.T) {
 }
 
 func TestSDKMultipleClose(t *testing.T) {
-	sdk, _ := NewSDK(nil, sdkTestPrivateKey)
+	cfg := DefaultConfig()
+	cfg.DisablePolygon = true
+
+	sdk, _ := NewSDK(cfg, sdkTestPrivateKey)
 	// Multiple closes should not panic
 	sdk.Close()
 	sdk.Close()

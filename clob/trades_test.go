@@ -14,7 +14,7 @@ import (
 	"github.com/polymarket/go-sdk/auth"
 )
 
-func setupTradesTestClient(t *testing.T, handler http.HandlerFunc) (*Client, *httptest.Server) {
+func setupTradesTestClient(t *testing.T, handler http.HandlerFunc) (Client, *httptest.Server) {
 	server := httptest.NewServer(handler)
 
 	config := &Config{
@@ -33,7 +33,7 @@ func setupTradesTestClient(t *testing.T, handler http.HandlerFunc) (*Client, *ht
 		Passphrase: "test-passphrase",
 	}
 
-	client, err := NewClientWithCredentials(config, ordersTestPrivKey, creds)
+	client, err := NewClobClientWithCredentials(config, ordersTestPrivKey, creds)
 	if err != nil {
 		t.Fatalf("Failed to create client: %v", err)
 	}

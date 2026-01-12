@@ -6,7 +6,7 @@ import (
 )
 
 // GetTrades 获取交易历史
-func (c *Client) GetTrades(ctx context.Context, params *TradesQueryParams) ([]*Trade, error) {
+func (c *ClobClient) GetTrades(ctx context.Context, params *TradesQueryParams) ([]*Trade, error) {
 	if err := c.ensureCredentials(ctx); err != nil {
 		return nil, fmt.Errorf("failed to ensure credentials: %w", err)
 	}
@@ -31,7 +31,7 @@ func (c *Client) GetTrades(ctx context.Context, params *TradesQueryParams) ([]*T
 }
 
 // GetTradesByMarket 获取指定市场的交易
-func (c *Client) GetTradesByMarket(ctx context.Context, marketID string, limit int) ([]*Trade, error) {
+func (c *ClobClient) GetTradesByMarket(ctx context.Context, marketID string, limit int) ([]*Trade, error) {
 	if marketID == "" {
 		return nil, fmt.Errorf("market ID is required")
 	}
@@ -49,7 +49,7 @@ func (c *Client) GetTradesByMarket(ctx context.Context, marketID string, limit i
 }
 
 // GetTradesByAsset 获取指定资产的交易
-func (c *Client) GetTradesByAsset(ctx context.Context, assetID string, limit int) ([]*Trade, error) {
+func (c *ClobClient) GetTradesByAsset(ctx context.Context, assetID string, limit int) ([]*Trade, error) {
 	if assetID == "" {
 		return nil, fmt.Errorf("asset ID is required")
 	}
@@ -67,7 +67,7 @@ func (c *Client) GetTradesByAsset(ctx context.Context, assetID string, limit int
 }
 
 // GetRecentTrades 获取最近的交易
-func (c *Client) GetRecentTrades(ctx context.Context, limit int) ([]*Trade, error) {
+func (c *ClobClient) GetRecentTrades(ctx context.Context, limit int) ([]*Trade, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -80,7 +80,7 @@ func (c *Client) GetRecentTrades(ctx context.Context, limit int) ([]*Trade, erro
 }
 
 // GetTradesByTimeRange 获取指定时间范围的交易
-func (c *Client) GetTradesByTimeRange(ctx context.Context, after, before string, limit int) ([]*Trade, error) {
+func (c *ClobClient) GetTradesByTimeRange(ctx context.Context, after, before string, limit int) ([]*Trade, error) {
 	if limit <= 0 {
 		limit = 100
 	}

@@ -16,7 +16,7 @@ import (
 
 const ordersTestPrivKey = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
-func setupTestClient(t *testing.T, handler http.HandlerFunc) (*Client, *httptest.Server) {
+func setupTestClient(t *testing.T, handler http.HandlerFunc) (Client, *httptest.Server) {
 	server := httptest.NewServer(handler)
 
 	config := &Config{
@@ -35,7 +35,7 @@ func setupTestClient(t *testing.T, handler http.HandlerFunc) (*Client, *httptest
 		Passphrase: "test-passphrase",
 	}
 
-	client, err := NewClientWithCredentials(config, ordersTestPrivKey, creds)
+	client, err := NewClobClientWithCredentials(config, ordersTestPrivKey, creds)
 	if err != nil {
 		t.Fatalf("Failed to create client: %v", err)
 	}

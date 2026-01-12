@@ -68,6 +68,7 @@ type Config struct {
 	RPCEndpoint     string // Polygon RPC 端点
 	BuilderEndpoint string // Polymarket Relayer 端点（Gasless）- 实际映射到 RelayerURL (https://relayer-v2.polymarket.com)
 	UseGasless      bool   // 是否使用 Gasless 模式（推荐）
+	DisablePolygon  bool   // 测试/离线场景下跳过 Polygon 客户端初始化
 }
 
 // DefaultConfig 返回默认配置
@@ -104,6 +105,7 @@ func DefaultConfig() *Config {
 		RPCEndpoint:     "https://polygon-rpc.com",
 		BuilderEndpoint: "https://relayer-v2.polymarket.com", // Relayer endpoint for gasless transactions
 		UseGasless:      true,                                // 默认启用 Gasless 模式
+		DisablePolygon:  false,
 	}
 }
 
