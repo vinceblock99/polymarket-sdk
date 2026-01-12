@@ -172,4 +172,3 @@ go run examples/trading/main.go
 ### 文档资源
 *   [认证鉴权详解 (Auth & Methods)](./zDocs/AUTH_AND_METHODS.md)
 *   [Gasless 交易指南](./zDocs/GASLESS_TRANSACTIONS.md)
-*   [版本更新日志](./zDocs/UPDATE_SUMMARY_2026-01-12.md)
