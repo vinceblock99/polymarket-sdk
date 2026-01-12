@@ -43,9 +43,9 @@ type Config struct {
 	WSEndpoint    string // WebSocket 端点
 
 	// HTTP 配置
-	HTTPTimeout   time.Duration // HTTP 请求超时
-	MaxRetries    int           // 最大重试次数
-	RetryDelayMs  int           // 重试间隔（毫秒）
+	HTTPTimeout  time.Duration // HTTP 请求超时
+	MaxRetries   int           // 最大重试次数
+	RetryDelayMs int           // 重试间隔（毫秒）
 
 	// WebSocket 配置（订单簿）
 	MaxTokensPerConn     int // 每个连接最大 token 数
@@ -66,7 +66,7 @@ type Config struct {
 
 	// CTF 配置
 	RPCEndpoint     string // Polygon RPC 端点
-	BuilderEndpoint string // Polymarket Builder 端点（Gasless）
+	BuilderEndpoint string // Polymarket Relayer 端点（Gasless）- 实际映射到 RelayerURL (https://relayer-v2.polymarket.com)
 	UseGasless      bool   // 是否使用 Gasless 模式（推荐）
 }
 
@@ -102,8 +102,8 @@ func DefaultConfig() *Config {
 
 		// Polygon 配置
 		RPCEndpoint:     "https://polygon-rpc.com",
-		BuilderEndpoint: "https://builder.polymarket.com",
-		UseGasless:      true, // 默认启用 Gasless 模式
+		BuilderEndpoint: "https://relayer-v2.polymarket.com", // Relayer endpoint for gasless transactions
+		UseGasless:      true,                                // 默认启用 Gasless 模式
 	}
 }
 

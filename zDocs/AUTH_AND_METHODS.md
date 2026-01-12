@@ -4,7 +4,6 @@
 
 本文档整合了 Polymarket CLOB 的认证架构、PrivateKey/API 凭证的作用，以及所有可用方法（L1/L2/Public）的完整说明。
 
-**生成日期**: 2026-01-08  
 **参考文档**: 
 - [Polymarket CLOB L1 Methods](https://docs.polymarket.com/developers/CLOB/clients/methods-l1)
 - [Polymarket CLOB L2 Methods](https://docs.polymarket.com/developers/CLOB/clients/methods-l2)
@@ -642,7 +641,3 @@ nonce := time.Now().Unix()
 5. **市场查询**: 使用 Public Methods（无需认证）
 
 ---
-
-**文档版本**: v1.0  
-**最后更新**: 2026-01-08  
-**维护者**: Claude Code

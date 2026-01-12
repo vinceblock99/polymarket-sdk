@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/polymarket/go-sdk/auth"
 	"github.com/polymarket/go-sdk/clob"
 	"github.com/polymarket/go-sdk/gamma"
@@ -81,10 +82,10 @@ func NewSDK(config *Config, privateKey string) (*SDK, error) {
 	// 创建 Polygon 客户端 (Gasless 模式，默认启用)
 	polygonConfig := &polygon.Config{
 		RPCEndpoint:             config.RPCEndpoint,
-		CTFExchangeAddress:      config.CTFExchangeAddress,
-		CollateralAddress:       config.CollateralAddress,
-		ConditionalTokenAddress: config.ConditionalTokenAddress,
-		BuilderEndpoint:         config.BuilderEndpoint,
+		CTFExchangeAddress:      common.HexToAddress(config.CTFExchangeAddress),
+		CollateralAddress:       common.HexToAddress(config.CollateralAddress),
+		ConditionalTokenAddress: common.HexToAddress(config.ConditionalTokenAddress),
+		RelayerURL:              config.BuilderEndpoint, // Legacy field mapping to RelayerURL
 		ChainID:                 ChainID,
 		GasLimit:                500000,
 		GasPrice:                nil, // Auto

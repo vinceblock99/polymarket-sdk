@@ -159,8 +159,7 @@ func (c *StandardClient) getOutcomeTokenIDs(conditionID common.Hash) (*big.Int, 
 
 	// This is a simplified placeholder
 	// Actual implementation requires proper Solidity keccak256 and encodePacked
-
-	parentCollectionID := common.Hash{} // Empty for simple splits
+	// parentCollectionID would be common.Hash{} for simple splits
 
 	// Placeholder calculation - INCORRECT
 	// Real implementation needs exact Solidity encoding

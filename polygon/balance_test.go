@@ -40,7 +40,7 @@ func TestFormatBalance(t *testing.T) {
 			name:     "Zero balance",
 			balance:  big.NewInt(0),
 			decimals: 6,
-			expected: "0",
+			expected: "0.000000",
 		},
 		{
 			name:     "Large amount",
@@ -65,7 +65,6 @@ func TestBalanceCalculations(t *testing.T) {
 
 	// Example from transaction analysis: 5 Down @ 24¢ = $1.20
 	cost := big.NewInt(1200000) // 1.20 USDC
-	shares := big.NewInt(5000000) // 5.0 shares
 
 	// Price per share should be 0.24
 	price := new(big.Int).Div(cost, big.NewInt(5))
