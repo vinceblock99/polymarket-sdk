@@ -1,533 +1,175 @@
 # Polymarket Go SDK
 
-一个完整的 Go 语言 SDK，用于与 Polymarket 预测市场交互，支持实时订单簿、市场数据查询、交易和链上操作。
+一个完整的 Go 语言 SDK，用于与 Polymarket 预测市场交互，涵盖实时行情、市场数据、交易执行及链上操作。
 
-## 架构设计
+## 项目结构
 
-### 模块结构
-
-```
+```text
 polymarket-sdk/
 ├── sdk.go              # 统一 SDK 入口
-├── config.go           # 全局配置和常量
-├── common/             # 公共模块
-│   ├── errors.go       # 统一错误定义
-│   ├── http.go         # HTTP 客户端封装
-│   └── utils.go        # 工具函数
-├── auth/               # 认证模块
-│   ├── l1_signer.go    # L1 EIP-712 签名
-│   ├── l2_signer.go    # L2 HMAC 签名
-│   └── credentials.go  # 凭证管理
-├── orderbook/          # 订单簿模块（WebSocket）
-│   ├── sdk.go          # 订单簿 SDK
-│   ├── manager.go      # 订单簿管理器
-│   ├── ws_pool.go      # WebSocket 连接池
-│   └── ws_client.go    # WebSocket 客户端
-├── gamma/              # Gamma API（市场数据）
-│   ├── client.go       # Gamma 客户端
-│   └── markets.go      # 市场查询方法
-├── clob/               # CLOB 交易模块
-│   ├── client.go       # CLOB 客户端
-│   ├── orders.go       # 订单操作
-│   ├── account.go      # 账户查询
-│   └── trades.go       # 交易历史
-└── polygon/            # Polygon 链上操作
-    ├── client.go       # Polygon 客户端
-    ├── split.go        # Split 操作
-    ├── merge.go        # Merge 操作
-    ├── redeem.go       # Redeem 操作
-    └── gasless.go      # Gasless 模式
+├── config.go           # 全局配置
+├── auth/               # 认证模块 (L1 EIP-712 / L2 HMAC)
+├── market/             # 市场数据模块 (Public API)
+├── orderbook/          # 订单簿模块 (WebSocket)
+├── trading/            # 交易模块 (CLOB API)
+├── polygon/            # 链上操作模块 (USDC/CTF)
+├── common/             # 公共工具与错误定义
+└── examples/           # 使用示例代码
 ```
 
-## 模块功能
+## 架构概览
 
-### OrderBook - 实时订单簿
+SDK 采用模块化设计，统一入口 `NewSDK` 自动初始化各子模块：
 
-**功能**: 通过 WebSocket 实时订阅订单簿数据，支持多 token 并发订阅。
+```go
+sdk, _ := polymarket.NewSDK(config, privateKey)
+// sdk.Market    - 市场数据 (Public)
+// sdk.OrderBook - 实时行情 (Public WebSocket)
+// sdk.Trading   - 交易执行 (L2 Auth)
+// sdk.Polygon   - 链上操作 (L1 Auth / Gasless)
+// Auth 模块虽然主要由 Trading 内部调用，但也可用于独立的签名和凭证管理
+```
 
-**核心能力**:
-- 实时订单簿快照和增量更新
-- 自动连接池管理（每连接最多 50 个 token，自动分片）
-- 指数退避自动重连机制
-- 惰性排序优化（仅查询时排序，提升性能）
-- 最优价格查询（Best Bid/Ask）
-- 深度查询（指定深度的买卖盘）
-- 扫描查询（价格区间内的订单）
-- 更新通知（通过 channel 推送）
+## 模块功能说明
 
-**适用场景**: 价格监控、套利检测、做市策略
+### 1. Market 模块
+> 提供市场元数据查询，无需认证。
 
-### Markets - 市场数据查询
+| 功能 | 方法示例 | 说明 |
+| :--- | :--- | :--- |
+| **市场列表** | `GetActiveMarkets`, `GetNewMarkets` | 获取活跃或最新市场 |
+| **市场详情** | `GetMarket`, `GetMarketBySlug` | 获取单个市场详细信息 |
+| **筛选搜索** | `GetMarketsByTag`, `GetMarketsBySearch` | 按标签或关键词搜索 |
 
-**功能**: 通过 Gamma API 查询市场信息，无需认证。
+*接口定义参考: `market/types.go` - `MarketAPI`*
 
-**核心能力**:
-- 获取活跃市场列表
-- 获取市场详情（问题、选项、流动性等）
-- 搜索市场（关键词搜索）
-- 按分类查询市场
-- 获取市场 token 信息（YES/NO token ID）
+### 2. OrderBook 模块
+> 维护本地实时订单簿，无需认证。
 
-**适用场景**: 市场发现、数据分析、策略研究
+| 功能 | 方法示例 | 说明 |
+| :--- | :--- | :--- |
+| **订阅** | `Subscribe([]string{tokenID})` | 订阅 Token 实时更新 |
+| **最优价** | `GetBestBid`, `GetBestAsk`, `GetBBO` | 获取最佳买卖价及量 |
+| **计算** | `GetMidPrice`, `GetSpread` | 计算中间价和价差 |
+| **深度** | `GetDepth(tokenID, depth)` | 获取指定深度的买卖盘 |
+| **模拟** | `SimulateBuyAsks`, `ScanAsksBelow` | 模拟吃单成本计算 |
 
-### Trading - 交易操作
+*接口定义参考: `orderbook/types.go` - `ClientAPI`*
 
-**功能**: 通过 CLOB API 进行订单管理，需要 L2 认证。
+### 3. Trading 模块
+> 核心交易功能，需 L2 (API Key) 认证。SDK 会自动处理签名。
 
-**核心能力**:
-- 创建订单（GTC/GTD/FOK/FAK）
-- 取消订单
-- 查询订单状态
-- 查询订单历史
-- 查询交易历史
-- 查询账户余额和持仓
-- 创建/衍生 API 凭证
+| 功能 | 方法示例 | 说明 |
+| :--- | :--- | :--- |
+| **下单** | `CreateOrder` | 创建并提交订单 (GTC/FOK/GTD) |
+| **撤单** | `CancelOrder`, `CancelAllOrders` | 撤销指定或全部订单 |
+| **账户** | `GetBalanceAllowance` | 查询 USDC/Token 余额 |
+| **历史** | `GetTrades` | 查询历史成交记录 |
 
-**适用场景**: 自动化交易、策略执行、订单管理
+*接口定义参考: `trading/types.go` - `Client` (interface)*
 
-### Polygon - 链上操作
+### 4. Polygon 模块
+> 链上合约交互，需 L1 (私钥) 认证。支持 Gasless 模式。
 
-**功能**: 直接与 Polygon 链上 CTF Exchange 合约交互，支持条件代币操作。
+| 功能 | 方法示例 | 说明 |
+| :--- | :--- | :--- |
+| **铸造** | `SplitPosition` | USDC → YES + NO |
+| **销毁** | `MergePosition` | YES + NO → USDC |
+| **赎回** | `RedeemPosition` | 结算后兑换获胜 Token |
+| **配置** | `EnableGasless` | 默认启用 Relayer 代付 Gas |
 
-**核心能力**:
-- **Split**: USDC → YES + NO 条件代币（做市、套利）
-- **Merge**: YES + NO → USDC（提前退出、平仓）
-- **Redeem**: 获胜代币 → USDC（市场结算后）
-- 余额查询（POL、USDC、条件代币）
-- Gasless 模式（无需 POL，Builder 代付 gas）
+*接口定义参考: `polygon/types.go` - `Client` (interface)*
 
-**适用场景**: 做市策略、套利策略、对冲策略、高频交易
+### 5. Auth 模块
+> 基础认证服务，负责签名和凭证管理。通常由 SDK 自动处理，但也可独立使用。
 
-### Auth - 认证系统
+| 功能 | 方法示例 | 说明 |
+| :--- | :--- | :--- |
+| **L1 签名** | `NewL1Signer` | 创建 EIP-712 签名器 (私钥操作) |
+| **L2 签名** | `NewL2Signer` | 创建 HMAC 签名器 (API 请求鉴权) |
+| **凭证管理** | `CreateAPIKey`, `DeriveAPIKey` | 生成随机或确定性 API 凭证 |
+| **结构定义** | `Credentials` | 定义 API Key, Secret, Passphrase 结构 |
 
-**功能**: 提供 L1 和 L2 双重认证机制。
+*接口定义参考: `auth/signer.go`, `auth/credentials.go`*
 
-**核心能力**:
-- **L1 认证**: EIP-712 结构化数据签名，用于创建 API 凭证和签名订单
-- **L2 认证**: HMAC-SHA256 签名，用于 API 请求认证
-- 凭证管理（创建、衍生、存储）
+---
 
-## 功能特性
+## 快速开始
 
-- ✅ **实时订单簿** - WebSocket 实时订阅，自动连接池管理
-- ✅ **市场数据查询** - Gamma API 完整支持
-- ✅ **交易操作** - 订单创建、取消、查询，支持多种订单类型
-- ✅ **链上操作** - Split/Merge/Redeem，支持 Gasless 模式
-- ✅ **双重认证** - L1 (EIP-712) 和 L2 (HMAC-SHA256)
-- 🔥 **Gasless 模式** - 无需持有 POL，节省 gas 成本
-- 🔄 **自动重连** - 指数退避重连机制
-- 🛡️ **线程安全** - 所有 API 并发安全
-- 🎯 **高精度计算** - 使用 decimal 库避免浮点精度问题
-
-## 安装
-
+### 安装
 ```bash
 go get github.com/polymarket/go-sdk
 ```
 
-## 快速开始
+### 初始化
 
-### 公开 SDK（无需私钥）
-
+**1. 公开模式 (仅查询)**
+无需私钥，仅可用 `Market` 和 `OrderBook` 模块。
 ```go
-package main
+config := polymarket.DefaultConfig()
+sdk := polymarket.NewPublicSDK(config)
+defer sdk.Close()
 
-import (
-    "context"
-    "log"
-    "time"
-    
-    "github.com/polymarket/go-sdk"
-)
-
-func main() {
-    // 创建公开 SDK（仅查询功能）
-    sdk := polymarket.NewPublicSDK(nil)
-    defer sdk.Close()
-
-    ctx := context.Background()
-
-    // 查询市场
-    markets, _ := sdk.Markets.GetActiveMarkets(ctx, 10)
-    for _, market := range markets {
-        log.Printf("市场: %s", market.Question)
-    }
-
-    // 订阅订单簿
-    tokenIDs := []string{"your-token-id"}
-    sdk.OrderBook.Subscribe(tokenIDs)
-    
-    // 等待初始化
-    for !sdk.OrderBook.IsAllInitialized() {
-        time.Sleep(100 * time.Millisecond)
-    }
-    
-    // 查询最优价格
-    bestBid, _ := sdk.OrderBook.GetBestBid(tokenIDs[0])
-    bestAsk, _ := sdk.OrderBook.GetBestAsk(tokenIDs[0])
-    log.Printf("最优买价: %s @ %s", bestBid.Size, bestBid.Price)
-    log.Printf("最优卖价: %s @ %s", bestAsk.Size, bestAsk.Price)
-}
+// 查询市场
+markets, _ := sdk.Market.GetActiveMarkets(ctx, 10)
 ```
 
-### 完整 SDK（需要私钥）
-
+**2. 完整模式 (交易 + 链上)**
+需提供私钥，可用所有模块。
 ```go
-package main
-
-import (
-	"context"
-	"log"
-	"math/big"
-	"os"
-
-	"github.com/polymarket/go-sdk"
-	"github.com/polymarket/go-sdk/trading"
-	"github.com/ethereum/go-ethereum/common"
-)
-
-func main() {
-	privateKey := os.Getenv("PRIVATE_KEY")
-
-	// 创建完整 SDK
-	sdk, err := polymarket.NewSDK(nil, privateKey)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer sdk.Close()
-
-	ctx := context.Background()
-	log.Printf("钱包地址: %s", sdk.GetAddress())
-
-	// 1. 创建 API 凭证
-	creds, _ := sdk.CreateOrDeriveAPICredentials(ctx)
-
-	// 2. 查询余额
-	balance, _ := sdk.Trading.GetCollateralBalance(ctx)
-	log.Printf("USDC 余额: %s", balance.Balance)
-
-	// 3. 创建订单
-	order, _ := sdk.Trading.CreateOrder(ctx, &clob.CreateOrderRequest{
-		TokenID: "token-id",
-		Side:    "BUY",
-		Size:    "1.0",
-		Price:   "0.50",
-		Type:    "GTC",
-	})
-
-	// 4. Split 操作
-	conditionID := common.HexToHash("0x...")
-	amount := big.NewInt(1000000) // 1.0 USDC
-	receipt, _ := sdk.Polygon.SplitPosition(conditionID, amount)
-	log.Printf("Split 成功: %s", receipt.TxHash.Hex())
-}
-```
-
-## SDK 初始化
-
-### 公开 SDK
-
-```go
-sdk := polymarket.NewPublicSDK(nil)
-// 可用: sdk.OrderBook, sdk.Markets
-```
-
-### 完整 SDK
-
-```go
+privateKey := os.Getenv("PRIVATE_KEY")
 sdk, err := polymarket.NewSDK(nil, privateKey)
-// 可用: sdk.OrderBook, sdk.Markets, sdk.Trading, sdk.Polygon
-```
-
-### 带凭证的交易 SDK
-
-```go
-creds := &auth.Credentials{
-    APIKey:     "your-api-key",
-    Secret:     "your-secret",
-    Passphrase: "your-passphrase",
+if err != nil {
+    log.Fatal(err)
 }
-sdk, err := polymarket.NewTradingSDK(nil, privateKey, creds)
+defer sdk.Close()
+
+// 首次使用自动创建/衍生 API 凭证
+creds, _ := sdk.Trading.CreateOrDeriveAPICredentials(ctx)
 ```
 
-## 使用示例
-
-### OrderBook - 实时订单簿
+### 配置说明 (Config)
 
 ```go
-// 订阅 token 列表
-tokenIDs := []string{"token1", "token2"}
-sdk.OrderBook.Subscribe(tokenIDs)
-
-// 等待初始化
-for !sdk.OrderBook.IsAllInitialized() {
-    time.Sleep(100 * time.Millisecond)
-}
-
-// 查询最优价格
-bestBid, _ := sdk.OrderBook.GetBestBid(tokenID)
-bestAsk, _ := sdk.OrderBook.GetBestAsk(tokenID)
-
-// 获取深度
-bids, asks, _ := sdk.OrderBook.GetDepth(tokenID, 10)
-
-// 监听更新
-for update := range sdk.OrderBook.Updates() {
-    log.Printf("Token %s 更新: %s", update.TokenID, update.EventType)
-}
-```
-
-### Markets - 市场数据查询
-
-```go
-ctx := context.Background()
-
-// 获取活跃市场
-markets, _ := sdk.Markets.GetActiveMarkets(ctx, 10)
-
-// 获取市场详情
-market, _ := sdk.Markets.GetMarket(ctx, "market-slug")
-
-// 搜索市场
-results, _ := sdk.Markets.SearchMarkets(ctx, "bitcoin")
-```
-
-### Trading - 交易操作
-
-```go
-ctx := context.Background()
-
-// 创建订单
-order, _ := sdk.Trading.CreateOrder(ctx, &clob.CreateOrderRequest{
-    TokenID: "token-id",
-    Side:    "BUY",
-    Size:    "1.0",
-    Price:   "0.50",
-    Type:    "GTC", // GTC, GTD, FOK, FAK
-})
-
-// 查询订单
-order, _ := sdk.Trading.GetOrder(ctx, order.ID)
-
-// 取消订单
-_ = sdk.Trading.CancelOrder(ctx, order.ID)
-
-// 查询交易历史
-trades, _ := sdk.Trading.GetTrades(ctx, &clob.GetTradesParams{
-    Market: "market-slug",
-})
-```
-
-### Polygon - 链上操作
-
-```go
-ctx := context.Background()
-conditionID := common.HexToHash("0x...")
-address := common.HexToAddress(sdk.GetAddress())
-
-// 查询余额
-usdcBalance, _ := sdk.Polygon.GetUSDCBalance(address)
-polBalance, _ := sdk.Polygon.GetPOLBalance()
-
-// Split: 1 USDC → 1 YES + 1 NO
-amount := big.NewInt(1000000) // 1.0 USDC
-receipt, _ := sdk.Polygon.SplitPosition(conditionID, amount)
-
-// Merge: 1 YES + 1 NO → 1 USDC
-receipt, _ := sdk.Polygon.MergePosition(conditionID, amount)
-
-// Redeem: 获胜代币 → USDC
-indexSets := []*big.Int{big.NewInt(1)} // YES = 1, NO = 2
-receipt, _ := sdk.Polygon.RedeemPosition(conditionID, indexSets)
-```
-
-### Gasless 模式
-
-```go
-import "github.com/polymarket/go-sdk/polygon"
-
-// SDK 默认启用 Gasless 模式
-// 无需持有 POL，Polymarket Builder 代付 gas 费
-
-if gaslessClient, ok := sdk.Polygon.(*polygon.GaslessClient); ok {
-    response, _ := gaslessClient.SplitPositionGasless(conditionID, amount)
-    // Gas 费: $0 ✅
-}
-
-// 禁用 Gasless（需要 POL）
-config := polymarket.DefaultConfig()
-config.UseGasless = false
-sdk, _ := polymarket.NewSDK(config, privateKey)
-```
-
-## 认证系统
-
-Polymarket 使用双重认证机制：
-
-**L1 认证** (EIP-712): 用于创建 API 凭证和签名订单
-```go
-l1Signer, _ := auth.NewL1Signer(privateKey, 137)
-creds, _ := l1Signer.CreateAPICredentials(ctx, clobEndpoint)
-```
-
-**L2 认证** (HMAC-SHA256): 用于 API 请求认证
-```go
-l2Signer := auth.NewL2Signer(address, creds)
-headers, _ := l2Signer.GetAuthHeaders("POST", "/orders", body)
-```
-
-**完整流程**:
-```
-私钥 → L1Signer → EIP-712 签名 → POST /auth/api-key → Credentials
-Credentials → L2Signer → HMAC-SHA256 → API 请求头
-```
-
-## 配置
-
-### 默认配置
-
-```go
-config := polymarket.DefaultConfig()
-// 默认值：
-// - Gamma API: https://gamma-api.polymarket.com
-// - CLOB API: https://clob.polymarket.com
-// - WebSocket: wss://ws-subscriptions-trading.polymarket.com/ws/market
-// - Polygon RPC: https://polygon-rpc.com
-// - Gasless: true
-```
-
-### 自定义配置
-
-```go
-config := &polymarket.Config{
+type Config struct {
     // API 端点
-    GammaEndpoint: "https://market-api.polymarket.com",
-    CLOBEndpoint:  "https://trading.polymarket.com",
-    WSEndpoint:    "wss://ws-subscriptions-trading.polymarket.com/ws/market",
+    GammaEndpoint string // Market 数据 API
+    CLOBEndpoint  string // 交易 API
+    WSEndpoint    string // 行情 WebSocket
+
+    // 策略配置
+    HTTPTimeout  time.Duration
+    MaxRetries   int
     
-    // HTTP 配置
-    HTTPTimeout:   30 * time.Second,
-    MaxRetries:    3,
-    RetryDelayMs:  1000,
-    
-    // WebSocket 配置
-    MaxTokensPerConn:     50,
-    ReconnectMinInterval: 1000,
-    ReconnectMaxInterval: 30000,
-    ReconnectMaxAttempts: 0, // 0 = 无限重连
-    
-    // Polygon 配置
-    RPCEndpoint:     "https://polygon-rpc.com",
-    BuilderEndpoint: "https://builder.polymarket.com",
-    UseGasless:      true,
-}
-
-sdk, _ := polymarket.NewSDK(config, privateKey)
-```
-
-## 合约地址（Polygon Mainnet）
-
-| 合约 | 地址 |
-|------|------|
-| CTF Exchange | `0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e` |
-| NegRisk Exchange | `0xC5d563A36AE78145C45a50134d48A1215220f80a` |
-| NegRisk Adapter | `0xd91E80cF2E7be2e162c6513ceD06f1dD0dA35296` |
-| Collateral (USDC) | `0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174` |
-| Conditional Tokens | `0x4D97DCd97eC945f40cF65F87097ACe5EA0476045` |
-
-## 策略示例
-
-### 套利机会检测
-
-```go
-for update := range sdk.OrderBook.Updates() {
-    yesAsk, _ := sdk.OrderBook.GetBestAsk(yesTokenID)
-    noAsk, _ := sdk.OrderBook.GetBestAsk(noTokenID)
-    
-    if yesAsk != nil && noAsk != nil {
-        priceSum := yesAsk.Price.Add(noAsk.Price)
-        if priceSum.LessThan(decimal.NewFromInt(1)) {
-            // 套利机会：Split → 卖出 → 利润
-            log.Printf("套利机会! YES=%s + NO=%s = %s < 1",
-                yesAsk.Price, noAsk.Price, priceSum)
-        }
-    }
+    // Polygon / Gasless
+    RPCEndpoint     string
+    UseGasless      bool // 默认 true (免 Matic)
+    DisablePolygon  bool // 测试环境可设为 true 跳过链上初始化
 }
 ```
 
-### 做市策略
+---
 
-```go
-// 1. Split USDC 创建双边流动性
-conditionID := common.HexToHash("0x...")
-amount := big.NewInt(1000000000) // 1000 USDC
-sdk.Polygon.SplitPosition(conditionID, amount)
+## 开发调试
 
-// 2. 挂双边卖单
-sdk.Trading.CreateOrder(ctx, &clob.CreateOrderRequest{
-    TokenID: yesTokenID, Side: "SELL", Size: "1000", Price: "0.55", Type: "GTC",
-})
-sdk.Trading.CreateOrder(ctx, &clob.CreateOrderRequest{
-    TokenID: noTokenID, Side: "SELL", Size: "1000", Price: "0.47", Type: "GTC",
-})
-```
-
-## 错误处理
-
-```go
-import "github.com/polymarket/go-sdk/common"
-
-if errors.Is(err, common.ErrNotInitialized) {
-    // 订单簿尚未初始化
-} else if errors.Is(err, common.ErrTokenNotFound) {
-    // Token 未找到
-} else if errors.Is(err, common.ErrInsufficientBalance) {
-    // 余额不足
-}
-```
-
-## 开发命令
+### 常用指令
 
 ```bash
-# 构建
-go build ./...
-
-# 测试
+# 运行所有测试
 go test ./...
 
-# 格式化
+# 运行特定模块测试 (如 trading)
+go test ./trading/...
+
+# 格式化代码
 go fmt ./...
 
-# 检查
-go vet ./...
-
 # 运行示例
-go run examples/markets/main.go
+go run examples/main.go
 go run examples/trading/main.go
-go run examples/polygon/main.go
 ```
 
-## 注意事项
-
-1. **API 凭证**: 首次使用交易功能需调用 `CreateOrDeriveAPICredentials()`
-2. **USDC 精度**: 6 位小数（1 USDC = 1,000,000）
-3. **Gasless 模式**: 默认启用，无需持有 POL
-4. **订单簿初始化**: 查询前等待 `IsAllInitialized()` 返回 true
-5. **资源释放**: 使用完毕后调用 `Close()` 释放资源
-
-## 依赖
-
-- `github.com/gorilla/websocket` - WebSocket 客户端
-- `github.com/shopspring/decimal` - 精确十进制运算
-- `github.com/ethereum/go-ethereum` - EIP-712 签名和区块链交互
-
-## 文档
-
-- [合并改造方案](./zDocs/MERGE_PLAN.md) - 架构分析与实施计划
-- [认证与方法](./zDocs/AUTH_AND_METHODS.md) - 认证流程和 API 方法
-- [量化交易分析](./zDocs/QUANTITATIVE_TRADING_ANALYSIS.md) - Polygon 功能在量化策略中的重要性
-- [Polygon 模块文档](./polygon/README.md) - 链上操作详细文档
-
-## License
-
-MIT
+### 文档资源
+*   [认证鉴权详解 (Auth & Methods)](./zDocs/AUTH_AND_METHODS.md)
+*   [Gasless 交易指南](./zDocs/GASLESS_TRANSACTIONS.md)
+*   [版本更新日志](./zDocs/UPDATE_SUMMARY_2026-01-12.md)
