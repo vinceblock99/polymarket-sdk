@@ -1,4 +1,4 @@
-package clob
+package trading
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// Client 定义 CLOB 客户端接口
+// Client 定义 CLOB trading 客户端接口
 type Client interface {
 	// 基础方法
 	GetAddress() string

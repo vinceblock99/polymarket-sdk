@@ -1,4 +1,4 @@
-package clob
+package trading
 
 import (
 	"context"
@@ -35,7 +35,7 @@ func setupTestClient(t *testing.T, handler http.HandlerFunc) (Client, *httptest.
 		Passphrase: "test-passphrase",
 	}
 
-	client, err := NewClobClientWithCredentials(config, ordersTestPrivKey, creds)
+	client, err := NewTradingClientWithCredentials(config, ordersTestPrivKey, creds)
 	if err != nil {
 		t.Fatalf("Failed to create client: %v", err)
 	}

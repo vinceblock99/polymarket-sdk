@@ -455,7 +455,7 @@ privateKey := os.Getenv("POLY_PRIVATE_KEY")
 l1Signer, err := auth.NewL1Signer(privateKey, 137)
 
 // 步骤 2: 创建或衍生 API 凭证
-manager := auth.NewCredentialsManager(l1Signer, "https://clob.polymarket.com")
+manager := auth.NewCredentialsManager(l1Signer, "https://trading.polymarket.com")
 creds, err := manager.CreateOrDeriveAPIKeys(ctx)
 
 // 步骤 3: 保存 API 凭证（用于后续使用）

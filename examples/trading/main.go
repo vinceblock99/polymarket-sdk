@@ -10,7 +10,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	polymarket "github.com/polymarket/go-sdk"
-	"github.com/polymarket/go-sdk/clob"
+	"github.com/polymarket/go-sdk/trading"
 )
 
 func main() {
@@ -111,12 +111,12 @@ func main() {
 
 	// 示例：创建一个限价买单
 	// 买入 10 shares，价格 0.01 USDC
-	orderReq := &clob.CreateOrderRequest{
+	orderReq := &trading.CreateOrderRequest{
 		TokenID:   yesTokenID,
-		Side:      clob.OrderSideBuy,
+		Side:      trading.OrderSideBuy,
 		Price:     decimal.NewFromFloat(0.01), // 非常低的价格，不会成交
 		Size:      decimal.NewFromInt(10),
-		Type:      clob.OrderTypeGTC,
+		Type:      trading.OrderTypeGTC,
 		IsNegRisk: market.IsNegRisk(),
 	}
 

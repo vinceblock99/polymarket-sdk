@@ -14,7 +14,7 @@ const (
 	CLOBEndpoint = "https://clob.polymarket.com"
 
 	// WSEndpoint WebSocket 端点（订单簿）
-	WSEndpoint = "wss://ws-subscriptions-clob.polymarket.com/ws/market"
+	WSEndpoint = "wss://ws-subscriptions-trading.polymarket.com/ws/market"
 )
 
 // 合约地址常量 (Polygon Mainnet)

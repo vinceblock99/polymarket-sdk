@@ -6,10 +6,10 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/polymarket/go-sdk/auth"
-	"github.com/polymarket/go-sdk/clob"
 	"github.com/polymarket/go-sdk/market"
 	"github.com/polymarket/go-sdk/orderbook"
 	"github.com/polymarket/go-sdk/polygon"
+	"github.com/polymarket/go-sdk/trading"
 )
 
 // SDK Polymarket 统一 SDK
@@ -19,7 +19,7 @@ type SDK struct {
 	// 公开模块
 	OrderBook *orderbook.Client    // 订单簿 (WebSocket)
 	Markets   *market.MarketClient // 市场查询 (Gamma API)
-	Trading   clob.Client          // 交易 (CLOB API)
+	Trading   trading.Client       // 交易 (CLOB API)
 	Polygon   polygon.Client       // Polygon 链上操作 (Split/Merge/Redeem)
 
 	// 内部
@@ -63,7 +63,7 @@ func NewSDK(config *Config, privateKey string) (*SDK, error) {
 	gammaClient := market.NewMarketClient(gammaConfig)
 
 	// 创建 CLOB 客户端
-	clobConfig := &clob.Config{
+	clobConfig := &trading.Config{
 		Endpoint:               config.CLOBEndpoint,
 		ChainID:                ChainID,
 		Timeout:                config.HTTPTimeout,
@@ -74,7 +74,7 @@ func NewSDK(config *Config, privateKey string) (*SDK, error) {
 		NegRiskAdapterAddress:  config.NegRiskAdapterAddress,
 		CollateralAddress:      config.CollateralAddress,
 	}
-	clobClient, err := clob.NewClobClient(clobConfig, privateKey)
+	clobClient, err := trading.NewTradingClient(clobConfig, privateKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create CLOB client: %w", err)
 	}

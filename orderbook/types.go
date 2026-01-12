@@ -216,7 +216,7 @@ type Config struct {
 // DefaultConfig 默认配置
 func DefaultConfig() *Config {
 	return &Config{
-		WSEndpoint:           "wss://ws-subscriptions-clob.polymarket.com/ws/market",
+		WSEndpoint:           "wss://ws-subscriptions-trading.polymarket.com/ws/market",
 		MaxTokensPerConn:     50,
 		ReconnectMinInterval: 1000,
 		ReconnectMaxInterval: 30000,

@@ -1,4 +1,4 @@
-package clob
+package trading
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 )
 
 // GetBalanceAllowance 获取余额和授权
-func (c *ClobClient) GetBalanceAllowance(ctx context.Context, params *BalanceAllowanceParams) (*BalanceAllowance, error) {
+func (c *TradingClient) GetBalanceAllowance(ctx context.Context, params *BalanceAllowanceParams) (*BalanceAllowance, error) {
 	if err := c.ensureCredentials(ctx); err != nil {
 		return nil, fmt.Errorf("failed to ensure credentials: %w", err)
 	}
@@ -27,7 +27,7 @@ func (c *ClobClient) GetBalanceAllowance(ctx context.Context, params *BalanceAll
 }
 
 // GetCollateralBalance 获取抵押品余额 (USDC)
-func (c *ClobClient) GetCollateralBalance(ctx context.Context) (*BalanceAllowance, error) {
+func (c *TradingClient) GetCollateralBalance(ctx context.Context) (*BalanceAllowance, error) {
 	params := &BalanceAllowanceParams{
 		AssetType: AssetTypeCollateral,
 	}
@@ -35,7 +35,7 @@ func (c *ClobClient) GetCollateralBalance(ctx context.Context) (*BalanceAllowanc
 }
 
 // GetConditionalBalance 获取条件代币余额
-func (c *ClobClient) GetConditionalBalance(ctx context.Context, tokenID string) (*BalanceAllowance, error) {
+func (c *TradingClient) GetConditionalBalance(ctx context.Context, tokenID string) (*BalanceAllowance, error) {
 	if tokenID == "" {
 		return nil, fmt.Errorf("token ID is required")
 	}
@@ -48,7 +48,7 @@ func (c *ClobClient) GetConditionalBalance(ctx context.Context, tokenID string) 
 }
 
 // GetTickSize 获取价格最小变动单位
-func (c *ClobClient) GetTickSize(ctx context.Context, tokenID string) (*TickSize, error) {
+func (c *TradingClient) GetTickSize(ctx context.Context, tokenID string) (*TickSize, error) {
 	if tokenID == "" {
 		return nil, fmt.Errorf("token ID is required")
 	}
@@ -70,7 +70,7 @@ func (c *ClobClient) GetTickSize(ctx context.Context, tokenID string) (*TickSize
 }
 
 // GetPrice 获取当前价格
-func (c *ClobClient) GetPrice(ctx context.Context, tokenID string) (*PriceInfo, error) {
+func (c *TradingClient) GetPrice(ctx context.Context, tokenID string) (*PriceInfo, error) {
 	if tokenID == "" {
 		return nil, fmt.Errorf("token ID is required")
 	}
@@ -92,7 +92,7 @@ func (c *ClobClient) GetPrice(ctx context.Context, tokenID string) (*PriceInfo, 
 }
 
 // GetPrices 批量获取价格
-func (c *ClobClient) GetPrices(ctx context.Context, tokenIDs []string) ([]*PriceInfo, error) {
+func (c *TradingClient) GetPrices(ctx context.Context, tokenIDs []string) ([]*PriceInfo, error) {
 	if len(tokenIDs) == 0 {
 		return nil, nil
 	}

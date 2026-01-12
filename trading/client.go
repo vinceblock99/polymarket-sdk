@@ -1,4 +1,4 @@
-package clob
+package trading
 
 import (
 	"context"
@@ -10,8 +10,8 @@ import (
 	"github.com/polymarket/go-sdk/common"
 )
 
-// ClobClient CLOB API 客户端
-type ClobClient struct {
+// TradingClient CLOB trading API 客户端
+type TradingClient struct {
 	mu sync.RWMutex
 
 	httpClient *common.HTTPClient
@@ -27,7 +27,7 @@ type ClobClient struct {
 }
 
 // 确保实现 Client 接口
-var _ Client = (*ClobClient)(nil)
+var _ Client = (*TradingClient)(nil)
 
 // Config CLOB 模块配置
 type Config struct {
@@ -59,8 +59,8 @@ func DefaultConfig() *Config {
 	}
 }
 
-// NewClobClient 创建 CLOB 客户端
-func NewClobClient(config *Config, privateKey string) (*ClobClient, error) {
+// NewTradingClient 创建 CLOB trading 客户端
+func NewTradingClient(config *Config, privateKey string) (*TradingClient, error) {
 	if config == nil {
 		config = DefaultConfig()
 	}
@@ -85,7 +85,7 @@ func NewClobClient(config *Config, privateKey string) (*ClobClient, error) {
 		config.NegRiskAdapterAddress,
 	)
 
-	return &ClobClient{
+	return &TradingClient{
 		httpClient:  common.NewHTTPClient(httpConfig),
 		config:      config,
 		l1Signer:    l1Signer,
@@ -93,9 +93,9 @@ func NewClobClient(config *Config, privateKey string) (*ClobClient, error) {
 	}, nil
 }
 
-// NewClobClientWithCredentials 使用已有凭证创建客户端
-func NewClobClientWithCredentials(config *Config, privateKey string, creds *auth.Credentials) (*ClobClient, error) {
-	client, err := NewClobClient(config, privateKey)
+// NewTradingClientWithCredentials 使用已有凭证创建客户端
+func NewTradingClientWithCredentials(config *Config, privateKey string, creds *auth.Credentials) (*TradingClient, error) {
+	client, err := NewTradingClient(config, privateKey)
 	if err != nil {
 		return nil, err
 	}
@@ -107,24 +107,24 @@ func NewClobClientWithCredentials(config *Config, privateKey string, creds *auth
 }
 
 // Close 关闭客户端
-func (c *ClobClient) Close() {
+func (c *TradingClient) Close() {
 	// HTTP 客户端无需显式关闭
 }
 
 // GetAddress 获取钱包地址
-func (c *ClobClient) GetAddress() string {
+func (c *TradingClient) GetAddress() string {
 	return c.l1Signer.GetAddress()
 }
 
 // GetCredentials 获取当前凭证
-func (c *ClobClient) GetCredentials() *auth.Credentials {
+func (c *TradingClient) GetCredentials() *auth.Credentials {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.credentials
 }
 
 // SetCredentials 设置凭证
-func (c *ClobClient) SetCredentials(creds *auth.Credentials) {
+func (c *TradingClient) SetCredentials(creds *auth.Credentials) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.credentials = creds
@@ -132,7 +132,7 @@ func (c *ClobClient) SetCredentials(creds *auth.Credentials) {
 }
 
 // CreateOrDeriveAPICredentials 创建或衍生 API 凭证
-func (c *ClobClient) CreateOrDeriveAPICredentials(ctx context.Context) (*auth.Credentials, error) {
+func (c *TradingClient) CreateOrDeriveAPICredentials(ctx context.Context) (*auth.Credentials, error) {
 	manager := auth.NewCredentialsManager(c.l1Signer, c.config.Endpoint)
 	creds, err := manager.CreateOrDeriveAPIKeys(ctx)
 	if err != nil {
@@ -144,7 +144,7 @@ func (c *ClobClient) CreateOrDeriveAPICredentials(ctx context.Context) (*auth.Cr
 }
 
 // DeriveAPICredentials 衍生 API 凭证
-func (c *ClobClient) DeriveAPICredentials(ctx context.Context, nonce int64) (*auth.Credentials, error) {
+func (c *TradingClient) DeriveAPICredentials(ctx context.Context, nonce int64) (*auth.Credentials, error) {
 	creds, err := c.l1Signer.DeriveAPICredentials(ctx, c.config.Endpoint, nonce)
 	if err != nil {
 		return nil, err
@@ -155,7 +155,7 @@ func (c *ClobClient) DeriveAPICredentials(ctx context.Context, nonce int64) (*au
 }
 
 // ensureCredentials 确保有 API 凭证
-func (c *ClobClient) ensureCredentials(ctx context.Context) error {
+func (c *TradingClient) ensureCredentials(ctx context.Context) error {
 	c.mu.RLock()
 	hasCredentials := c.credentials != nil && c.l2Signer != nil
 	c.mu.RUnlock()
@@ -169,7 +169,7 @@ func (c *ClobClient) ensureCredentials(ctx context.Context) error {
 }
 
 // getL2AuthHeaders 获取 L2 认证头
-func (c *ClobClient) getL2AuthHeaders(method, path, body string) (map[string]string, error) {
+func (c *TradingClient) getL2AuthHeaders(method, path, body string) (map[string]string, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
@@ -186,16 +186,16 @@ func (c *ClobClient) getL2AuthHeaders(method, path, body string) (map[string]str
 }
 
 // GetL1Signer 获取 L1 签名器
-func (c *ClobClient) GetL1Signer() *auth.L1Signer {
+func (c *TradingClient) GetL1Signer() *auth.L1Signer {
 	return c.l1Signer
 }
 
 // GetOrderSigner 获取订单签名器
-func (c *ClobClient) GetOrderSigner() *OrderSigner {
+func (c *TradingClient) GetOrderSigner() *OrderSigner {
 	return c.orderSigner
 }
 
 // GetConfig 获取配置
-func (c *ClobClient) GetConfig() *Config {
+func (c *TradingClient) GetConfig() *Config {
 	return c.config
 }

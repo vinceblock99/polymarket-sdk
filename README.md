@@ -176,50 +176,50 @@ func main() {
 package main
 
 import (
-    "context"
-    "log"
-    "math/big"
-    "os"
-    
-    "github.com/polymarket/go-sdk"
-    "github.com/polymarket/go-sdk/clob"
-    "github.com/ethereum/go-ethereum/common"
+	"context"
+	"log"
+	"math/big"
+	"os"
+
+	"github.com/polymarket/go-sdk"
+	"github.com/polymarket/go-sdk/trading"
+	"github.com/ethereum/go-ethereum/common"
 )
 
 func main() {
-    privateKey := os.Getenv("PRIVATE_KEY")
-    
-    // 创建完整 SDK
-    sdk, err := polymarket.NewSDK(nil, privateKey)
-    if err != nil {
-        log.Fatal(err)
-    }
-    defer sdk.Close()
+	privateKey := os.Getenv("PRIVATE_KEY")
 
-    ctx := context.Background()
-    log.Printf("钱包地址: %s", sdk.GetAddress())
+	// 创建完整 SDK
+	sdk, err := polymarket.NewSDK(nil, privateKey)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer sdk.Close()
 
-    // 1. 创建 API 凭证
-    creds, _ := sdk.CreateOrDeriveAPICredentials(ctx)
+	ctx := context.Background()
+	log.Printf("钱包地址: %s", sdk.GetAddress())
 
-    // 2. 查询余额
-    balance, _ := sdk.Trading.GetCollateralBalance(ctx)
-    log.Printf("USDC 余额: %s", balance.Balance)
+	// 1. 创建 API 凭证
+	creds, _ := sdk.CreateOrDeriveAPICredentials(ctx)
 
-    // 3. 创建订单
-    order, _ := sdk.Trading.CreateOrder(ctx, &clob.CreateOrderRequest{
-        TokenID: "token-id",
-        Side:    "BUY",
-        Size:    "1.0",
-        Price:   "0.50",
-        Type:    "GTC",
-    })
+	// 2. 查询余额
+	balance, _ := sdk.Trading.GetCollateralBalance(ctx)
+	log.Printf("USDC 余额: %s", balance.Balance)
 
-    // 4. Split 操作
-    conditionID := common.HexToHash("0x...")
-    amount := big.NewInt(1000000) // 1.0 USDC
-    receipt, _ := sdk.Polygon.SplitPosition(conditionID, amount)
-    log.Printf("Split 成功: %s", receipt.TxHash.Hex())
+	// 3. 创建订单
+	order, _ := sdk.Trading.CreateOrder(ctx, &clob.CreateOrderRequest{
+		TokenID: "token-id",
+		Side:    "BUY",
+		Size:    "1.0",
+		Price:   "0.50",
+		Type:    "GTC",
+	})
+
+	// 4. Split 操作
+	conditionID := common.HexToHash("0x...")
+	amount := big.NewInt(1000000) // 1.0 USDC
+	receipt, _ := sdk.Polygon.SplitPosition(conditionID, amount)
+	log.Printf("Split 成功: %s", receipt.TxHash.Hex())
 }
 ```
 
@@ -391,7 +391,7 @@ config := polymarket.DefaultConfig()
 // 默认值：
 // - Gamma API: https://gamma-api.polymarket.com
 // - CLOB API: https://clob.polymarket.com
-// - WebSocket: wss://ws-subscriptions-clob.polymarket.com/ws/market
+// - WebSocket: wss://ws-subscriptions-trading.polymarket.com/ws/market
 // - Polygon RPC: https://polygon-rpc.com
 // - Gasless: true
 ```
@@ -402,8 +402,8 @@ config := polymarket.DefaultConfig()
 config := &polymarket.Config{
     // API 端点
     GammaEndpoint: "https://market-api.polymarket.com",
-    CLOBEndpoint:  "https://clob.polymarket.com",
-    WSEndpoint:    "wss://ws-subscriptions-clob.polymarket.com/ws/market",
+    CLOBEndpoint:  "https://trading.polymarket.com",
+    WSEndpoint:    "wss://ws-subscriptions-trading.polymarket.com/ws/market",
     
     // HTTP 配置
     HTTPTimeout:   30 * time.Second,
