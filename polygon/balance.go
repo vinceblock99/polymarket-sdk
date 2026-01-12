@@ -24,9 +24,9 @@ import (
 // function balanceOf(address account, uint256 id) external view returns (uint256)
 
 var (
-	balanceOfMethodID    = []byte{0x70, 0xa0, 0x82, 0x31} // balanceOf(address)
-	allowanceMethodID    = []byte{0xdd, 0x62, 0xed, 0x3e} // allowance(address,address)
-	approveMethodID      = []byte{0x09, 0x5e, 0xa7, 0xb3} // approve(address,uint256)
+	balanceOfMethodID     = []byte{0x70, 0xa0, 0x82, 0x31} // balanceOf(address)
+	allowanceMethodID     = []byte{0xdd, 0x62, 0xed, 0x3e} // allowance(address,address)
+	approveMethodID       = []byte{0x09, 0x5e, 0xa7, 0xb3} // approve(address,uint256)
 	balanceOf1155MethodID = []byte{0x00, 0xfd, 0xd5, 0x8e} // balanceOf(address,uint256)
 )
 
@@ -252,10 +252,6 @@ func FormatBalance(balance *big.Int, decimals uint8) string {
 	whole := new(big.Int).Div(balance, divisor)
 	remainder := new(big.Int).Mod(balance, divisor)
 
-	if remainder.Sign() == 0 {
-		return whole.String()
-	}
-
-	// Format with decimals
+	// Always show decimals for consistency
 	return fmt.Sprintf("%s.%0*d", whole.String(), decimals, remainder)
 }

@@ -1,4 +1,4 @@
-package clob
+package trading
 
 import (
 	"encoding/base64"
@@ -38,7 +38,7 @@ func TestDefaultConfig(t *testing.T) {
 
 func TestNewClient(t *testing.T) {
 	// Test with nil config
-	client, err := NewClient(nil, testPrivKey)
+	client, err := NewTradingClient(nil, testPrivKey)
 	if err != nil {
 		t.Fatalf("NewClient() error: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestNewClient(t *testing.T) {
 		NegRiskExchangeAddress: "0x1234567890123456789012345678901234567891",
 		NegRiskAdapterAddress:  "0x1234567890123456789012345678901234567892",
 	}
-	client, err = NewClient(config, testPrivKey)
+	client, err = NewTradingClient(config, testPrivKey)
 	if err != nil {
 		t.Fatalf("NewClient() with config error: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestNewClient(t *testing.T) {
 }
 
 func TestNewClientInvalidPrivateKey(t *testing.T) {
-	_, err := NewClient(nil, "invalid-key")
+	_, err := NewTradingClient(nil, "invalid-key")
 	if err == nil {
 		t.Error("NewClient() should fail with invalid private key")
 	}
@@ -78,7 +78,7 @@ func TestNewClientWithCredentials(t *testing.T) {
 		Passphrase: "test-passphrase",
 	}
 
-	client, err := NewClientWithCredentials(nil, testPrivKey, creds)
+	client, err := NewTradingClientWithCredentials(nil, testPrivKey, creds)
 	if err != nil {
 		t.Fatalf("NewClientWithCredentials() error: %v", err)
 	}
@@ -89,13 +89,13 @@ func TestNewClientWithCredentials(t *testing.T) {
 }
 
 func TestClientClose(t *testing.T) {
-	client, _ := NewClient(nil, testPrivKey)
+	client, _ := NewTradingClient(nil, testPrivKey)
 	// Close should not panic
 	client.Close()
 }
 
 func TestClientGetAddress(t *testing.T) {
-	client, _ := NewClient(nil, testPrivKey)
+	client, _ := NewTradingClient(nil, testPrivKey)
 	addr := client.GetAddress()
 
 	if addr == "" {
@@ -107,7 +107,7 @@ func TestClientGetAddress(t *testing.T) {
 }
 
 func TestClientGetCredentials(t *testing.T) {
-	client, _ := NewClient(nil, testPrivKey)
+	client, _ := NewTradingClient(nil, testPrivKey)
 
 	// Initially nil
 	if client.GetCredentials() != nil {
@@ -116,7 +116,7 @@ func TestClientGetCredentials(t *testing.T) {
 }
 
 func TestClientSetCredentials(t *testing.T) {
-	client, _ := NewClient(nil, testPrivKey)
+	client, _ := NewTradingClient(nil, testPrivKey)
 
 	creds := &auth.Credentials{
 		APIKey:     "api-key",
@@ -132,7 +132,7 @@ func TestClientSetCredentials(t *testing.T) {
 }
 
 func TestClientGetL1Signer(t *testing.T) {
-	client, _ := NewClient(nil, testPrivKey)
+	client, _ := NewTradingClient(nil, testPrivKey)
 
 	signer := client.GetL1Signer()
 	if signer == nil {
@@ -141,7 +141,7 @@ func TestClientGetL1Signer(t *testing.T) {
 }
 
 func TestClientGetOrderSigner(t *testing.T) {
-	client, _ := NewClient(nil, testPrivKey)
+	client, _ := NewTradingClient(nil, testPrivKey)
 
 	orderSigner := client.GetOrderSigner()
 	if orderSigner == nil {
@@ -154,7 +154,7 @@ func TestClientGetConfig(t *testing.T) {
 		Endpoint: "https://test.example.com",
 		ChainID:  137,
 	}
-	client, _ := NewClient(config, testPrivKey)
+	client, _ := NewTradingClient(config, testPrivKey)
 
 	returnedConfig := client.GetConfig()
 	if returnedConfig.Endpoint != "https://test.example.com" {
@@ -163,7 +163,7 @@ func TestClientGetConfig(t *testing.T) {
 }
 
 func TestClientGetL2AuthHeadersWithoutCredentials(t *testing.T) {
-	client, _ := NewClient(nil, testPrivKey)
+	client, _ := NewTradingClient(nil, testPrivKey)
 
 	_, err := client.getL2AuthHeaders("GET", "/orders", "")
 	if err == nil {
@@ -178,7 +178,7 @@ func TestClientGetL2AuthHeadersWithCredentials(t *testing.T) {
 		Passphrase: "test-passphrase",
 	}
 
-	client, _ := NewClientWithCredentials(nil, testPrivKey, creds)
+	client, _ := NewTradingClientWithCredentials(nil, testPrivKey, creds)
 
 	headers, err := client.getL2AuthHeaders("GET", "/orders", "")
 	if err != nil {
@@ -203,7 +203,7 @@ func TestClientGetL2AuthHeadersWithCredentials(t *testing.T) {
 }
 
 func TestClientConcurrentAccess(t *testing.T) {
-	client, _ := NewClient(nil, testPrivKey)
+	client, _ := NewTradingClient(nil, testPrivKey)
 
 	done := make(chan bool)
 	for i := 0; i < 10; i++ {
@@ -223,7 +223,7 @@ func TestClientConcurrentAccess(t *testing.T) {
 }
 
 func TestClientSetCredentialsConcurrent(t *testing.T) {
-	client, _ := NewClient(nil, testPrivKey)
+	client, _ := NewTradingClient(nil, testPrivKey)
 
 	done := make(chan bool)
 	for i := 0; i < 10; i++ {

@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
@@ -394,5 +396,29 @@ func TestL2SignerIntegration(t *testing.T) {
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", resp.StatusCode)
+	}
+}
+
+func TestL2SignerSignDeterministic(t *testing.T) {
+	creds := &Credentials{
+		APIKey:     "api",
+		Secret:     base64.StdEncoding.EncodeToString([]byte("secret")),
+		Passphrase: "pass",
+	}
+	signer := NewL2Signer("0xabc", creds)
+
+	sig, err := signer.Sign("GET", "/orders", "123456", "{}")
+	if err != nil {
+		t.Fatalf("Sign returned error: %v", err)
+	}
+
+	// Expected signature computed with HMAC-SHA256(secret, method+path+timestamp+body), Base64 encoded.
+	msg := []byte("GET/orders123456{}")
+	mac := hmac.New(sha256.New, []byte("secret"))
+	mac.Write(msg)
+	expected := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+
+	if sig != expected {
+		t.Fatalf("unexpected signature: got %s, want %s", sig, expected)
 	}
 }

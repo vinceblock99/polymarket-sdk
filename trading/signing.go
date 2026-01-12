@@ -1,4 +1,4 @@
-package clob
+package trading
 
 import (
 	"fmt"
@@ -12,11 +12,11 @@ import (
 
 // OrderSigner 订单签名器
 type OrderSigner struct {
-	signer           *auth.L1Signer
-	chainID          int
-	exchangeAddr     string // 标准市场交易合约
-	negRiskExchange  string // NegRisk 市场交易合约
-	negRiskAdapter   string // NegRisk 适配器合约
+	signer          *auth.L1Signer
+	chainID         int
+	exchangeAddr    string // 标准市场交易合约
+	negRiskExchange string // NegRisk 市场交易合约
+	negRiskAdapter  string // NegRisk 适配器合约
 }
 
 // NewOrderSigner 创建订单签名器

@@ -12,30 +12,38 @@ var (
 	ErrNotInitialized = errors.New("orderbook not initialized")
 	ErrTokenNotFound  = errors.New("token not found")
 	ErrNoData         = errors.New("no data available")
-	ErrAlreadyStarted = errors.New("sdk already started")
+	ErrAlreadyStarted = errors.New("client already started")
 )
 
-// SDK 订单簿SDK对外接口
-type SDK struct {
+// Client 订单簿客户端，实现对外接口
+type Client struct {
 	mu      sync.RWMutex
 	manager *Manager
 	config  *Config
 	started bool
 }
 
-// NewSDK 创建新的SDK实例
-func NewSDK(config *Config) *SDK {
+// 确保实现接口
+var _ ClientAPI = (*Client)(nil)
+
+// NewClient 创建新的订单簿客户端
+func NewClient(config *Config) *Client {
 	if config == nil {
 		config = DefaultConfig()
 	}
 
-	return &SDK{
+	return &Client{
 		config: config,
 	}
 }
 
+// NewSDK 已废弃，请使用 NewClient
+func NewSDK(config *Config) *Client {
+	return NewClient(config)
+}
+
 // Subscribe 订阅token列表
-func (s *SDK) Subscribe(tokenIDs []string) error {
+func (s *Client) Subscribe(tokenIDs []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -58,7 +66,7 @@ func (s *SDK) Subscribe(tokenIDs []string) error {
 }
 
 // Updates 获取更新通知channel
-func (s *SDK) Updates() <-chan OrderBookUpdate {
+func (s *Client) Updates() <-chan OrderBookUpdate {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -69,7 +77,7 @@ func (s *SDK) Updates() <-chan OrderBookUpdate {
 }
 
 // Close 关闭SDK
-func (s *SDK) Close() {
+func (s *Client) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -81,7 +89,7 @@ func (s *SDK) Close() {
 }
 
 // IsInitialized 检查指定token的订单簿是否已初始化
-func (s *SDK) IsInitialized(tokenID string) bool {
+func (s *Client) IsInitialized(tokenID string) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -92,7 +100,7 @@ func (s *SDK) IsInitialized(tokenID string) bool {
 }
 
 // IsAllInitialized 检查所有订单簿是否都已初始化
-func (s *SDK) IsAllInitialized() bool {
+func (s *Client) IsAllInitialized() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -103,7 +111,7 @@ func (s *SDK) IsAllInitialized() bool {
 }
 
 // GetConnectionStatus 获取连接状态
-func (s *SDK) GetConnectionStatus() map[string]ConnectionState {
+func (s *Client) GetConnectionStatus() map[string]ConnectionState {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -114,7 +122,7 @@ func (s *SDK) GetConnectionStatus() map[string]ConnectionState {
 }
 
 // getOrderBook 获取订单簿（内部方法，调用者需持有读锁）
-func (s *SDK) getOrderBookLocked(tokenID string) (*OrderBook, error) {
+func (s *Client) getOrderBookLocked(tokenID string) (*OrderBook, error) {
 	if s.manager == nil {
 		return nil, errors.New("sdk not initialized, call Subscribe first")
 	}
@@ -128,7 +136,7 @@ func (s *SDK) getOrderBookLocked(tokenID string) (*OrderBook, error) {
 }
 
 // GetBestBid 获取最优买价（包括量）
-func (s *SDK) GetBestBid(tokenID string) (*BestPrice, error) {
+func (s *Client) GetBestBid(tokenID string) (*BestPrice, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -147,7 +155,7 @@ func (s *SDK) GetBestBid(tokenID string) (*BestPrice, error) {
 }
 
 // GetBestAsk 获取最优卖价（包括量）
-func (s *SDK) GetBestAsk(tokenID string) (*BestPrice, error) {
+func (s *Client) GetBestAsk(tokenID string) (*BestPrice, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -165,7 +173,7 @@ func (s *SDK) GetBestAsk(tokenID string) (*BestPrice, error) {
 }
 
 // GetBBO 获取最优买卖价
-func (s *SDK) GetBBO(tokenID string) (*BBO, error) {
+func (s *Client) GetBBO(tokenID string) (*BBO, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -183,7 +191,7 @@ func (s *SDK) GetBBO(tokenID string) (*BBO, error) {
 }
 
 // GetMidPrice 获取中间价
-func (s *SDK) GetMidPrice(tokenID string) (decimal.Decimal, error) {
+func (s *Client) GetMidPrice(tokenID string) (decimal.Decimal, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -201,7 +209,7 @@ func (s *SDK) GetMidPrice(tokenID string) (decimal.Decimal, error) {
 }
 
 // GetSpread 获取价差
-func (s *SDK) GetSpread(tokenID string) (decimal.Decimal, error) {
+func (s *Client) GetSpread(tokenID string) (decimal.Decimal, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -219,7 +227,7 @@ func (s *SDK) GetSpread(tokenID string) (decimal.Decimal, error) {
 }
 
 // GetDepth 获取指定深度的订单簿
-func (s *SDK) GetDepth(tokenID string, depth int) (bids []OrderSummary, asks []OrderSummary, err error) {
+func (s *Client) GetDepth(tokenID string, depth int) (bids []OrderSummary, asks []OrderSummary, err error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -237,7 +245,7 @@ func (s *SDK) GetDepth(tokenID string, depth int) (bids []OrderSummary, asks []O
 }
 
 // GetTotalBidSize 获取买单总量
-func (s *SDK) GetTotalBidSize(tokenID string) (decimal.Decimal, error) {
+func (s *Client) GetTotalBidSize(tokenID string) (decimal.Decimal, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -254,7 +262,7 @@ func (s *SDK) GetTotalBidSize(tokenID string) (decimal.Decimal, error) {
 }
 
 // GetTotalAskSize 获取卖单总量
-func (s *SDK) GetTotalAskSize(tokenID string) (decimal.Decimal, error) {
+func (s *Client) GetTotalAskSize(tokenID string) (decimal.Decimal, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -271,7 +279,7 @@ func (s *SDK) GetTotalAskSize(tokenID string) (decimal.Decimal, error) {
 }
 
 // GetAllAsks 获取所有卖单（按价格升序）
-func (s *SDK) GetAllAsks(tokenID string) ([]OrderSummary, error) {
+func (s *Client) GetAllAsks(tokenID string) ([]OrderSummary, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -289,7 +297,7 @@ func (s *SDK) GetAllAsks(tokenID string) ([]OrderSummary, error) {
 }
 
 // GetAllBids 获取所有买单（按价格降序）
-func (s *SDK) GetAllBids(tokenID string) ([]OrderSummary, error) {
+func (s *Client) GetAllBids(tokenID string) ([]OrderSummary, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -308,7 +316,7 @@ func (s *SDK) GetAllBids(tokenID string) ([]OrderSummary, error) {
 
 // ScanAsksBelow 扫描价格低于等于 maxPrice 的所有卖单
 // 返回可成交的订单列表 + 总数量 + 加权平均价格
-func (s *SDK) ScanAsksBelow(tokenID string, maxPrice decimal.Decimal) (*ScanResult, error) {
+func (s *Client) ScanAsksBelow(tokenID string, maxPrice decimal.Decimal) (*ScanResult, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -327,7 +335,7 @@ func (s *SDK) ScanAsksBelow(tokenID string, maxPrice decimal.Decimal) (*ScanResu
 
 // ScanBidsAbove 扫描价格高于等于 minPrice 的所有买单
 // 返回可成交的订单列表 + 总数量 + 加权平均价格
-func (s *SDK) ScanBidsAbove(tokenID string, minPrice decimal.Decimal) (*ScanResult, error) {
+func (s *Client) ScanBidsAbove(tokenID string, minPrice decimal.Decimal) (*ScanResult, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -345,7 +353,7 @@ func (s *SDK) ScanBidsAbove(tokenID string, minPrice decimal.Decimal) (*ScanResu
 }
 
 // GetOrderBookTimestamp 获取订单簿最后更新时间戳
-func (s *SDK) GetOrderBookTimestamp(tokenID string) (int64, error) {
+func (s *Client) GetOrderBookTimestamp(tokenID string) (int64, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -362,7 +370,7 @@ func (s *SDK) GetOrderBookTimestamp(tokenID string) (int64, error) {
 }
 
 // GetOrderBookHash 获取订单簿hash
-func (s *SDK) GetOrderBookHash(tokenID string) (string, error) {
+func (s *Client) GetOrderBookHash(tokenID string) (string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -382,7 +390,7 @@ func (s *SDK) GetOrderBookHash(tokenID string) (string, error) {
 // 根据所需数量，从最优卖价开始累加，计算加权平均成交价格
 // requiredSize: 需要买入的数量
 // 返回: 成交结果，包含加权平均价格和是否能完全成交
-func (s *SDK) SimulateBuyAsks(tokenID string, requiredSize decimal.Decimal) (*FillResult, error) {
+func (s *Client) SimulateBuyAsks(tokenID string, requiredSize decimal.Decimal) (*FillResult, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 

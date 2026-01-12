@@ -1,4 +1,4 @@
-package clob
+package trading
 
 import (
 	"context"
@@ -10,29 +10,32 @@ import (
 	"github.com/polymarket/go-sdk/common"
 )
 
-// Client CLOB API 客户端
-type Client struct {
+// TradingClient CLOB trading API 客户端
+type TradingClient struct {
 	mu sync.RWMutex
 
-	httpClient   *common.HTTPClient
-	config       *Config
+	httpClient *common.HTTPClient
+	config     *Config
 
 	// 认证
-	l1Signer     *auth.L1Signer
-	l2Signer     *auth.L2Signer
-	credentials  *auth.Credentials
+	l1Signer    *auth.L1Signer
+	l2Signer    *auth.L2Signer
+	credentials *auth.Credentials
 
 	// 订单签名
-	orderSigner  *OrderSigner
+	orderSigner *OrderSigner
 }
+
+// 确保实现 Client 接口
+var _ Client = (*TradingClient)(nil)
 
 // Config CLOB 模块配置
 type Config struct {
-	Endpoint             string        // API 端点
-	ChainID              int           // 链 ID
-	Timeout              time.Duration // 请求超时
-	MaxRetries           int           // 最大重试次数
-	RetryDelayMs         int           // 重试间隔
+	Endpoint     string        // API 端点
+	ChainID      int           // 链 ID
+	Timeout      time.Duration // 请求超时
+	MaxRetries   int           // 最大重试次数
+	RetryDelayMs int           // 重试间隔
 
 	// 合约地址
 	ExchangeAddress        string // 标准市场交易合约
@@ -56,8 +59,8 @@ func DefaultConfig() *Config {
 	}
 }
 
-// NewClient 创建 CLOB 客户端
-func NewClient(config *Config, privateKey string) (*Client, error) {
+// NewTradingClient 创建 CLOB trading 客户端
+func NewTradingClient(config *Config, privateKey string) (*TradingClient, error) {
 	if config == nil {
 		config = DefaultConfig()
 	}
@@ -82,7 +85,7 @@ func NewClient(config *Config, privateKey string) (*Client, error) {
 		config.NegRiskAdapterAddress,
 	)
 
-	return &Client{
+	return &TradingClient{
 		httpClient:  common.NewHTTPClient(httpConfig),
 		config:      config,
 		l1Signer:    l1Signer,
@@ -90,9 +93,9 @@ func NewClient(config *Config, privateKey string) (*Client, error) {
 	}, nil
 }
 
-// NewClientWithCredentials 使用已有凭证创建客户端
-func NewClientWithCredentials(config *Config, privateKey string, creds *auth.Credentials) (*Client, error) {
-	client, err := NewClient(config, privateKey)
+// NewTradingClientWithCredentials 使用已有凭证创建客户端
+func NewTradingClientWithCredentials(config *Config, privateKey string, creds *auth.Credentials) (*TradingClient, error) {
+	client, err := NewTradingClient(config, privateKey)
 	if err != nil {
 		return nil, err
 	}
@@ -104,24 +107,24 @@ func NewClientWithCredentials(config *Config, privateKey string, creds *auth.Cre
 }
 
 // Close 关闭客户端
-func (c *Client) Close() {
+func (c *TradingClient) Close() {
 	// HTTP 客户端无需显式关闭
 }
 
 // GetAddress 获取钱包地址
-func (c *Client) GetAddress() string {
+func (c *TradingClient) GetAddress() string {
 	return c.l1Signer.GetAddress()
 }
 
 // GetCredentials 获取当前凭证
-func (c *Client) GetCredentials() *auth.Credentials {
+func (c *TradingClient) GetCredentials() *auth.Credentials {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.credentials
 }
 
 // SetCredentials 设置凭证
-func (c *Client) SetCredentials(creds *auth.Credentials) {
+func (c *TradingClient) SetCredentials(creds *auth.Credentials) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.credentials = creds
@@ -129,7 +132,7 @@ func (c *Client) SetCredentials(creds *auth.Credentials) {
 }
 
 // CreateOrDeriveAPICredentials 创建或衍生 API 凭证
-func (c *Client) CreateOrDeriveAPICredentials(ctx context.Context) (*auth.Credentials, error) {
+func (c *TradingClient) CreateOrDeriveAPICredentials(ctx context.Context) (*auth.Credentials, error) {
 	manager := auth.NewCredentialsManager(c.l1Signer, c.config.Endpoint)
 	creds, err := manager.CreateOrDeriveAPIKeys(ctx)
 	if err != nil {
@@ -141,7 +144,7 @@ func (c *Client) CreateOrDeriveAPICredentials(ctx context.Context) (*auth.Creden
 }
 
 // DeriveAPICredentials 衍生 API 凭证
-func (c *Client) DeriveAPICredentials(ctx context.Context, nonce int64) (*auth.Credentials, error) {
+func (c *TradingClient) DeriveAPICredentials(ctx context.Context, nonce int64) (*auth.Credentials, error) {
 	creds, err := c.l1Signer.DeriveAPICredentials(ctx, c.config.Endpoint, nonce)
 	if err != nil {
 		return nil, err
@@ -152,7 +155,7 @@ func (c *Client) DeriveAPICredentials(ctx context.Context, nonce int64) (*auth.C
 }
 
 // ensureCredentials 确保有 API 凭证
-func (c *Client) ensureCredentials(ctx context.Context) error {
+func (c *TradingClient) ensureCredentials(ctx context.Context) error {
 	c.mu.RLock()
 	hasCredentials := c.credentials != nil && c.l2Signer != nil
 	c.mu.RUnlock()
@@ -166,7 +169,7 @@ func (c *Client) ensureCredentials(ctx context.Context) error {
 }
 
 // getL2AuthHeaders 获取 L2 认证头
-func (c *Client) getL2AuthHeaders(method, path, body string) (map[string]string, error) {
+func (c *TradingClient) getL2AuthHeaders(method, path, body string) (map[string]string, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
@@ -183,16 +186,16 @@ func (c *Client) getL2AuthHeaders(method, path, body string) (map[string]string,
 }
 
 // GetL1Signer 获取 L1 签名器
-func (c *Client) GetL1Signer() *auth.L1Signer {
+func (c *TradingClient) GetL1Signer() *auth.L1Signer {
 	return c.l1Signer
 }
 
 // GetOrderSigner 获取订单签名器
-func (c *Client) GetOrderSigner() *OrderSigner {
+func (c *TradingClient) GetOrderSigner() *OrderSigner {
 	return c.orderSigner
 }
 
 // GetConfig 获取配置
-func (c *Client) GetConfig() *Config {
+func (c *TradingClient) GetConfig() *Config {
 	return c.config
 }

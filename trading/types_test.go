@@ -1,4 +1,4 @@
-package clob
+package trading
 
 import (
 	"testing"

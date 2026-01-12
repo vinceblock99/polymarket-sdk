@@ -1,4 +1,4 @@
-package gamma
+package market
 
 import (
 	"time"
@@ -6,11 +6,14 @@ import (
 	"github.com/polymarket/go-sdk/common"
 )
 
-// Client Gamma API 客户端
-type Client struct {
+// MarketClient Gamma Market API 客户端
+type MarketClient struct {
 	httpClient *common.HTTPClient
 	config     *Config
 }
+
+// Ensure interface compliance
+var _ MarketAPI = (*MarketClient)(nil)
 
 // Config Gamma 客户端配置
 type Config struct {
@@ -30,8 +33,8 @@ func DefaultConfig() *Config {
 	}
 }
 
-// NewClient 创建 Gamma 客户端
-func NewClient(config *Config) *Client {
+// NewMarketClient 创建 Gamma Market 客户端
+func NewMarketClient(config *Config) *MarketClient {
 	if config == nil {
 		config = DefaultConfig()
 	}
@@ -43,18 +46,18 @@ func NewClient(config *Config) *Client {
 		RetryDelayMs: config.RetryDelayMs,
 	}
 
-	return &Client{
+	return &MarketClient{
 		httpClient: common.NewHTTPClient(httpConfig),
 		config:     config,
 	}
 }
 
 // Close 关闭客户端
-func (c *Client) Close() {
+func (c *MarketClient) Close() {
 	// HTTP 客户端无需显式关闭
 }
 
 // GetConfig 获取配置
-func (c *Client) GetConfig() *Config {
+func (c *MarketClient) GetConfig() *Config {
 	return c.config
 }

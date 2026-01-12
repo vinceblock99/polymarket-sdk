@@ -1,4 +1,4 @@
-package gamma
+package market
 
 import (
 	"testing"
@@ -24,15 +24,15 @@ func TestDefaultConfig(t *testing.T) {
 
 func TestNewClient(t *testing.T) {
 	// Test with nil config
-	client := NewClient(nil)
+	client := NewMarketClient(nil)
 	if client == nil {
-		t.Error("NewClient(nil) should not return nil")
+		t.Error("NewMarketClient(nil) should not return nil")
 	}
 	if client.config == nil {
-		t.Error("Client config should not be nil")
+		t.Error("MarketClient config should not be nil")
 	}
 	if client.httpClient == nil {
-		t.Error("Client httpClient should not be nil")
+		t.Error("MarketClient httpClient should not be nil")
 	}
 
 	// Test with custom config
@@ -42,14 +42,14 @@ func TestNewClient(t *testing.T) {
 		MaxRetries:   5,
 		RetryDelayMs: 500,
 	}
-	client = NewClient(config)
+	client = NewMarketClient(config)
 	if client.config.Endpoint != config.Endpoint {
 		t.Errorf("Config endpoint = %s, expected %s", client.config.Endpoint, config.Endpoint)
 	}
 }
 
 func TestClientClose(t *testing.T) {
-	client := NewClient(nil)
+	client := NewMarketClient(nil)
 	// Close should not panic
 	client.Close()
 }
@@ -58,7 +58,7 @@ func TestClientGetConfig(t *testing.T) {
 	config := &Config{
 		Endpoint: "https://test.example.com",
 	}
-	client := NewClient(config)
+	client := NewMarketClient(config)
 
 	returnedConfig := client.GetConfig()
 	if returnedConfig != config {

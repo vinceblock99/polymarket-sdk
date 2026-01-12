@@ -151,3 +151,13 @@ func (c *StandardClient) waitForReceipt(ctx context.Context, txHash common.Hash)
 func (c *StandardClient) Close() {
 	c.client.Close()
 }
+
+// SplitPositionGasless is not supported in StandardClient
+func (c *StandardClient) SplitPositionGasless(conditionID common.Hash, amount *big.Int) (*GaslessResponse, error) {
+	return nil, fmt.Errorf("gasless operations not supported in StandardClient, use GaslessClient instead")
+}
+
+// MergePositionGasless is not supported in StandardClient
+func (c *StandardClient) MergePositionGasless(conditionID common.Hash, amount *big.Int) (*GaslessResponse, error) {
+	return nil, fmt.Errorf("gasless operations not supported in StandardClient, use GaslessClient instead")
+}

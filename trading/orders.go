@@ -1,4 +1,4 @@
-package clob
+package trading
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 )
 
 // CreateOrder 创建订单
-func (c *Client) CreateOrder(ctx context.Context, req *CreateOrderRequest) (*OrderResponse, error) {
+func (c *TradingClient) CreateOrder(ctx context.Context, req *CreateOrderRequest) (*OrderResponse, error) {
 	if err := c.ensureCredentials(ctx); err != nil {
 		return nil, fmt.Errorf("failed to ensure credentials: %w", err)
 	}
@@ -54,7 +54,7 @@ func (c *Client) CreateOrder(ctx context.Context, req *CreateOrderRequest) (*Ord
 }
 
 // CreateOrders 批量创建订单
-func (c *Client) CreateOrders(ctx context.Context, reqs []*CreateOrderRequest) ([]*OrderResponse, error) {
+func (c *TradingClient) CreateOrders(ctx context.Context, reqs []*CreateOrderRequest) ([]*OrderResponse, error) {
 	if len(reqs) == 0 {
 		return nil, nil
 	}
@@ -110,7 +110,7 @@ func (c *Client) CreateOrders(ctx context.Context, reqs []*CreateOrderRequest) (
 }
 
 // GetOrder 查询订单
-func (c *Client) GetOrder(ctx context.Context, orderID string) (*Order, error) {
+func (c *TradingClient) GetOrder(ctx context.Context, orderID string) (*Order, error) {
 	if orderID == "" {
 		return nil, fmt.Errorf("order ID is required")
 	}
@@ -137,7 +137,7 @@ func (c *Client) GetOrder(ctx context.Context, orderID string) (*Order, error) {
 }
 
 // GetOrders 查询活跃订单
-func (c *Client) GetOrders(ctx context.Context, params *OrdersQueryParams) ([]*Order, error) {
+func (c *TradingClient) GetOrders(ctx context.Context, params *OrdersQueryParams) ([]*Order, error) {
 	if err := c.ensureCredentials(ctx); err != nil {
 		return nil, fmt.Errorf("failed to ensure credentials: %w", err)
 	}
@@ -162,12 +162,12 @@ func (c *Client) GetOrders(ctx context.Context, params *OrdersQueryParams) ([]*O
 }
 
 // GetOpenOrders 获取所有活跃订单
-func (c *Client) GetOpenOrders(ctx context.Context) ([]*Order, error) {
+func (c *TradingClient) GetOpenOrders(ctx context.Context) ([]*Order, error) {
 	return c.GetOrders(ctx, nil)
 }
 
 // CancelOrder 取消单个订单
-func (c *Client) CancelOrder(ctx context.Context, orderID string) error {
+func (c *TradingClient) CancelOrder(ctx context.Context, orderID string) error {
 	if orderID == "" {
 		return fmt.Errorf("order ID is required")
 	}
@@ -193,7 +193,7 @@ func (c *Client) CancelOrder(ctx context.Context, orderID string) error {
 }
 
 // CancelOrders 批量取消订单
-func (c *Client) CancelOrders(ctx context.Context, orderIDs []string) (*CancelResponse, error) {
+func (c *TradingClient) CancelOrders(ctx context.Context, orderIDs []string) (*CancelResponse, error) {
 	if len(orderIDs) == 0 {
 		return nil, nil
 	}
@@ -227,7 +227,7 @@ func (c *Client) CancelOrders(ctx context.Context, orderIDs []string) (*CancelRe
 }
 
 // CancelOrdersByMarket 取消指定市场的所有订单
-func (c *Client) CancelOrdersByMarket(ctx context.Context, marketID string) (*CancelResponse, error) {
+func (c *TradingClient) CancelOrdersByMarket(ctx context.Context, marketID string) (*CancelResponse, error) {
 	if marketID == "" {
 		return nil, fmt.Errorf("market ID is required")
 	}
@@ -261,7 +261,7 @@ func (c *Client) CancelOrdersByMarket(ctx context.Context, marketID string) (*Ca
 }
 
 // CancelOrdersByAsset 取消指定资产的所有订单
-func (c *Client) CancelOrdersByAsset(ctx context.Context, assetID string) (*CancelResponse, error) {
+func (c *TradingClient) CancelOrdersByAsset(ctx context.Context, assetID string) (*CancelResponse, error) {
 	if assetID == "" {
 		return nil, fmt.Errorf("asset ID is required")
 	}
@@ -295,7 +295,7 @@ func (c *Client) CancelOrdersByAsset(ctx context.Context, assetID string) (*Canc
 }
 
 // CancelAllOrders 取消所有订单
-func (c *Client) CancelAllOrders(ctx context.Context) error {
+func (c *TradingClient) CancelAllOrders(ctx context.Context) error {
 	if err := c.ensureCredentials(ctx); err != nil {
 		return fmt.Errorf("failed to ensure credentials: %w", err)
 	}
