@@ -1,4 +1,4 @@
-package gamma
+package market
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 )
 
 // GetMarkets 获取市场列表
-func (c *Client) GetMarkets(ctx context.Context, params *MarketListParams) (*MarketListResponse, error) {
+func (c *MarketClient) GetMarkets(ctx context.Context, params *MarketListParams) (*MarketListResponse, error) {
 	if params == nil {
 		params = &MarketListParams{}
 	}
@@ -24,7 +24,7 @@ func (c *Client) GetMarkets(ctx context.Context, params *MarketListParams) (*Mar
 }
 
 // GetAllMarkets 获取所有市场（自动分页）
-func (c *Client) GetAllMarkets(ctx context.Context, params *MarketListParams) ([]Market, error) {
+func (c *MarketClient) GetAllMarkets(ctx context.Context, params *MarketListParams) ([]Market, error) {
 	if params == nil {
 		params = &MarketListParams{}
 	}
@@ -65,7 +65,7 @@ func (c *Client) GetAllMarkets(ctx context.Context, params *MarketListParams) ([
 }
 
 // GetMarket 获取单个市场
-func (c *Client) GetMarket(ctx context.Context, marketID string) (*Market, error) {
+func (c *MarketClient) GetMarket(ctx context.Context, marketID string) (*Market, error) {
 	if marketID == "" {
 		return nil, fmt.Errorf("market ID is required")
 	}
@@ -80,7 +80,7 @@ func (c *Client) GetMarket(ctx context.Context, marketID string) (*Market, error
 }
 
 // GetMarketBySlug 通过 slug 获取市场
-func (c *Client) GetMarketBySlug(ctx context.Context, slug string) (*Market, error) {
+func (c *MarketClient) GetMarketBySlug(ctx context.Context, slug string) (*Market, error) {
 	if slug == "" {
 		return nil, fmt.Errorf("slug is required")
 	}
@@ -95,7 +95,7 @@ func (c *Client) GetMarketBySlug(ctx context.Context, slug string) (*Market, err
 }
 
 // GetMarketByConditionID 通过 conditionID 获取市场
-func (c *Client) GetMarketByConditionID(ctx context.Context, conditionID string) (*Market, error) {
+func (c *MarketClient) GetMarketByConditionID(ctx context.Context, conditionID string) (*Market, error) {
 	if conditionID == "" {
 		return nil, fmt.Errorf("condition ID is required")
 	}
@@ -121,7 +121,7 @@ func (c *Client) GetMarketByConditionID(ctx context.Context, conditionID string)
 }
 
 // GetActiveMarkets 获取活跃市场
-func (c *Client) GetActiveMarkets(ctx context.Context, limit int) ([]Market, error) {
+func (c *MarketClient) GetActiveMarkets(ctx context.Context, limit int) ([]Market, error) {
 	if limit <= 0 {
 		limit = 100
 	}
@@ -142,7 +142,7 @@ func (c *Client) GetActiveMarkets(ctx context.Context, limit int) ([]Market, err
 }
 
 // GetFeaturedMarkets 获取精选市场
-func (c *Client) GetFeaturedMarkets(ctx context.Context, limit int) ([]Market, error) {
+func (c *MarketClient) GetFeaturedMarkets(ctx context.Context, limit int) ([]Market, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -162,7 +162,7 @@ func (c *Client) GetFeaturedMarkets(ctx context.Context, limit int) ([]Market, e
 }
 
 // GetNegRiskMarkets 获取 NegRisk 市场
-func (c *Client) GetNegRiskMarkets(ctx context.Context, limit int) ([]Market, error) {
+func (c *MarketClient) GetNegRiskMarkets(ctx context.Context, limit int) ([]Market, error) {
 	if limit <= 0 {
 		limit = 100
 	}
@@ -182,7 +182,7 @@ func (c *Client) GetNegRiskMarkets(ctx context.Context, limit int) ([]Market, er
 }
 
 // SearchMarkets 搜索市场
-func (c *Client) SearchMarkets(ctx context.Context, query string, limit int) ([]Market, error) {
+func (c *MarketClient) SearchMarkets(ctx context.Context, query string, limit int) ([]Market, error) {
 	if query == "" {
 		return nil, fmt.Errorf("search query is required")
 	}
@@ -206,7 +206,7 @@ func (c *Client) SearchMarkets(ctx context.Context, query string, limit int) ([]
 }
 
 // GetMarketsByCategory 按分类获取市场
-func (c *Client) GetMarketsByCategory(ctx context.Context, category string, limit int) ([]Market, error) {
+func (c *MarketClient) GetMarketsByCategory(ctx context.Context, category string, limit int) ([]Market, error) {
 	if category == "" {
 		return nil, fmt.Errorf("category is required")
 	}
@@ -230,7 +230,7 @@ func (c *Client) GetMarketsByCategory(ctx context.Context, category string, limi
 }
 
 // GetMarketsByTag 按标签获取市场
-func (c *Client) GetMarketsByTag(ctx context.Context, tagSlug string, limit int) ([]Market, error) {
+func (c *MarketClient) GetMarketsByTag(ctx context.Context, tagSlug string, limit int) ([]Market, error) {
 	if tagSlug == "" {
 		return nil, fmt.Errorf("tag slug is required")
 	}
@@ -254,7 +254,7 @@ func (c *Client) GetMarketsByTag(ctx context.Context, tagSlug string, limit int)
 }
 
 // GetTopVolumeMarkets 获取交易量最高的市场
-func (c *Client) GetTopVolumeMarkets(ctx context.Context, limit int) ([]Market, error) {
+func (c *MarketClient) GetTopVolumeMarkets(ctx context.Context, limit int) ([]Market, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -274,7 +274,7 @@ func (c *Client) GetTopVolumeMarkets(ctx context.Context, limit int) ([]Market, 
 }
 
 // GetEndingSoonMarkets 获取即将结束的市场
-func (c *Client) GetEndingSoonMarkets(ctx context.Context, limit int) ([]Market, error) {
+func (c *MarketClient) GetEndingSoonMarkets(ctx context.Context, limit int) ([]Market, error) {
 	if limit <= 0 {
 		limit = 20
 	}

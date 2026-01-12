@@ -15,6 +15,9 @@ type L2Signer struct {
 	address     string
 }
 
+// Ensure interface compliance
+var _ L2SignerAPI = (*L2Signer)(nil)
+
 // NewL2Signer 创建 L2 签名器
 func NewL2Signer(address string, creds *Credentials) *L2Signer {
 	return &L2Signer{

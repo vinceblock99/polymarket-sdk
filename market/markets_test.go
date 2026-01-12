@@ -1,4 +1,4 @@
-package gamma
+package market
 
 import (
 	"context"
@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-func setupTestServer(handler http.HandlerFunc) (*httptest.Server, *Client) {
+func setupTestServer(handler http.HandlerFunc) (*httptest.Server, *MarketClient) {
 	server := httptest.NewServer(handler)
-	client := NewClient(&Config{
+	client := NewMarketClient(&Config{
 		Endpoint:     server.URL,
 		Timeout:      5 * time.Second,
 		MaxRetries:   0,
@@ -93,7 +93,7 @@ func TestGetMarket(t *testing.T) {
 }
 
 func TestGetMarketEmptyID(t *testing.T) {
-	client := NewClient(nil)
+	client := NewMarketClient(nil)
 	_, err := client.GetMarket(context.Background(), "")
 	if err == nil {
 		t.Error("Expected error for empty market ID")
@@ -122,7 +122,7 @@ func TestGetMarketBySlug(t *testing.T) {
 }
 
 func TestGetMarketBySlugEmpty(t *testing.T) {
-	client := NewClient(nil)
+	client := NewMarketClient(nil)
 	_, err := client.GetMarketBySlug(context.Background(), "")
 	if err == nil {
 		t.Error("Expected error for empty slug")
@@ -207,7 +207,7 @@ func TestSearchMarkets(t *testing.T) {
 }
 
 func TestSearchMarketsEmptyQuery(t *testing.T) {
-	client := NewClient(nil)
+	client := NewMarketClient(nil)
 	_, err := client.SearchMarkets(context.Background(), "", 10)
 	if err == nil {
 		t.Error("Expected error for empty query")
@@ -232,7 +232,7 @@ func TestGetMarketsByCategory(t *testing.T) {
 }
 
 func TestGetMarketsByCategoryEmpty(t *testing.T) {
-	client := NewClient(nil)
+	client := NewMarketClient(nil)
 	_, err := client.GetMarketsByCategory(context.Background(), "", 10)
 	if err == nil {
 		t.Error("Expected error for empty category")
@@ -257,7 +257,7 @@ func TestGetMarketsByTag(t *testing.T) {
 }
 
 func TestGetMarketsByTagEmpty(t *testing.T) {
-	client := NewClient(nil)
+	client := NewMarketClient(nil)
 	_, err := client.GetMarketsByTag(context.Background(), "", 10)
 	if err == nil {
 		t.Error("Expected error for empty tag slug")

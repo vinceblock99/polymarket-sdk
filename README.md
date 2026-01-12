@@ -401,7 +401,7 @@ config := polymarket.DefaultConfig()
 ```go
 config := &polymarket.Config{
     // API 端点
-    GammaEndpoint: "https://gamma-api.polymarket.com",
+    GammaEndpoint: "https://market-api.polymarket.com",
     CLOBEndpoint:  "https://clob.polymarket.com",
     WSEndpoint:    "wss://ws-subscriptions-clob.polymarket.com/ws/market",
     

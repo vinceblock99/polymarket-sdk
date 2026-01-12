@@ -7,7 +7,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/polymarket/go-sdk/auth"
 	"github.com/polymarket/go-sdk/clob"
-	"github.com/polymarket/go-sdk/gamma"
+	"github.com/polymarket/go-sdk/market"
 	"github.com/polymarket/go-sdk/orderbook"
 	"github.com/polymarket/go-sdk/polygon"
 )
@@ -17,10 +17,10 @@ type SDK struct {
 	config *Config
 
 	// 公开模块
-	OrderBook *orderbook.SDK // 订单簿 (WebSocket)
-	Markets   *gamma.Client  // 市场查询 (Gamma API)
-	Trading   clob.Client    // 交易 (CLOB API)
-	Polygon   polygon.Client // Polygon 链上操作 (Split/Merge/Redeem)
+	OrderBook *orderbook.Client    // 订单簿 (WebSocket)
+	Markets   *market.MarketClient // 市场查询 (Gamma API)
+	Trading   clob.Client          // 交易 (CLOB API)
+	Polygon   polygon.Client       // Polygon 链上操作 (Split/Merge/Redeem)
 
 	// 内部
 	l1Signer *auth.L1Signer
@@ -51,16 +51,16 @@ func NewSDK(config *Config, privateKey string) (*SDK, error) {
 		MessageBufferSize:    config.MessageBufferSize,
 		UpdateChannelSize:    config.UpdateChannelSize,
 	}
-	obSDK := orderbook.NewSDK(obConfig)
+	obSDK := orderbook.NewClient(obConfig)
 
 	// 创建 Gamma 客户端
-	gammaConfig := &gamma.Config{
+	gammaConfig := &market.Config{
 		Endpoint:     config.GammaEndpoint,
 		Timeout:      config.HTTPTimeout,
 		MaxRetries:   config.MaxRetries,
 		RetryDelayMs: config.RetryDelayMs,
 	}
-	gammaClient := gamma.NewClient(gammaConfig)
+	gammaClient := market.NewMarketClient(gammaConfig)
 
 	// 创建 CLOB 客户端
 	clobConfig := &clob.Config{
@@ -137,16 +137,16 @@ func NewPublicSDK(config *Config) *SDK {
 		MessageBufferSize:    config.MessageBufferSize,
 		UpdateChannelSize:    config.UpdateChannelSize,
 	}
-	obSDK := orderbook.NewSDK(obConfig)
+	obSDK := orderbook.NewClient(obConfig)
 
 	// 创建 Gamma 客户端
-	gammaConfig := &gamma.Config{
+	gammaConfig := &market.Config{
 		Endpoint:     config.GammaEndpoint,
 		Timeout:      config.HTTPTimeout,
 		MaxRetries:   config.MaxRetries,
 		RetryDelayMs: config.RetryDelayMs,
 	}
-	gammaClient := gamma.NewClient(gammaConfig)
+	gammaClient := market.NewMarketClient(gammaConfig)
 
 	return &SDK{
 		config:    config,

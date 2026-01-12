@@ -23,6 +23,9 @@ type L1Signer struct {
 	chainID int
 }
 
+// Ensure interface compliance
+var _ L1SignerAPI = (*L1Signer)(nil)
+
 // NewL1Signer 创建 L1 签名器
 func NewL1Signer(privateKeyHex string, chainID int) (*L1Signer, error) {
 	// 移除 0x 前缀

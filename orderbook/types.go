@@ -4,6 +4,42 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// ClientAPI 定义订单簿客户端对外接口
+type ClientAPI interface {
+	// Lifecycle & subscription
+	Subscribe(tokenIDs []string) error
+	Updates() <-chan OrderBookUpdate
+	Close()
+
+	// Status
+	IsInitialized(tokenID string) bool
+	IsAllInitialized() bool
+	GetConnectionStatus() map[string]ConnectionState
+
+	// Quotes
+	GetBestBid(tokenID string) (*BestPrice, error)
+	GetBestAsk(tokenID string) (*BestPrice, error)
+	GetBBO(tokenID string) (*BBO, error)
+	GetMidPrice(tokenID string) (decimal.Decimal, error)
+	GetSpread(tokenID string) (decimal.Decimal, error)
+
+	// Depth
+	GetDepth(tokenID string, depth int) ([]OrderSummary, []OrderSummary, error)
+	GetAllAsks(tokenID string) ([]OrderSummary, error)
+	GetAllBids(tokenID string) ([]OrderSummary, error)
+
+	// Aggregations / scans
+	GetTotalBidSize(tokenID string) (decimal.Decimal, error)
+	GetTotalAskSize(tokenID string) (decimal.Decimal, error)
+	ScanAsksBelow(tokenID string, maxPrice decimal.Decimal) (*ScanResult, error)
+	ScanBidsAbove(tokenID string, minPrice decimal.Decimal) (*ScanResult, error)
+	SimulateBuyAsks(tokenID string, requiredSize decimal.Decimal) (*FillResult, error)
+
+	// Metadata
+	GetOrderBookTimestamp(tokenID string) (int64, error)
+	GetOrderBookHash(tokenID string) (string, error)
+}
+
 // ConnectionState WebSocket连接状态
 type ConnectionState int
 

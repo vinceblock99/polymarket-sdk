@@ -12,6 +12,9 @@ type CredentialsManager struct {
 	credentials  *Credentials
 }
 
+// Ensure interface compliance
+var _ CredentialsManagerAPI = (*CredentialsManager)(nil)
+
 // NewCredentialsManager 创建凭证管理器
 func NewCredentialsManager(l1Signer *L1Signer, clobEndpoint string) *CredentialsManager {
 	return &CredentialsManager{

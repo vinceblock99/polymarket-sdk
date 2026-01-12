@@ -6,12 +6,12 @@ import (
 	"log"
 	"time"
 
-	"github.com/polymarket/go-sdk/gamma"
+	"github.com/polymarket/go-sdk/market"
 )
 
 func main() {
 	// 创建 Gamma 客户端（无需认证）
-	client := gamma.NewClient(nil)
+	client := market.NewMarketClient(nil)
 	defer client.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

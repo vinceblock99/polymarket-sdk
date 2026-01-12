@@ -9,8 +9,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/polymarket/go-sdk/orderbook"
 	_ "github.com/go-sql-driver/mysql"
+	"github.com/polymarket/go-sdk/orderbook"
 	"github.com/shopspring/decimal"
 )
 
@@ -39,7 +39,7 @@ func main() {
 	// config.PingInterval = 20
 
 	// 创建SDK实例
-	sdk := orderbook.NewSDK(config)
+	sdk := orderbook.NewClient(config)
 	defer sdk.Close()
 
 	// 要订阅的token列表
@@ -92,7 +92,7 @@ func main() {
 	log.Println("Shutting down...")
 }
 
-func printOrderBookInfo(sdk *orderbook.SDK, tokenIDs []string) {
+func printOrderBookInfo(sdk *orderbook.Client, tokenIDs []string) {
 	yes, err := sdk.GetBestAsk(tokenIDs[0])
 	if err != nil {
 		log.Printf("GetBestAsk error: %v", err)
@@ -129,7 +129,7 @@ func printOrderBookInfo(sdk *orderbook.SDK, tokenIDs []string) {
 	}
 }
 
-func demonstrateAPI(sdk *orderbook.SDK, tokenID string) {
+func demonstrateAPI(sdk *orderbook.Client, tokenID string) {
 	log.Printf("\n=== Demonstrating API for token: %s ===\n", tokenID[:20]+"...")
 
 	// 1. 获取最优买价

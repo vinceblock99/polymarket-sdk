@@ -1,4 +1,4 @@
-package gamma
+package market
 
 import (
 	"testing"
@@ -57,9 +57,9 @@ func TestMarketGetOutcomePrices(t *testing.T) {
 
 func TestMarketGetClobTokenIDs(t *testing.T) {
 	tests := []struct {
-		name        string
+		name         string
 		clobTokenIds string
-		expectedLen int
+		expectedLen  int
 	}{
 		{
 			name:         "empty",
