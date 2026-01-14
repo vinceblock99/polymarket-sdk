@@ -43,23 +43,6 @@ sdk, _ := polymarket.NewSDK(config, privateKey)
 | **特殊市场** | `GetNegRiskMarkets`, `GetTopVolumeMarkets`, `GetEndingSoonMarkets` | 获取 NegRisk、高交易量或即将结束的市场 |
 | **分页查询** | `GetMarkets`, `GetAllMarkets` | 基础列表查询，支持分页和自定义参数 |
 
-**使用示例：**
-```go
-// 获取活跃市场
-markets, _ := sdk.Markets.GetActiveMarkets(ctx, 10)
-
-// 搜索市场
-results, _ := sdk.Markets.SearchMarkets(ctx, "Bitcoin", 5)
-
-// 获取市场详情
-market, _ := sdk.Markets.GetMarketBySlug(ctx, "market-slug")
-
-// 获取 Token IDs（用于交易和订单簿）
-tokenIDs := market.GetClobTokenIDs()
-yesToken := market.GetYesToken()
-noToken := market.GetNoToken()
-```
-
 *接口定义参考: `market/types.go` - `MarketAPI`*
 
 ### 2. OrderBook 模块
