@@ -93,3 +93,6 @@ docs/_build/
 *.prof
 cpu.prof
 mem.prof
+
+# private
+/confidential

@@ -17,6 +17,22 @@ import (
 	pmcommon "github.com/polymarket/go-sdk/common"
 )
 
+const (
+	// POST {clob-endpoint}/auth/api-key
+	createAPIKeyPath = "/auth/api-key"
+	// GET {clob-endpoint}/auth/derive-api-key
+	deriveAPIKeyPath = "/auth/derive-api-key"
+
+	/***
+	Response
+	{
+	  "apiKey": "550e8400-e29b-41d4-a716-446655440000",
+	  "secret": "base64EncodedSecretString",
+	  "passphrase": "randomPassphraseString"
+	}
+	*/
+)
+
 // L1Signer L1 EIP-712 签名器
 type L1Signer struct {
 	wallet  *Wallet
@@ -205,6 +221,8 @@ func (s *L1Signer) SignClobAuth(timestamp string, nonce int64) (*L1AuthHeaders, 
 }
 
 // CreateAPICredentials 创建 API 凭证
+// Create new API credentials for user.
+// POST {clob-endpoint}/auth/api-key
 func (s *L1Signer) CreateAPICredentials(ctx context.Context, clobEndpoint string) (*Credentials, error) {
 	timestamp := pmcommon.TimestampSecStr()
 	nonce := int64(0)
@@ -219,7 +237,7 @@ func (s *L1Signer) CreateAPICredentials(ctx context.Context, clobEndpoint string
 	})
 
 	var result CreateAPIKeyResponse
-	err = httpClient.DoWithAuth(ctx, "POST", "/auth/api-key", nil, headers.ToMap(), &result)
+	err = httpClient.DoWithAuth(ctx, "POST", createAPIKeyPath, nil, headers.ToMap(), &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create API key: %w", err)
 	}
@@ -232,6 +250,8 @@ func (s *L1Signer) CreateAPICredentials(ctx context.Context, clobEndpoint string
 }
 
 // DeriveAPICredentials 衍生 API 凭证（确定性）
+// Derive API credentials for user.
+// GET {clob-endpoint}/auth/derive-api-key
 func (s *L1Signer) DeriveAPICredentials(ctx context.Context, clobEndpoint string, nonce int64) (*Credentials, error) {
 	timestamp := pmcommon.TimestampSecStr()
 
@@ -244,12 +264,8 @@ func (s *L1Signer) DeriveAPICredentials(ctx context.Context, clobEndpoint string
 		BaseURL: clobEndpoint,
 	})
 
-	body := map[string]interface{}{
-		"nonce": nonce,
-	}
-
 	var result DeriveAPIKeyResponse
-	err = httpClient.DoWithAuth(ctx, "POST", "/auth/derive-api-key", body, headers.ToMap(), &result)
+	err = httpClient.DoWithAuth(ctx, "GET", deriveAPIKeyPath, nil, headers.ToMap(), &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to derive API key: %w", err)
 	}
