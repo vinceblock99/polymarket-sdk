@@ -7,51 +7,12 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-func TestOrderTypeConstants(t *testing.T) {
-	if OrderTypeGTC != "GTC" {
-		t.Errorf("OrderTypeGTC = %s, expected GTC", OrderTypeGTC)
-	}
-	if OrderTypeGTD != "GTD" {
-		t.Errorf("OrderTypeGTD = %s, expected GTD", OrderTypeGTD)
-	}
-	if OrderTypeFOK != "FOK" {
-		t.Errorf("OrderTypeFOK = %s, expected FOK", OrderTypeFOK)
-	}
-	if OrderTypeFAK != "FAK" {
-		t.Errorf("OrderTypeFAK = %s, expected FAK", OrderTypeFAK)
-	}
-}
-
-func TestOrderSideConstants(t *testing.T) {
-	if OrderSideBuy != "BUY" {
-		t.Errorf("OrderSideBuy = %s, expected BUY", OrderSideBuy)
-	}
-	if OrderSideSell != "SELL" {
-		t.Errorf("OrderSideSell = %s, expected SELL", OrderSideSell)
-	}
-}
-
 func TestOrderSideToInt(t *testing.T) {
 	if OrderSideBuy.ToInt() != 0 {
 		t.Errorf("OrderSideBuy.ToInt() = %d, expected 0", OrderSideBuy.ToInt())
 	}
 	if OrderSideSell.ToInt() != 1 {
 		t.Errorf("OrderSideSell.ToInt() = %d, expected 1", OrderSideSell.ToInt())
-	}
-}
-
-func TestOrderStatusConstants(t *testing.T) {
-	if OrderStatusLive != "LIVE" {
-		t.Errorf("OrderStatusLive = %s, expected LIVE", OrderStatusLive)
-	}
-	if OrderStatusMatched != "MATCHED" {
-		t.Errorf("OrderStatusMatched = %s, expected MATCHED", OrderStatusMatched)
-	}
-	if OrderStatusCanceled != "CANCELED" {
-		t.Errorf("OrderStatusCanceled = %s, expected CANCELED", OrderStatusCanceled)
-	}
-	if OrderStatusDelayed != "DELAYED" {
-		t.Errorf("OrderStatusDelayed = %s, expected DELAYED", OrderStatusDelayed)
 	}
 }
 

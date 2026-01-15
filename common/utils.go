@@ -41,8 +41,8 @@ func GenerateRandomHex(length int) (string, error) {
 // GenerateSalt 生成订单盐值（与官方客户端一致：较小的随机整数）
 func GenerateSalt() (*big.Int, error) {
 	// Use 1e9 range to match official clients' salt size.
-	max := big.NewInt(1_000_000_000)
-	return rand.Int(rand.Reader, max)
+	maxI := big.NewInt(1_000_000_000)
+	return rand.Int(rand.Reader, maxI)
 }
 
 // GenerateNonce 生成订单 nonce
