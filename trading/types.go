@@ -282,21 +282,44 @@ type OrderResponse struct {
 	ErrorMsg string `json:"errorMsg,omitempty"`
 }
 
-// Trade 成交记录
+// MakerOrder Maker 订单信息（Trade 中包含的匹配订单）
+type MakerOrder struct {
+	AssetID       string `json:"asset_id"`
+	FeeRateBps    string `json:"fee_rate_bps"`
+	MakerAddress  string `json:"maker_address"`
+	MatchedAmount string `json:"matched_amount"` // 使用字符串，因为可能有小数
+	OrderID       string `json:"order_id"`
+	Outcome       string `json:"outcome"` // "Up" 或 "Down"
+	Owner         string `json:"owner"`
+	Price         string `json:"price"` // API 返回字符串格式的价格
+	Side          string `json:"side"`  // "BUY" 或 "SELL"
+}
+
+// Trade 成交记录（仅包含 API 实际返回的字段）
 type Trade struct {
-	ID              string          `json:"id"`
-	Market          string          `json:"market"`
-	AssetID         string          `json:"asset_id"`
-	Side            OrderSide       `json:"side"`
-	Price           decimal.Decimal `json:"price"`
-	Size            decimal.Decimal `json:"size"`
-	Fee             decimal.Decimal `json:"fee,omitempty"`
-	Timestamp       time.Time       `json:"timestamp"`
-	Owner           string          `json:"owner,omitempty"`
-	OrderID         string          `json:"order_id,omitempty"`
-	MatchedOrderID  string          `json:"matched_order_id,omitempty"`
-	TradeType       string          `json:"trade_type,omitempty"` // "MAKER" 或 "TAKER"
-	TransactionHash string          `json:"transaction_hash,omitempty"`
+	// 基础信息
+	ID         string `json:"id"`
+	Market     string `json:"market"`
+	AssetID    string `json:"asset_id"`
+	Side       string `json:"side"`         // "BUY" 或 "SELL"
+	Price      string `json:"price"`        // 价格（字符串）
+	Size       string `json:"size"`         // 数量（字符串）
+	Outcome    string `json:"outcome"`      // "Up" 或 "Down"
+	Status     string `json:"status"`       // "MINED", "CONFIRMED"
+	Owner      string `json:"owner"`        // 所有者 UUID
+	TraderSide string `json:"trader_side"`  // "MAKER" 或 "TAKER"
+	FeeRateBps string `json:"fee_rate_bps"` // 费率（basis points，字符串）
+
+	// 订单和交易信息
+	MakerAddress    string        `json:"maker_address"`    // Maker 地址
+	TakerOrderID    string        `json:"taker_order_id"`   // Taker 订单 ID
+	TransactionHash string        `json:"transaction_hash"` // 链上交易哈希
+	MakerOrders     []*MakerOrder `json:"maker_orders"`     // 匹配的 Maker 订单列表
+
+	// 时间和索引
+	MatchTime   string `json:"match_time"`   // 匹配时间戳（Unix 时间戳字符串）
+	LastUpdate  string `json:"last_update"`  // 最后更新时间戳（Unix 时间戳字符串）
+	BucketIndex int    `json:"bucket_index"` // 桶索引
 }
 
 // TradesQueryParams 交易查询参数
@@ -307,6 +330,14 @@ type TradesQueryParams struct {
 	Before  string `url:"before,omitempty"`
 	After   string `url:"after,omitempty"`
 	Limit   int    `url:"limit,omitempty"`
+}
+
+// TradesResponse 交易查询响应（分页）
+type TradesResponse struct {
+	Count      int      `json:"count"`       // 总记录数
+	Data       []*Trade `json:"data"`        // 交易记录数组
+	Limit      int      `json:"limit"`       // 返回限制
+	NextCursor string   `json:"next_cursor"` // 下一页游标
 }
 
 // BalanceAllowance 余额和授权

@@ -21,13 +21,13 @@ func (c *TradingClient) GetTrades(ctx context.Context, params *TradesQueryParams
 		return nil, err
 	}
 
-	var result []*Trade
+	var result TradesResponse
 	err = c.httpClient.DoWithAuthAndParams(ctx, "GET", "/trades", params, nil, authHeaders, &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get trades: %w", err)
 	}
 
-	return result, nil
+	return result.Data, nil
 }
 
 // GetTradesByMarket 获取指定市场的交易

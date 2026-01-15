@@ -129,6 +129,41 @@ func main() {
 	}
 	fmt.Println()
 
+	// 7.5 查询历史交易记录
+	fmt.Println("=== 查询历史交易记录 ===")
+	trades, err := sdk.Trading.GetRecentTrades(ctx, 10)
+	if err != nil {
+		log.Printf("查询历史交易失败: %v\n", err)
+	} else {
+		fmt.Printf("最近交易记录数量: %d\n", len(trades))
+		if len(trades) > 0 {
+			for i, trade := range trades {
+				fmt.Printf("\n交易 #%d:\n", i+1)
+				fmt.Printf("  交易ID: %s\n", trade.ID)
+				fmt.Printf("  市场: %s\n", trade.Market)
+				fmt.Printf("  方向: %s\n", trade.Side)       // "BUY" 或 "SELL"
+				fmt.Printf("  结果: %s\n", trade.Outcome)    // "Up" 或 "Down"
+				fmt.Printf("  价格: %s\n", trade.Price)      // 字符串格式
+				fmt.Printf("  数量: %s\n", trade.Size)       // 字符串格式
+				fmt.Printf("  角色: %s\n", trade.TraderSide) // "MAKER" 或 "TAKER"
+				fmt.Printf("  状态: %s\n", trade.Status)     // "MINED", "CONFIRMED"
+				fmt.Printf("  费率: %s bps\n", trade.FeeRateBps)
+				if trade.TakerOrderID != "" {
+					fmt.Printf("  Taker 订单ID: %s\n", trade.TakerOrderID)
+				}
+				if trade.TransactionHash != "" {
+					fmt.Printf("  交易哈希: %s\n", trade.TransactionHash)
+				}
+				if len(trade.MakerOrders) > 0 {
+					fmt.Printf("  匹配 %d 个 Maker 订单\n", len(trade.MakerOrders))
+				}
+			}
+		} else {
+			fmt.Println("  (暂无交易记录)")
+		}
+	}
+	fmt.Println()
+
 	// 8. 创建订单测试 (极低价格买入，防止成交)
 	fmt.Println("=== 创建订单测试 ===")
 
