@@ -3,6 +3,7 @@ package trading
 import (
 	"fmt"
 	"math/big"
+	"strings"
 
 	ethcommon "github.com/ethereum/go-ethereum/common"
 	"github.com/shopspring/decimal"
@@ -33,7 +34,7 @@ func NewOrderSigner(signer *auth.L1Signer, chainID int, exchangeAddr, negRiskExc
 
 // CreateSignedOrder 创建已签名订单
 func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, error) {
-	// 生成盐值
+	// 生成盐值（与官方客户端一致：较小的随机整数）
 	salt, err := common.GenerateSalt()
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate salt: %w", err)
@@ -52,7 +53,10 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 	}
 
 	// 计算 makerAmount 和 takerAmount
-	makerAmount, takerAmount := s.calculateAmounts(req.Side, req.Price, req.Size)
+	makerAmount, takerAmount, err := s.calculateAmounts(req.Side, req.Price, req.Size, req.TickSize)
+	if err != nil {
+		return nil, fmt.Errorf("failed to calculate order amounts: %w", err)
+	}
 
 	// 确定过期时间
 	expiration := int64(0)
@@ -62,7 +66,9 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 
 	// 确定 taker 地址（checksum 格式）
 	takerAddr := common.ZeroAddress
-	if req.IsNegRisk {
+	if req.Taker != "" {
+		takerAddr = req.Taker
+	} else if req.IsNegRisk {
 		takerAddr = s.negRiskAdapter
 	}
 	// 转换为 checksum 格式
@@ -74,12 +80,12 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 		exchangeAddr = s.negRiskExchange
 	}
 
-	// 构建订单载荷（签名时使用 checksum 地址）
+	// 构建订单载荷（签名时使用地址字符串；大小写不影响签名）
 	orderPayload := &auth.OrderPayload{
 		Salt:          salt.String(),
-		Maker:         s.signer.GetAddressChecksum(),
-		Signer:        s.signer.GetAddressChecksum(),
-		Taker:         takerAddrChecksum,
+		Maker:         strings.ToLower(s.signer.GetAddressChecksum()),
+		Signer:        strings.ToLower(s.signer.GetAddressChecksum()),
+		Taker:         strings.ToLower(takerAddrChecksum),
 		TokenID:       req.TokenID,
 		MakerAmount:   makerAmount.String(),
 		TakerAmount:   takerAmount.String(),
@@ -100,7 +106,7 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 	// 构建已签名订单（API 需要 checksum 格式的地址）
 	// 注意：所有地址都使用 checksum 格式，与签名时保持一致
 	signedOrder := &SignedOrder{
-		Salt:          orderPayload.Salt,
+		Salt:          NumericString(orderPayload.Salt),
 		Maker:         orderPayload.Maker,
 		Signer:        orderPayload.Signer,
 		Taker:         orderPayload.Taker,
@@ -110,7 +116,7 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 		Expiration:    orderPayload.Expiration,
 		Nonce:         orderPayload.Nonce,
 		FeeRateBps:    orderPayload.FeeRateBps,
-		Side:          req.Side.ToInt(), // 0 = BUY, 1 = SELL
+		Side:          string(req.Side),
 		SignatureType: orderPayload.SignatureType,
 		Signature:     signature,
 	}
@@ -121,7 +127,46 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 // calculateAmounts 计算 makerAmount 和 takerAmount
 // BUY: maker 给 USDC (makerAmount), taker 给 shares (takerAmount)
 // SELL: maker 给 shares (makerAmount), taker 给 USDC (takerAmount)
-func (s *OrderSigner) calculateAmounts(side OrderSide, price, size decimal.Decimal) (*big.Int, *big.Int) {
+func (s *OrderSigner) calculateAmounts(side OrderSide, price, size, tickSize decimal.Decimal) (*big.Int, *big.Int, error) {
+	if tickSize.GreaterThan(decimal.Zero) {
+		cfg, ok := roundConfigForTickSize(tickSize)
+		if !ok {
+			return nil, nil, fmt.Errorf("unsupported tick size: %s", tickSize)
+		}
+
+		rawPrice := roundNormal(price, cfg.Price)
+
+		if side == OrderSideBuy {
+			rawTakerAmt := roundDown(size, cfg.Size)
+			rawMakerAmt := rawTakerAmt.Mul(rawPrice)
+
+			if decimalPlaces(rawMakerAmt) > cfg.Amount {
+				rawMakerAmt = roundUp(rawMakerAmt, cfg.Amount+4)
+				if decimalPlaces(rawMakerAmt) > cfg.Amount {
+					rawMakerAmt = roundDown(rawMakerAmt, cfg.Amount)
+				}
+			}
+
+			makerAmount := toTokenDecimals(rawMakerAmt)
+			takerAmount := toTokenDecimals(rawTakerAmt)
+			return makerAmount, takerAmount, nil
+		}
+
+		rawMakerAmt := roundDown(size, cfg.Size)
+		rawTakerAmt := rawMakerAmt.Mul(rawPrice)
+
+		if decimalPlaces(rawTakerAmt) > cfg.Amount {
+			rawTakerAmt = roundUp(rawTakerAmt, cfg.Amount+4)
+			if decimalPlaces(rawTakerAmt) > cfg.Amount {
+				rawTakerAmt = roundDown(rawTakerAmt, cfg.Amount)
+			}
+		}
+
+		makerAmount := toTokenDecimals(rawMakerAmt)
+		takerAmount := toTokenDecimals(rawTakerAmt)
+		return makerAmount, takerAmount, nil
+	}
+
 	// USDC 有 6 位小数
 	usdcDecimals := decimal.NewFromInt(Decimal6)
 
@@ -136,11 +181,11 @@ func (s *OrderSigner) calculateAmounts(side OrderSide, price, size decimal.Decim
 
 	if side == OrderSideBuy {
 		// BUY: maker 给 USDC, taker 给 shares
-		return usdcBigInt, sharesBigInt
+		return usdcBigInt, sharesBigInt, nil
 	}
 
 	// SELL: maker 给 shares, taker 给 USDC
-	return sharesBigInt, usdcBigInt
+	return sharesBigInt, usdcBigInt, nil
 }
 
 // sideToString 将 OrderSide 转换为字符串

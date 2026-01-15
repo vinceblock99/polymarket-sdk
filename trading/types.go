@@ -2,6 +2,7 @@ package trading
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/polymarket/go-sdk/auth"
@@ -45,6 +46,8 @@ type Client interface {
 	GetCollateralBalance(ctx context.Context) (*BalanceAllowance, error)
 	GetConditionalBalance(ctx context.Context, tokenID string) (*BalanceAllowance, error)
 	GetTickSize(ctx context.Context, tokenID string) (*TickSize, error)
+	GetFeeRateBps(ctx context.Context, tokenID string) (int, error)
+	GetNegRisk(ctx context.Context, tokenID string) (bool, error)
 	GetPrice(ctx context.Context, tokenID string, side OrderSide) (*PriceInfo, error)
 	GetPrices(ctx context.Context, tokenIDs []string) ([]*PriceInfo, error)
 }
@@ -148,26 +151,52 @@ type CreateOrderRequest struct {
 	ExpiresAt  int64           `json:"expiration,omitempty"` // GTD 订单的过期时间戳
 	FeeRateBps int             `json:"feeRateBps,omitempty"`
 	Nonce      string          `json:"nonce,omitempty"`
+	Taker      string          `json:"taker,omitempty"`
 
 	// NegRisk 标识（内部使用）
 	IsNegRisk bool `json:"-"`
+	// TickSize 用于价格/数量舍入（内部使用）
+	TickSize decimal.Decimal `json:"-"`
 }
 
 // SignedOrder 已签名订单
 type SignedOrder struct {
-	Salt          string `json:"salt"`
-	Maker         string `json:"maker"`
-	Signer        string `json:"signer"`
-	Taker         string `json:"taker"`
-	TokenId       string `json:"tokenId"`
-	MakerAmount   string `json:"makerAmount"`
-	TakerAmount   string `json:"takerAmount"`
-	Expiration    string `json:"expiration"`
-	Nonce         string `json:"nonce"`
-	FeeRateBps    string `json:"feeRateBps"`
-	Side          int    `json:"side"` // 0 = BUY, 1 = SELL
-	SignatureType int    `json:"signatureType"`
-	Signature     string `json:"signature"`
+	Salt          NumericString `json:"salt"`
+	Maker         string        `json:"maker"`
+	Signer        string        `json:"signer"`
+	Taker         string        `json:"taker"`
+	TokenId       string        `json:"tokenId"`
+	MakerAmount   string        `json:"makerAmount"`
+	TakerAmount   string        `json:"takerAmount"`
+	Expiration    string        `json:"expiration"`
+	Nonce         string        `json:"nonce"`
+	FeeRateBps    string        `json:"feeRateBps"`
+	Side          string        `json:"side"` // "BUY" or "SELL"
+	SignatureType int           `json:"signatureType"`
+	Signature     string        `json:"signature"`
+}
+
+// NumericString marshals numeric strings as JSON numbers.
+type NumericString string
+
+func (n NumericString) MarshalJSON() ([]byte, error) {
+	if n == "" {
+		return []byte("0"), nil
+	}
+	return []byte(n), nil
+}
+
+func (n *NumericString) UnmarshalJSON(data []byte) error {
+	text := strings.TrimSpace(string(data))
+	if text == "" || text == "null" {
+		*n = ""
+		return nil
+	}
+	if len(text) >= 2 && text[0] == '"' && text[len(text)-1] == '"' {
+		text = strings.Trim(text, "\"")
+	}
+	*n = NumericString(text)
+	return nil
 }
 
 // PostOrderRequest 提交订单请求

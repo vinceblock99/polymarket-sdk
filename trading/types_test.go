@@ -214,7 +214,7 @@ func TestCreateOrderRequest(t *testing.T) {
 
 func TestSignedOrder(t *testing.T) {
 	order := &SignedOrder{
-		Salt:          "12345",
+		Salt:          NumericString("12345"),
 		Maker:         "0x1234",
 		Signer:        "0x1234",
 		Taker:         "0x0000000000000000000000000000000000000000",
@@ -224,12 +224,12 @@ func TestSignedOrder(t *testing.T) {
 		Expiration:    "0",
 		Nonce:         "0",
 		FeeRateBps:    "0",
-		Side:          0, // BUY = 0
+		Side:          "BUY",
 		SignatureType: 0,
 		Signature:     "0xabcdef",
 	}
 
-	if order.Salt != "12345" {
+	if order.Salt != NumericString("12345") {
 		t.Error("Salt mismatch")
 	}
 	if order.SignatureType != 0 {

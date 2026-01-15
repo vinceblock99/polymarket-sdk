@@ -38,16 +38,11 @@ func GenerateRandomHex(length int) (string, error) {
 	return hex.EncodeToString(bytes), nil
 }
 
-// GenerateSalt 生成订单盐值（256位随机数）
+// GenerateSalt 生成订单盐值（与官方客户端一致：较小的随机整数）
 func GenerateSalt() (*big.Int, error) {
-	max := new(big.Int)
-	max.Exp(big.NewInt(2), big.NewInt(256), nil).Sub(max, big.NewInt(1))
-
-	salt, err := rand.Int(rand.Reader, max)
-	if err != nil {
-		return nil, err
-	}
-	return salt, nil
+	// Use 1e9 range to match official clients' salt size.
+	max := big.NewInt(1_000_000_000)
+	return rand.Int(rand.Reader, max)
 }
 
 // GenerateNonce 生成订单 nonce

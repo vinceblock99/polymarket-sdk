@@ -18,7 +18,20 @@ import (
 const ordersTestPrivKey = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
 func setupOrdersTestClient(t *testing.T, handler http.HandlerFunc) (Client, *httptest.Server) {
-	server := httptest.NewServer(handler)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/tick-size":
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(TickSize{TickSize: decimal.NewFromFloat(0.01)})
+			return
+		case "/fee-rate":
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]int{"base_fee": 0})
+			return
+		default:
+			handler(w, r)
+		}
+	}))
 
 	config := &Config{
 		Endpoint:               server.URL,

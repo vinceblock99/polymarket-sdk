@@ -106,8 +106,8 @@ func TestOrderSignerCreateSignedOrderSellSide(t *testing.T) {
 		t.Fatalf("CreateSignedOrder() error: %v", err)
 	}
 
-	if signedOrder.Side != 1 { // SELL = 1
-		t.Errorf("Side = %d, expected 1 (SELL)", signedOrder.Side)
+	if signedOrder.Side != "SELL" {
+		t.Errorf("Side = %s, expected SELL", signedOrder.Side)
 	}
 }
 
@@ -300,11 +300,15 @@ func TestCalculateAmountsBuy(t *testing.T) {
 	// BUY: price = 0.5, size = 100
 	// makerAmount = price * size * 10^6 = 0.5 * 100 * 1000000 = 50000000
 	// takerAmount = size * 10^6 = 100 * 1000000 = 100000000
-	makerAmount, takerAmount := orderSigner.calculateAmounts(
+	makerAmount, takerAmount, err := orderSigner.calculateAmounts(
 		OrderSideBuy,
 		decimal.NewFromFloat(0.5),
 		decimal.NewFromInt(100),
+		decimal.Zero,
 	)
+	if err != nil {
+		t.Fatalf("calculateAmounts() error: %v", err)
+	}
 
 	expectedMaker := int64(50000000)
 	expectedTaker := int64(100000000)
@@ -330,11 +334,15 @@ func TestCalculateAmountsSell(t *testing.T) {
 	// SELL: price = 0.5, size = 100
 	// makerAmount = size * 10^6 = 100 * 1000000 = 100000000 (shares)
 	// takerAmount = price * size * 10^6 = 0.5 * 100 * 1000000 = 50000000 (USDC)
-	makerAmount, takerAmount := orderSigner.calculateAmounts(
+	makerAmount, takerAmount, err := orderSigner.calculateAmounts(
 		OrderSideSell,
 		decimal.NewFromFloat(0.5),
 		decimal.NewFromInt(100),
+		decimal.Zero,
 	)
+	if err != nil {
+		t.Fatalf("calculateAmounts() error: %v", err)
+	}
 
 	expectedMaker := int64(100000000) // shares
 	expectedTaker := int64(50000000)  // USDC

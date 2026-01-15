@@ -43,8 +43,6 @@ func main() {
 		fmt.Printf("⚠️  警告: 配置地址与私钥不匹配\n")
 		fmt.Printf("   配置: %s\n", eoaAddress)
 		fmt.Printf("   实际: %s\n", derivedAddress)
-		fmt.Println("   请运行: go run examples/verify_config/main.go")
-		fmt.Println()
 	}
 
 	fmt.Println("正在测试 Trading API 凭证生成...")
@@ -77,8 +75,6 @@ func main() {
 				fmt.Printf("   2. 连接钱包地址: %s\n", derivedAddress)
 				fmt.Println("   3. 完成账户注册流程")
 				fmt.Println("   4. 再次运行此工具")
-				fmt.Println()
-				fmt.Println("   详细诊断: go run examples/diagnose_account/main.go")
 			}
 			return
 		}

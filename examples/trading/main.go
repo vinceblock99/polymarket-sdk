@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"time"
@@ -23,7 +24,9 @@ func main() {
 	// 2. 创建 SDK (使用 EOA 私钥)
 	// 注意: Trading 模块的鉴权凭证(L2 API Key) 将由 L1 私钥自动衍生或创建，
 	// 不需要使用 Relayer/Builder 的 API Key。
-	sdk, err := polymarket.NewSDK(nil, cfg.EOA.PrivateKey)
+	sdkConfig := polymarket.DefaultConfig()
+	sdkConfig.DisablePolygon = true
+	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey)
 	if err != nil {
 		log.Fatalf("创建 SDK 失败: %v", err)
 	}
@@ -108,13 +111,42 @@ func main() {
 	// 8. 创建订单测试 (极低价格买入，防止成交)
 	fmt.Println("=== 创建订单测试 ===")
 
+	// 获取 tick size，确保价格有效
+	tickSize, err := sdk.Trading.GetTickSize(ctx, yesTokenID)
+	if err != nil {
+		log.Fatalf("获取 tick size 失败: %v", err)
+	}
+	fmt.Printf("Tick Size: %s\n", tickSize.TickSize)
+
+	negRisk, err := sdk.Trading.GetNegRisk(ctx, yesTokenID)
+	if err != nil {
+		log.Fatalf("获取 NegRisk 失败: %v", err)
+	}
+	fmt.Printf("NegRisk: %t\n", negRisk)
+
+	testPrice := decimal.NewFromFloat(0.01)
+	minPrice := tickSize.TickSize
+	maxPrice := decimal.NewFromInt(1).Sub(tickSize.TickSize)
+	if testPrice.LessThan(minPrice) || testPrice.GreaterThan(maxPrice) {
+		testPrice = minPrice
+	}
+
+	feeRate, err := sdk.Trading.GetFeeRateBps(ctx, yesTokenID)
+	if err != nil {
+		log.Fatalf("获取 fee rate 失败: %v", err)
+	}
+	fmt.Printf("Fee Rate (bps): %d\n", feeRate)
+
 	orderReq := &trading.CreateOrderRequest{
-		TokenID:   yesTokenID,
-		Side:      trading.OrderSideBuy,
-		Price:     decimal.NewFromFloat(0.01),
-		Size:      decimal.NewFromInt(10),
-		Type:      trading.OrderTypeGTC,
-		IsNegRisk: market.IsNegRisk(),
+		TokenID:    yesTokenID,
+		Side:       trading.OrderSideBuy,
+		Price:      testPrice,
+		Size:       decimal.NewFromInt(10),
+		Type:       trading.OrderTypeGTC,
+		FeeRateBps: feeRate,
+		Nonce:      "1",
+		IsNegRisk:  negRisk,
+		TickSize:   tickSize.TickSize,
 	}
 
 	fmt.Printf("准备创建订单:\n")
@@ -123,6 +155,21 @@ func main() {
 	fmt.Printf("  价格: %s\n", orderReq.Price)
 	fmt.Printf("  数量: %s\n", orderReq.Size)
 	fmt.Println()
+
+	signedOrder, err := sdk.Trading.GetOrderSigner().CreateSignedOrder(orderReq)
+	if err != nil {
+		log.Fatalf("创建签名订单失败: %v", err)
+	}
+	debugReq := &trading.PostOrderRequest{
+		Order:     signedOrder,
+		Owner:     creds.APIKey,
+		OrderType: trading.OrderTypeGTC,
+	}
+	if debugJSON, err := json.MarshalIndent(debugReq, "", "  "); err == nil {
+		fmt.Println("=== POST /order JSON ===")
+		fmt.Println(string(debugJSON))
+		fmt.Println()
+	}
 
 	// 执行下单
 	resp, err := sdk.Trading.CreateOrder(ctx, orderReq)

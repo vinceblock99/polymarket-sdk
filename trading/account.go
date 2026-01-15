@@ -69,6 +69,64 @@ func (c *TradingClient) GetTickSize(ctx context.Context, tokenID string) (*TickS
 	return &result, nil
 }
 
+// GetNegRisk 获取市场 NegRisk 标识
+func (c *TradingClient) GetNegRisk(ctx context.Context, tokenID string) (bool, error) {
+	if tokenID == "" {
+		return false, fmt.Errorf("token ID is required")
+	}
+
+	path := "/neg-risk"
+	params := struct {
+		TokenID string `url:"token_id"`
+	}{
+		TokenID: tokenID,
+	}
+
+	var result struct {
+		NegRisk bool `json:"neg_risk"`
+	}
+	err := c.httpClient.Get(ctx, path, params, &result)
+	if err != nil {
+		return false, fmt.Errorf("failed to get neg risk: %w", err)
+	}
+
+	return result.NegRisk, nil
+}
+
+// GetFeeRateBps 获取市场手续费率（基点）
+func (c *TradingClient) GetFeeRateBps(ctx context.Context, tokenID string) (int, error) {
+	if tokenID == "" {
+		return 0, fmt.Errorf("token ID is required")
+	}
+
+	if err := c.ensureCredentials(ctx); err != nil {
+		return 0, fmt.Errorf("failed to ensure credentials: %w", err)
+	}
+
+	path := "/fee-rate"
+	params := struct {
+		TokenID string `url:"token_id"`
+	}{
+		TokenID: tokenID,
+	}
+
+	// 获取认证头
+	authHeaders, err := c.getL2AuthHeaders("GET", path, "")
+	if err != nil {
+		return 0, err
+	}
+
+	var result struct {
+		BaseFee int `json:"base_fee"`
+	}
+	err = c.httpClient.DoWithAuthAndParams(ctx, "GET", path, params, nil, authHeaders, &result)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get fee rate: %w", err)
+	}
+
+	return result.BaseFee, nil
+}
+
 // GetPrice 获取当前价格
 // side: BUY 或 SELL，用于获取最佳买价或卖价
 func (c *TradingClient) GetPrice(ctx context.Context, tokenID string, side OrderSide) (*PriceInfo, error) {

@@ -4,12 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+
+	"github.com/shopspring/decimal"
 )
 
 // CreateOrder 创建订单
 func (c *TradingClient) CreateOrder(ctx context.Context, req *CreateOrderRequest) (*OrderResponse, error) {
 	if err := c.ensureCredentials(ctx); err != nil {
 		return nil, fmt.Errorf("failed to ensure credentials: %w", err)
+	}
+
+	if err := c.prepareOrderRequest(ctx, req); err != nil {
+		return nil, err
 	}
 
 	// 创建已签名订单
@@ -25,7 +31,7 @@ func (c *TradingClient) CreateOrder(ctx context.Context, req *CreateOrderRequest
 	}
 
 	// 构建提交请求
-	// 注意：owner 字段应该是 API Key，不是钱包地址
+	// 注意：owner 字段为 API Key（官方文档要求）
 	postReq := &PostOrderRequest{
 		Order:     signedOrder,
 		Owner:     c.credentials.APIKey,
@@ -71,6 +77,10 @@ func (c *TradingClient) CreateOrders(ctx context.Context, reqs []*CreateOrderReq
 	// 创建已签名订单
 	postReqs := make([]*PostOrderRequest, 0, len(reqs))
 	for _, req := range reqs {
+		if err := c.prepareOrderRequest(ctx, req); err != nil {
+			return nil, err
+		}
+
 		signedOrder, err := c.orderSigner.CreateSignedOrder(req)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create signed order: %w", err)
@@ -108,6 +118,53 @@ func (c *TradingClient) CreateOrders(ctx context.Context, reqs []*CreateOrderReq
 	}
 
 	return results, nil
+}
+
+func (c *TradingClient) prepareOrderRequest(ctx context.Context, req *CreateOrderRequest) error {
+	if req == nil {
+		return fmt.Errorf("order request is required")
+	}
+	if req.TokenID == "" {
+		return fmt.Errorf("token ID is required")
+	}
+	if req.Price.LessThanOrEqual(decimal.Zero) {
+		return fmt.Errorf("price must be greater than 0")
+	}
+	if req.Size.LessThanOrEqual(decimal.Zero) {
+		return fmt.Errorf("size must be greater than 0")
+	}
+
+	if req.TickSize.LessThanOrEqual(decimal.Zero) {
+		tickSize, err := c.GetTickSize(ctx, req.TokenID)
+		if err != nil {
+			return err
+		}
+		req.TickSize = tickSize.TickSize
+	}
+
+	if req.FeeRateBps == 0 {
+		feeRate, err := c.GetFeeRateBps(ctx, req.TokenID)
+		if err != nil {
+			return err
+		}
+		req.FeeRateBps = feeRate
+	}
+
+	if !priceValid(req.Price, req.TickSize) {
+		return fmt.Errorf("invalid price %s for tick size %s", req.Price, req.TickSize)
+	}
+
+	return nil
+}
+
+func priceValid(price, tickSize decimal.Decimal) bool {
+	if tickSize.LessThanOrEqual(decimal.Zero) {
+		return true
+	}
+
+	minPrice := tickSize
+	maxPrice := decimal.NewFromInt(1).Sub(tickSize)
+	return price.GreaterThanOrEqual(minPrice) && price.LessThanOrEqual(maxPrice)
 }
 
 // GetOrder 查询订单
