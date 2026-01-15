@@ -12,7 +12,7 @@ import (
 func TestNewL2Signer(t *testing.T) {
 	creds := &Credentials{
 		APIKey:     "test-api-key",
-		Secret:     base64.StdEncoding.EncodeToString([]byte("test-secret")),
+		Secret:     base64.URLEncoding.EncodeToString([]byte("test-secret")),
 		Passphrase: "test-passphrase",
 	}
 
@@ -27,7 +27,7 @@ func TestNewL2Signer(t *testing.T) {
 }
 
 func TestL2SignerSign(t *testing.T) {
-	secret := base64.StdEncoding.EncodeToString([]byte("test-secret"))
+	secret := base64.URLEncoding.EncodeToString([]byte("test-secret"))
 	creds := &Credentials{
 		APIKey:     "test-api-key",
 		Secret:     secret,
@@ -53,7 +53,7 @@ func TestL2SignerSign(t *testing.T) {
 }
 
 func TestL2SignerSignWithBody(t *testing.T) {
-	secret := base64.StdEncoding.EncodeToString([]byte("test-secret"))
+	secret := base64.URLEncoding.EncodeToString([]byte("test-secret"))
 	creds := &Credentials{
 		APIKey:     "test-api-key",
 		Secret:     secret,
@@ -95,7 +95,7 @@ func TestL2SignerSignInvalidSecret(t *testing.T) {
 }
 
 func TestL2SignerGetAuthHeaders(t *testing.T) {
-	secret := base64.StdEncoding.EncodeToString([]byte("test-secret"))
+	secret := base64.URLEncoding.EncodeToString([]byte("test-secret"))
 	creds := &Credentials{
 		APIKey:     "test-api-key",
 		Secret:     secret,
@@ -128,7 +128,7 @@ func TestL2SignerGetAuthHeaders(t *testing.T) {
 }
 
 func TestL2SignerSignRequest(t *testing.T) {
-	secret := base64.StdEncoding.EncodeToString([]byte("test-secret"))
+	secret := base64.URLEncoding.EncodeToString([]byte("test-secret"))
 	creds := &Credentials{
 		APIKey:     "test-api-key",
 		Secret:     secret,
@@ -165,7 +165,7 @@ func TestL2SignerSignRequest(t *testing.T) {
 }
 
 func TestL2SignerSignRequestWithQueryString(t *testing.T) {
-	secret := base64.StdEncoding.EncodeToString([]byte("test-secret"))
+	secret := base64.URLEncoding.EncodeToString([]byte("test-secret"))
 	creds := &Credentials{
 		APIKey:     "test-api-key",
 		Secret:     secret,
@@ -189,7 +189,7 @@ func TestL2SignerSignRequestWithQueryString(t *testing.T) {
 }
 
 func TestL2SignerSignRequestWithBody(t *testing.T) {
-	secret := base64.StdEncoding.EncodeToString([]byte("test-secret"))
+	secret := base64.URLEncoding.EncodeToString([]byte("test-secret"))
 	creds := &Credentials{
 		APIKey:     "test-api-key",
 		Secret:     secret,
@@ -326,7 +326,7 @@ func TestL2SignerIsValid(t *testing.T) {
 }
 
 func TestL2SignerDeterministicSignature(t *testing.T) {
-	secret := base64.StdEncoding.EncodeToString([]byte("test-secret"))
+	secret := base64.URLEncoding.EncodeToString([]byte("test-secret"))
 	creds := &Credentials{
 		APIKey:     "test-api-key",
 		Secret:     secret,
@@ -346,7 +346,7 @@ func TestL2SignerDeterministicSignature(t *testing.T) {
 
 func TestL2SignerIntegration(t *testing.T) {
 	// Test that signed request can be verified by a server
-	secret := base64.StdEncoding.EncodeToString([]byte("test-secret"))
+	secret := base64.URLEncoding.EncodeToString([]byte("test-secret"))
 	creds := &Credentials{
 		APIKey:     "test-api-key",
 		Secret:     secret,
@@ -402,7 +402,7 @@ func TestL2SignerIntegration(t *testing.T) {
 func TestL2SignerSignDeterministic(t *testing.T) {
 	creds := &Credentials{
 		APIKey:     "api",
-		Secret:     base64.StdEncoding.EncodeToString([]byte("secret")),
+		Secret:     base64.URLEncoding.EncodeToString([]byte("secret")),
 		Passphrase: "pass",
 	}
 	signer := NewL2Signer("0xabc", creds)
@@ -412,11 +412,11 @@ func TestL2SignerSignDeterministic(t *testing.T) {
 		t.Fatalf("Sign returned error: %v", err)
 	}
 
-	// Expected signature computed with HMAC-SHA256(secret, method+path+timestamp+body), Base64 encoded.
-	msg := []byte("GET/orders123456{}")
+	// Expected signature computed with HMAC-SHA256(secret, timestamp+method+path+body), URL-safe Base64 encoded.
+	msg := []byte("123456GET/orders{}")
 	mac := hmac.New(sha256.New, []byte("secret"))
 	mac.Write(msg)
-	expected := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	expected := base64.URLEncoding.EncodeToString(mac.Sum(nil))
 
 	if sig != expected {
 		t.Fatalf("unexpected signature: got %s, want %s", sig, expected)

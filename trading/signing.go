@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/big"
 
+	ethcommon "github.com/ethereum/go-ethereum/common"
 	"github.com/shopspring/decimal"
 
 	"github.com/polymarket/go-sdk/auth"
@@ -59,11 +60,13 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 		expiration = req.ExpiresAt
 	}
 
-	// 确定 taker 地址
+	// 确定 taker 地址（checksum 格式）
 	takerAddr := common.ZeroAddress
 	if req.IsNegRisk {
 		takerAddr = s.negRiskAdapter
 	}
+	// 转换为 checksum 格式
+	takerAddrChecksum := ethcommon.HexToAddress(takerAddr).Hex()
 
 	// 选择正确的交易合约
 	exchangeAddr := s.exchangeAddr
@@ -71,12 +74,12 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 		exchangeAddr = s.negRiskExchange
 	}
 
-	// 构建订单载荷
+	// 构建订单载荷（签名时使用 checksum 地址）
 	orderPayload := &auth.OrderPayload{
 		Salt:          salt.String(),
-		Maker:         s.signer.GetAddress(),
-		Signer:        s.signer.GetAddress(),
-		Taker:         takerAddr,
+		Maker:         s.signer.GetAddressChecksum(),
+		Signer:        s.signer.GetAddressChecksum(),
+		Taker:         takerAddrChecksum,
 		TokenID:       req.TokenID,
 		MakerAmount:   makerAmount.String(),
 		TakerAmount:   takerAmount.String(),
@@ -94,7 +97,8 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 		return nil, fmt.Errorf("failed to sign order: %w", err)
 	}
 
-	// 构建已签名订单
+	// 构建已签名订单（API 需要 checksum 格式的地址）
+	// 注意：所有地址都使用 checksum 格式，与签名时保持一致
 	signedOrder := &SignedOrder{
 		Salt:          orderPayload.Salt,
 		Maker:         orderPayload.Maker,
@@ -106,7 +110,7 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 		Expiration:    orderPayload.Expiration,
 		Nonce:         orderPayload.Nonce,
 		FeeRateBps:    orderPayload.FeeRateBps,
-		Side:          sideToString(req.Side),
+		Side:          req.Side.ToInt(), // 0 = BUY, 1 = SELL
 		SignatureType: orderPayload.SignatureType,
 		Signature:     signature,
 	}

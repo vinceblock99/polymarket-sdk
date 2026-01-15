@@ -224,7 +224,7 @@ func TestSignedOrder(t *testing.T) {
 		Expiration:    "0",
 		Nonce:         "0",
 		FeeRateBps:    "0",
-		Side:          "BUY",
+		Side:          0, // BUY = 0
 		SignatureType: 0,
 		Signature:     "0xabcdef",
 	}

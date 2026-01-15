@@ -45,7 +45,7 @@ type Client interface {
 	GetCollateralBalance(ctx context.Context) (*BalanceAllowance, error)
 	GetConditionalBalance(ctx context.Context, tokenID string) (*BalanceAllowance, error)
 	GetTickSize(ctx context.Context, tokenID string) (*TickSize, error)
-	GetPrice(ctx context.Context, tokenID string) (*PriceInfo, error)
+	GetPrice(ctx context.Context, tokenID string, side OrderSide) (*PriceInfo, error)
 	GetPrices(ctx context.Context, tokenIDs []string) ([]*PriceInfo, error)
 }
 
@@ -165,7 +165,7 @@ type SignedOrder struct {
 	Expiration    string `json:"expiration"`
 	Nonce         string `json:"nonce"`
 	FeeRateBps    string `json:"feeRateBps"`
-	Side          string `json:"side"`
+	Side          int    `json:"side"` // 0 = BUY, 1 = SELL
 	SignatureType int    `json:"signatureType"`
 	Signature     string `json:"signature"`
 }
@@ -175,16 +175,24 @@ type PostOrderRequest struct {
 	Order     *SignedOrder `json:"order"`
 	Owner     string       `json:"owner"`
 	OrderType OrderType    `json:"orderType"`
+	PostOnly  bool         `json:"postOnly,omitempty"` // 可选：是否只做 maker
 }
 
 // OrdersQueryParams 订单查询参数
 type OrdersQueryParams struct {
-	Market  string `url:"market,omitempty"`
-	AssetID string `url:"asset_id,omitempty"`
-	Side    string `url:"side,omitempty"`
-	Status  string `url:"status,omitempty"`
-	Limit   int    `url:"limit,omitempty"`
-	Offset  int    `url:"offset,omitempty"`
+	Market     string `url:"market,omitempty"`
+	AssetID    string `url:"asset_id,omitempty"`
+	Side       string `url:"side,omitempty"`
+	Status     string `url:"status,omitempty"`
+	Limit      int    `url:"limit,omitempty"`
+	Offset     int    `url:"offset,omitempty"`
+	NextCursor string `url:"next_cursor,omitempty"`
+}
+
+// OrdersResponse 订单查询响应（分页）
+type OrdersResponse struct {
+	Data       []*Order `json:"data"`
+	NextCursor string   `json:"next_cursor"`
 }
 
 // OrderResponse 订单响应

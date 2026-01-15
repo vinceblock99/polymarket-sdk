@@ -106,8 +106,8 @@ func TestOrderSignerCreateSignedOrderSellSide(t *testing.T) {
 		t.Fatalf("CreateSignedOrder() error: %v", err)
 	}
 
-	if signedOrder.Side != "SELL" {
-		t.Errorf("Side = %s, expected SELL", signedOrder.Side)
+	if signedOrder.Side != 1 { // SELL = 1
+		t.Errorf("Side = %d, expected 1 (SELL)", signedOrder.Side)
 	}
 }
 

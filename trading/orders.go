@@ -25,9 +25,10 @@ func (c *TradingClient) CreateOrder(ctx context.Context, req *CreateOrderRequest
 	}
 
 	// 构建提交请求
+	// 注意：owner 字段应该是 API Key，不是钱包地址
 	postReq := &PostOrderRequest{
 		Order:     signedOrder,
-		Owner:     c.GetAddress(),
+		Owner:     c.credentials.APIKey,
 		OrderType: orderType,
 	}
 
@@ -82,7 +83,7 @@ func (c *TradingClient) CreateOrders(ctx context.Context, reqs []*CreateOrderReq
 
 		postReqs = append(postReqs, &PostOrderRequest{
 			Order:     signedOrder,
-			Owner:     c.GetAddress(),
+			Owner:     c.credentials.APIKey,
 			OrderType: orderType,
 		})
 	}
@@ -136,29 +137,36 @@ func (c *TradingClient) GetOrder(ctx context.Context, orderID string) (*Order, e
 	return &result, nil
 }
 
-// GetOrders 查询活跃订单
+// GetOrders 查询活跃订单（支持分页）
+// 如果不设置 NextCursor，默认从第一页开始
 func (c *TradingClient) GetOrders(ctx context.Context, params *OrdersQueryParams) ([]*Order, error) {
 	if err := c.ensureCredentials(ctx); err != nil {
 		return nil, fmt.Errorf("failed to ensure credentials: %w", err)
 	}
 
 	if params == nil {
-		params = &OrdersQueryParams{}
+		params = &OrdersQueryParams{
+			NextCursor: "MA==", // 默认起始游标
+		}
+	} else if params.NextCursor == "" {
+		params.NextCursor = "MA==" // 默认起始游标
 	}
 
+	path := "/data/orders"
+
 	// 获取认证头
-	authHeaders, err := c.getL2AuthHeaders("GET", "/orders", "")
+	authHeaders, err := c.getL2AuthHeaders("GET", path, "")
 	if err != nil {
 		return nil, err
 	}
 
-	var result []*Order
-	err = c.httpClient.DoWithAuthAndParams(ctx, "GET", "/orders", params, nil, authHeaders, &result)
+	var response OrdersResponse
+	err = c.httpClient.DoWithAuthAndParams(ctx, "GET", path, params, nil, authHeaders, &response)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get orders: %w", err)
 	}
 
-	return result, nil
+	return response.Data, nil
 }
 
 // GetOpenOrders 获取所有活跃订单

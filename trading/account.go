@@ -70,16 +70,22 @@ func (c *TradingClient) GetTickSize(ctx context.Context, tokenID string) (*TickS
 }
 
 // GetPrice 获取当前价格
-func (c *TradingClient) GetPrice(ctx context.Context, tokenID string) (*PriceInfo, error) {
+// side: BUY 或 SELL，用于获取最佳买价或卖价
+func (c *TradingClient) GetPrice(ctx context.Context, tokenID string, side OrderSide) (*PriceInfo, error) {
 	if tokenID == "" {
 		return nil, fmt.Errorf("token ID is required")
+	}
+	if side != OrderSideBuy && side != OrderSideSell {
+		return nil, fmt.Errorf("side must be BUY or SELL")
 	}
 
 	path := "/price"
 	params := struct {
 		TokenID string `url:"token_id"`
+		Side    string `url:"side"`
 	}{
 		TokenID: tokenID,
+		Side:    string(side),
 	}
 
 	var result PriceInfo
@@ -92,6 +98,7 @@ func (c *TradingClient) GetPrice(ctx context.Context, tokenID string) (*PriceInf
 }
 
 // GetPrices 批量获取价格
+// 默认获取买价 (BUY side)
 func (c *TradingClient) GetPrices(ctx context.Context, tokenIDs []string) ([]*PriceInfo, error) {
 	if len(tokenIDs) == 0 {
 		return nil, nil
@@ -99,7 +106,7 @@ func (c *TradingClient) GetPrices(ctx context.Context, tokenIDs []string) ([]*Pr
 
 	results := make([]*PriceInfo, 0, len(tokenIDs))
 	for _, tokenID := range tokenIDs {
-		price, err := c.GetPrice(ctx, tokenID)
+		price, err := c.GetPrice(ctx, tokenID, OrderSideBuy)
 		if err != nil {
 			return nil, fmt.Errorf("failed to get price for %s: %w", tokenID, err)
 		}

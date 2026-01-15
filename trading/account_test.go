@@ -180,6 +180,9 @@ func TestGetPrice(t *testing.T) {
 		if r.URL.Query().Get("token_id") != "token-123" {
 			t.Errorf("Expected token_id=token-123, got %s", r.URL.Query().Get("token_id"))
 		}
+		if r.URL.Query().Get("side") != "BUY" {
+			t.Errorf("Expected side=BUY, got %s", r.URL.Query().Get("side"))
+		}
 
 		price := PriceInfo{
 			TokenID: "token-123",
@@ -190,7 +193,7 @@ func TestGetPrice(t *testing.T) {
 	})
 	defer server.Close()
 
-	price, err := client.GetPrice(context.Background(), "token-123")
+	price, err := client.GetPrice(context.Background(), "token-123", OrderSideBuy)
 	if err != nil {
 		t.Fatalf("GetPrice() error: %v", err)
 	}
@@ -208,7 +211,7 @@ func TestGetPriceEmptyTokenID(t *testing.T) {
 	})
 	defer server.Close()
 
-	_, err := client.GetPrice(context.Background(), "")
+	_, err := client.GetPrice(context.Background(), "", OrderSideBuy)
 	if err == nil {
 		t.Error("GetPrice() should fail with empty token ID")
 	}

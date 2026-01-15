@@ -76,11 +76,19 @@ func main() {
 
 	// 6. 获取当前价格
 	fmt.Println("=== 获取当前价格 ===")
-	priceInfo, err := sdk.Trading.GetPrice(ctx, yesTokenID)
+	// 获取买价和卖价
+	buyPrice, err := sdk.Trading.GetPrice(ctx, yesTokenID, trading.OrderSideBuy)
 	if err != nil {
-		log.Printf("获取价格失败: %v\n", err)
+		log.Printf("获取买价失败: %v\n", err)
 	} else {
-		fmt.Printf("当前价格: %s\n\n", priceInfo.Price)
+		fmt.Printf("最佳买价: %s\n", buyPrice.Price)
+	}
+
+	sellPrice, err := sdk.Trading.GetPrice(ctx, yesTokenID, trading.OrderSideSell)
+	if err != nil {
+		log.Printf("获取卖价失败: %v\n", err)
+	} else {
+		fmt.Printf("最佳卖价: %s\n\n", sellPrice.Price)
 	}
 
 	// 7. 查询活跃订单
