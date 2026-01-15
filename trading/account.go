@@ -3,6 +3,8 @@ package trading
 import (
 	"context"
 	"fmt"
+
+	"github.com/polymarket/go-sdk/common"
 )
 
 // GetBalanceAllowance 获取余额和授权
@@ -12,13 +14,13 @@ func (c *TradingClient) GetBalanceAllowance(ctx context.Context, params *Balance
 	}
 
 	// 获取认证头
-	authHeaders, err := c.getL2AuthHeaders("GET", "/balance-allowance", "")
+	authHeaders, err := c.getL2AuthHeaders("GET", common.GET_BALANCE_ALLOWANCE, "")
 	if err != nil {
 		return nil, err
 	}
 
 	var result BalanceAllowance
-	err = c.httpClient.DoWithAuthAndParams(ctx, "GET", "/balance-allowance", params, nil, authHeaders, &result)
+	err = c.httpClient.DoWithAuthAndParams(ctx, "GET", common.GET_BALANCE_ALLOWANCE, params, nil, authHeaders, &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get balance allowance: %w", err)
 	}
@@ -103,7 +105,6 @@ func (c *TradingClient) GetFeeRateBps(ctx context.Context, tokenID string) (int,
 		return 0, fmt.Errorf("failed to ensure credentials: %w", err)
 	}
 
-	path := "/fee-rate"
 	params := struct {
 		TokenID string `url:"token_id"`
 	}{
@@ -111,7 +112,7 @@ func (c *TradingClient) GetFeeRateBps(ctx context.Context, tokenID string) (int,
 	}
 
 	// 获取认证头
-	authHeaders, err := c.getL2AuthHeaders("GET", path, "")
+	authHeaders, err := c.getL2AuthHeaders("GET", common.GET_FEE_RATE, "")
 	if err != nil {
 		return 0, err
 	}
@@ -119,7 +120,7 @@ func (c *TradingClient) GetFeeRateBps(ctx context.Context, tokenID string) (int,
 	var result struct {
 		BaseFee int `json:"base_fee"`
 	}
-	err = c.httpClient.DoWithAuthAndParams(ctx, "GET", path, params, nil, authHeaders, &result)
+	err = c.httpClient.DoWithAuthAndParams(ctx, "GET", common.GET_FEE_RATE, params, nil, authHeaders, &result)
 	if err != nil {
 		return 0, fmt.Errorf("failed to get fee rate: %w", err)
 	}

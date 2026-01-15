@@ -430,11 +430,18 @@ func TestCreateOrdersTooMany(t *testing.T) {
 // TestCancelOrder 测试取消单个订单
 func TestCancelOrder(t *testing.T) {
 	client, server := setupOrdersTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/order/order-123" {
-			t.Errorf("Expected path /order/order-123, got %s", r.URL.Path)
+		if r.URL.Path != "/order" {
+			t.Errorf("Expected path /order, got %s", r.URL.Path)
 		}
 		if r.Method != http.MethodDelete {
 			t.Errorf("Expected DELETE method, got %s", r.Method)
+		}
+		var body CancelOrderRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("Failed to decode request: %v", err)
+		}
+		if body.OrderID != "order-123" {
+			t.Errorf("Expected orderID=order-123, got %s", body.OrderID)
 		}
 		// 验证认证头
 		if r.Header.Get("POLY_SIGNATURE") == "" {
@@ -454,54 +461,39 @@ func TestCancelOrder(t *testing.T) {
 // TestCancelOrderNotFoundNotOpen treats 404 as canceled when not open
 func TestCancelOrderNotFoundNotOpen(t *testing.T) {
 	client, server := setupOrdersTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/order/order-404":
-			w.WriteHeader(http.StatusNotFound)
-		case "/data/orders":
-			response := OrdersResponse{
-				Data:       []*Order{},
-				NextCursor: "END",
-			}
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(response)
-		default:
-			t.Errorf("Unexpected path %s", r.URL.Path)
+		var body CancelOrderRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("Failed to decode request: %v", err)
 		}
+		if body.OrderID != "order-404" {
+			t.Errorf("Expected orderID=order-404, got %s", body.OrderID)
+		}
+		w.WriteHeader(http.StatusNotFound)
 	})
 	defer server.Close()
 
 	err := client.CancelOrder(context.Background(), "order-404")
-	if err != nil {
-		t.Fatalf("CancelOrder() error: %v", err)
+	if err == nil {
+		t.Fatalf("CancelOrder() should fail with 404")
 	}
 }
 
-// TestCancelOrderNotFoundFallbackID retries with open order id
 func TestCancelOrderNotFoundFallbackID(t *testing.T) {
 	client, server := setupOrdersTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/order/order-404":
-			w.WriteHeader(http.StatusNotFound)
-		case "/data/orders":
-			response := OrdersResponse{
-				Data: []*Order{
-					{ID: "order-alt", OrderID: "order-404", Status: OrderStatusLive},
-				},
-				NextCursor: "END",
-			}
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(response)
-		case "/order/order-alt":
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			t.Errorf("Unexpected path %s", r.URL.Path)
+		var body CancelOrderRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("Failed to decode request: %v", err)
 		}
+		if body.OrderID != "order-404" {
+			t.Errorf("Expected orderID=order-404, got %s", body.OrderID)
+		}
+		w.WriteHeader(http.StatusNotFound)
 	})
 	defer server.Close()
 
 	err := client.CancelOrder(context.Background(), "order-404")
-	if err != nil {
-		t.Fatalf("CancelOrder() error: %v", err)
+	if err == nil {
+		t.Fatalf("CancelOrder() should fail with 404")
 	}
 }
 
@@ -528,10 +520,10 @@ func TestCancelOrders(t *testing.T) {
 			t.Errorf("Expected DELETE method, got %s", r.Method)
 		}
 
-		var body BatchCancelRequest
+		var body []string
 		json.NewDecoder(r.Body).Decode(&body)
-		if len(body.OrderIDs) != 2 {
-			t.Errorf("Expected 2 order IDs, got %d", len(body.OrderIDs))
+		if len(body) != 2 {
+			t.Errorf("Expected 2 order IDs, got %d", len(body))
 		}
 
 		resp := CancelResponse{
@@ -595,6 +587,9 @@ func TestCancelOrdersEmpty(t *testing.T) {
 // TestCancelOrdersByMarket 测试按市场取消订单
 func TestCancelOrdersByMarket(t *testing.T) {
 	client, server := setupOrdersTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/cancel-market-orders" {
+			t.Errorf("Expected path /cancel-market-orders, got %s", r.URL.Path)
+		}
 		if r.Method != http.MethodDelete {
 			t.Errorf("Expected DELETE method, got %s", r.Method)
 		}
@@ -639,6 +634,9 @@ func TestCancelOrdersByMarketEmpty(t *testing.T) {
 // TestCancelOrdersByAsset 测试按资产取消订单
 func TestCancelOrdersByAsset(t *testing.T) {
 	client, server := setupOrdersTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/cancel-market-orders" {
+			t.Errorf("Expected path /cancel-market-orders, got %s", r.URL.Path)
+		}
 		var body BatchCancelRequest
 		json.NewDecoder(r.Body).Decode(&body)
 		if body.AssetID != "asset-123" {

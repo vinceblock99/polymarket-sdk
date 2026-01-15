@@ -17,22 +17,6 @@ import (
 	pmcommon "github.com/polymarket/go-sdk/common"
 )
 
-const (
-	// POST {clob-endpoint}/auth/api-key
-	createAPIKeyPath = "/auth/api-key"
-	// GET {clob-endpoint}/auth/derive-api-key
-	deriveAPIKeyPath = "/auth/derive-api-key"
-
-	/***
-	Response
-	{
-	  "apiKey": "550e8400-e29b-41d4-a716-446655440000",
-	  "secret": "base64EncodedSecretString",
-	  "passphrase": "randomPassphraseString"
-	}
-	*/
-)
-
 // L1Signer L1 EIP-712 签名器
 type L1Signer struct {
 	wallet  *Wallet
@@ -237,7 +221,7 @@ func (s *L1Signer) CreateAPICredentials(ctx context.Context, clobEndpoint string
 	})
 
 	var result CreateAPIKeyResponse
-	err = httpClient.DoWithAuth(ctx, "POST", createAPIKeyPath, nil, headers.ToMap(), &result)
+	err = httpClient.DoWithAuth(ctx, "POST", pmcommon.CREATE_API_KEY, nil, headers.ToMap(), &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create API key: %w", err)
 	}
@@ -265,7 +249,7 @@ func (s *L1Signer) DeriveAPICredentials(ctx context.Context, clobEndpoint string
 	})
 
 	var result DeriveAPIKeyResponse
-	err = httpClient.DoWithAuth(ctx, "GET", deriveAPIKeyPath, nil, headers.ToMap(), &result)
+	err = httpClient.DoWithAuth(ctx, "GET", pmcommon.DERIVE_API_KEY, nil, headers.ToMap(), &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to derive API key: %w", err)
 	}

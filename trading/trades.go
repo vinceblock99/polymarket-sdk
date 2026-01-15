@@ -3,6 +3,8 @@ package trading
 import (
 	"context"
 	"fmt"
+
+	"github.com/polymarket/go-sdk/common"
 )
 
 // GetTrades 获取交易历史
@@ -16,13 +18,13 @@ func (c *TradingClient) GetTrades(ctx context.Context, params *TradesQueryParams
 	}
 
 	// 获取认证头
-	authHeaders, err := c.getL2AuthHeaders("GET", "/trades", "")
+	authHeaders, err := c.getL2AuthHeaders("GET", common.TRADES, "")
 	if err != nil {
 		return nil, err
 	}
 
 	var result TradesResponse
-	err = c.httpClient.DoWithAuthAndParams(ctx, "GET", "/trades", params, nil, authHeaders, &result)
+	err = c.httpClient.DoWithAuthAndParams(ctx, "GET", common.TRADES, params, nil, authHeaders, &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get trades: %w", err)
 	}

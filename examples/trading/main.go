@@ -8,11 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/polymarket/go-sdk/common"
+
 	"github.com/shopspring/decimal"
 
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/auth"
-	"github.com/polymarket/go-sdk/common"
 	"github.com/polymarket/go-sdk/internal/config"
 	"github.com/polymarket/go-sdk/trading"
 )
@@ -255,7 +256,7 @@ func main() {
 	// 立即取消订单
 	fmt.Println("正在取消订单...")
 	if resp.OrderID != "" {
-		err = cancelWithRetry(ctx, sdk, resp.OrderID, orderReq, 8*time.Second)
+		err = cancelOrderOnce(ctx, sdk, resp.OrderID)
 		if err != nil {
 			log.Printf("取消订单失败: %v", err)
 		}
@@ -264,102 +265,10 @@ func main() {
 	fmt.Println("\n测试完成!")
 }
 
-func cancelWithRetry(ctx context.Context, sdk *polymarket.SDK, orderID string, orderReq *trading.CreateOrderRequest, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for {
-		err := sdk.Trading.CancelOrder(ctx, orderID)
-		if err == nil {
-			fmt.Println("订单已成功取消")
-			return nil
-		}
-
-		order, getErr := sdk.Trading.GetOrder(ctx, orderID)
-		if getErr != nil {
-			if apiErr, ok := getErr.(*common.APIError); ok && apiErr.StatusCode == 404 {
-				fmt.Println("订单不在系统中，视为已撤销或已成交")
-				return nil
-			}
-		} else if !order.IsActive() {
-			fmt.Printf("订单已结束，状态: %s\n", order.Status)
-			return nil
-		}
-
-		openOrders, openErr := sdk.Trading.GetOpenOrders(ctx)
-		if openErr == nil {
-			var match *trading.Order
-			for _, o := range openOrders {
-				if o.ID == orderID || o.OrderID == orderID {
-					match = o
-					break
-				}
-			}
-			if match == nil && orderReq != nil {
-				for _, o := range openOrders {
-					if o.AssetID == orderReq.TokenID &&
-						o.Side == orderReq.Side &&
-						o.Price.Equal(orderReq.Price) &&
-						o.OriginalSize.Equal(orderReq.Size) {
-						match = o
-						break
-					}
-				}
-			}
-			if match == nil {
-				fmt.Println("订单不在活跃订单中，视为已撤销或已成交")
-				return nil
-			}
-			if match.ID != "" && match.ID != orderID {
-				orderID = match.ID
-			} else if match.OrderID != "" && match.OrderID != orderID {
-				orderID = match.OrderID
-			}
-			if cancelResp, cancelErr := sdk.Trading.CancelOrders(ctx, []string{orderID}); cancelErr == nil {
-				for _, canceled := range cancelResp.Canceled {
-					if canceled == orderID {
-						fmt.Println("订单已成功取消")
-						return nil
-					}
-				}
-			}
-		}
-
-		if time.Now().After(deadline) {
-			if orderReq != nil {
-				if _, assetErr := sdk.Trading.CancelOrdersByAsset(ctx, orderReq.TokenID); assetErr == nil {
-					openOrders, openErr := sdk.Trading.GetOpenOrders(ctx)
-					if openErr == nil {
-						stillOpen := false
-						for _, o := range openOrders {
-							if o.ID == orderID || o.OrderID == orderID {
-								stillOpen = true
-								break
-							}
-						}
-						if !stillOpen {
-							fmt.Println("已通过按资产取消完成撤单")
-							return nil
-						}
-					}
-				}
-				if allErr := sdk.Trading.CancelAllOrders(ctx); allErr == nil {
-					openOrders, openErr := sdk.Trading.GetOpenOrders(ctx)
-					if openErr == nil {
-						stillOpen := false
-						for _, o := range openOrders {
-							if o.ID == orderID || o.OrderID == orderID {
-								stillOpen = true
-								break
-							}
-						}
-						if !stillOpen {
-							fmt.Println("已通过取消全部订单完成撤单")
-							return nil
-						}
-					}
-				}
-			}
-			return fmt.Errorf("order still active after cancel retries")
-		}
-		time.Sleep(500 * time.Millisecond)
+func cancelOrderOnce(ctx context.Context, sdk *polymarket.SDK, orderID string) error {
+	if err := sdk.Trading.CancelOrder(ctx, orderID); err != nil {
+		return err
 	}
+	fmt.Println("订单已成功取消")
+	return nil
 }

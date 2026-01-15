@@ -2,7 +2,6 @@ package trading
 
 import (
 	"testing"
-	"time"
 
 	"github.com/shopspring/decimal"
 )
@@ -245,31 +244,6 @@ func TestBalanceAllowance(t *testing.T) {
 	}
 	if !ba.Allowance.Equal(decimal.NewFromInt(500)) {
 		t.Error("Allowance mismatch")
-	}
-}
-
-func TestTrade(t *testing.T) {
-	now := time.Now()
-	trade := &Trade{
-		ID:        "trade-123",
-		Market:    "market-456",
-		AssetID:   "asset-789",
-		Side:      OrderSideBuy,
-		Price:     decimal.NewFromFloat(0.65),
-		Size:      decimal.NewFromInt(50),
-		Fee:       decimal.NewFromFloat(0.01),
-		Timestamp: now,
-		TradeType: "MAKER",
-	}
-
-	if trade.ID != "trade-123" {
-		t.Error("ID mismatch")
-	}
-	if trade.Side != OrderSideBuy {
-		t.Error("Side mismatch")
-	}
-	if trade.TradeType != "MAKER" {
-		t.Error("TradeType mismatch")
 	}
 }
 
