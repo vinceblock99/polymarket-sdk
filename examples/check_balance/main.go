@@ -36,7 +36,10 @@ func main() {
 
 	// 地址信息
 	eoaAddress := sdk.GetAddress()
-	proxyAddress := cfg.Builder.Address
+	proxyAddress := cfg.ProxyWallet.Address
+	if proxyAddress == "" {
+		proxyAddress = cfg.Builder.Address
+	}
 
 	fmt.Println("地址信息:")
 	fmt.Printf("  EOA 地址 (Magic.link):  %s\n", eoaAddress)

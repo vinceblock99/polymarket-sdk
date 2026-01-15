@@ -42,6 +42,10 @@ type Config struct {
 	NegRiskExchangeAddress string // NegRisk 市场交易合约
 	NegRiskAdapterAddress  string // NegRisk 适配器合约
 	CollateralAddress      string // 抵押品合约地址
+
+	// Proxy wallet 下单配置
+	FunderAddress string             // Proxy wallet 地址
+	SignatureType auth.SignatureType // 签名类型（EOA/Magic/Browser）
 }
 
 // DefaultConfig 默认配置
@@ -56,6 +60,7 @@ func DefaultConfig() *Config {
 		NegRiskExchangeAddress: "0xC5d563A36AE78145C45a50134d48A1215220f80a",
 		NegRiskAdapterAddress:  "0xd91E80cF2E7be2e162c6513ceD06f1dD0dA35296",
 		CollateralAddress:      "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+		SignatureType:          auth.SignatureTypeEOA,
 	}
 }
 

@@ -6,6 +6,8 @@ import (
 	"fmt"
 
 	"github.com/shopspring/decimal"
+
+	"github.com/polymarket/go-sdk/common"
 )
 
 // CreateOrder 创建订单
@@ -150,6 +152,14 @@ func (c *TradingClient) prepareOrderRequest(ctx context.Context, req *CreateOrde
 		req.FeeRateBps = feeRate
 	}
 
+	if req.Funder == "" && c.config.FunderAddress != "" {
+		req.Funder = c.config.FunderAddress
+	}
+	if req.SignatureType == nil {
+		sigType := c.config.SignatureType
+		req.SignatureType = &sigType
+	}
+
 	if !priceValid(req.Price, req.TickSize) {
 		return fmt.Errorf("invalid price %s for tick size %s", req.Price, req.TickSize)
 	}
@@ -177,7 +187,7 @@ func (c *TradingClient) GetOrder(ctx context.Context, orderID string) (*Order, e
 		return nil, fmt.Errorf("failed to ensure credentials: %w", err)
 	}
 
-	path := "/order/" + orderID
+	path := "/data/order/" + orderID
 
 	// 获取认证头
 	authHeaders, err := c.getL2AuthHeaders("GET", path, "")
@@ -241,20 +251,85 @@ func (c *TradingClient) CancelOrder(ctx context.Context, orderID string) error {
 		return fmt.Errorf("failed to ensure credentials: %w", err)
 	}
 
+	err := c.cancelOrderRaw(ctx, orderID)
+	if err != nil {
+		if apiErr, ok := err.(*common.APIError); ok && apiErr.StatusCode == 404 {
+			altID, open, openErr := c.findOpenOrderID(ctx, orderID)
+			if openErr == nil {
+				if !open {
+					return nil
+				}
+				ids := []string{orderID}
+				if altID != "" && altID != orderID {
+					ids = append(ids, altID)
+				}
+				for _, id := range ids {
+					if altErr := c.cancelOrderRaw(ctx, id); altErr == nil {
+						return nil
+					}
+				}
+				if ok, _ := c.cancelOrdersFallback(ctx, ids); ok {
+					return nil
+				}
+			}
+			order, getErr := c.GetOrder(ctx, orderID)
+			if getErr != nil {
+				if apiErr2, ok := getErr.(*common.APIError); ok && apiErr2.StatusCode == 404 {
+					return nil
+				}
+			} else if !order.IsActive() {
+				return nil
+			}
+		}
+		return fmt.Errorf("failed to cancel order: %w", err)
+	}
+
+	return nil
+}
+
+func (c *TradingClient) cancelOrderRaw(ctx context.Context, orderID string) error {
 	path := "/order/" + orderID
 
-	// 获取认证头
 	authHeaders, err := c.getL2AuthHeaders("DELETE", path, "")
 	if err != nil {
 		return err
 	}
 
-	err = c.httpClient.DoWithAuth(ctx, "DELETE", path, nil, authHeaders, nil)
-	if err != nil {
-		return fmt.Errorf("failed to cancel order: %w", err)
-	}
+	return c.httpClient.DoWithAuth(ctx, "DELETE", path, nil, authHeaders, nil)
+}
 
-	return nil
+func (c *TradingClient) findOpenOrderID(ctx context.Context, orderID string) (string, bool, error) {
+	orders, err := c.GetOpenOrders(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	for _, order := range orders {
+		if order.ID == orderID || order.OrderID == orderID {
+			if order.ID != "" {
+				return order.ID, true, nil
+			}
+			return order.OrderID, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+func (c *TradingClient) cancelOrdersFallback(ctx context.Context, ids []string) (bool, error) {
+	if len(ids) == 0 {
+		return false, nil
+	}
+	resp, err := c.CancelOrders(ctx, ids)
+	if err != nil {
+		return false, err
+	}
+	for _, id := range ids {
+		for _, canceled := range resp.Canceled {
+			if canceled == id {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // CancelOrders 批量取消订单

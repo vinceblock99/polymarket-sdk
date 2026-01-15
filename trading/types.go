@@ -2,6 +2,7 @@ package trading
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -119,8 +120,8 @@ type Order struct {
 	Signature    string `json:"signature,omitempty"`
 
 	// 时间
-	CreatedAt time.Time  `json:"created_at,omitempty"`
-	ExpiresAt *time.Time `json:"expiration,omitempty"`
+	CreatedAt *FlexibleTime `json:"created_at,omitempty"`
+	ExpiresAt *FlexibleTime `json:"expiration,omitempty"`
 
 	// 费率
 	FeeRateBps int `json:"fee_rate_bps,omitempty"`
@@ -152,11 +153,14 @@ type CreateOrderRequest struct {
 	FeeRateBps int             `json:"feeRateBps,omitempty"`
 	Nonce      string          `json:"nonce,omitempty"`
 	Taker      string          `json:"taker,omitempty"`
+	Funder     string          `json:"funder,omitempty"`
 
 	// NegRisk 标识（内部使用）
 	IsNegRisk bool `json:"-"`
 	// TickSize 用于价格/数量舍入（内部使用）
 	TickSize decimal.Decimal `json:"-"`
+	// SignatureType 指定签名类型（内部使用）
+	SignatureType *auth.SignatureType `json:"-"`
 }
 
 // SignedOrder 已签名订单
@@ -199,12 +203,58 @@ func (n *NumericString) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// FlexibleTime parses RFC3339 or unix timestamps, and tolerates "0"/null.
+type FlexibleTime struct {
+	time.Time
+	Valid bool
+}
+
+func (t *FlexibleTime) UnmarshalJSON(data []byte) error {
+	text := strings.TrimSpace(string(data))
+	if text == "" || text == "null" || text == "0" {
+		*t = FlexibleTime{}
+		return nil
+	}
+	if len(text) >= 2 && text[0] == '"' && text[len(text)-1] == '"' {
+		text = strings.Trim(text, "\"")
+	}
+	if text == "" || text == "0" {
+		*t = FlexibleTime{}
+		return nil
+	}
+	if ts, err := strconv.ParseInt(text, 10, 64); err == nil {
+		if len(text) > 10 {
+			ts = ts / 1000
+		}
+		t.Time = time.Unix(ts, 0).UTC()
+		t.Valid = true
+		return nil
+	}
+	if parsed, err := time.Parse(time.RFC3339, text); err == nil {
+		t.Time = parsed
+		t.Valid = true
+		return nil
+	}
+	*t = FlexibleTime{}
+	return nil
+}
+
+func (t FlexibleTime) MarshalJSON() ([]byte, error) {
+	if !t.Valid || t.Time.IsZero() {
+		return []byte("null"), nil
+	}
+	return []byte(`"` + t.Time.UTC().Format(time.RFC3339) + `"`), nil
+}
+
 // PostOrderRequest 提交订单请求
 type PostOrderRequest struct {
 	Order     *SignedOrder `json:"order"`
 	Owner     string       `json:"owner"`
 	OrderType OrderType    `json:"orderType"`
-	PostOnly  bool         `json:"postOnly,omitempty"` // 可选：是否只做 maker
+	// PostOnly 为 true 时订单仅作为 Maker 挂单，不会立即成交；若价格会跨越价差则订单被拒绝
+	// 仅支持 GTC/GTD 类型，不可与 FOK/FAK 一起使用
+	// 适用于 Maker 阶梯做市策略，确保赚取 Maker 返佣并避免 Taker 费用（默认 false）
+	PostOnly bool `json:"postOnly,omitempty"`
 }
 
 // OrdersQueryParams 订单查询参数

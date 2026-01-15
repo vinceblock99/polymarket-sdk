@@ -3,7 +3,6 @@ package trading
 import (
 	"fmt"
 	"math/big"
-	"strings"
 
 	ethcommon "github.com/ethereum/go-ethereum/common"
 	"github.com/shopspring/decimal"
@@ -68,11 +67,20 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 	takerAddr := common.ZeroAddress
 	if req.Taker != "" {
 		takerAddr = req.Taker
-	} else if req.IsNegRisk {
-		takerAddr = s.negRiskAdapter
 	}
 	// 转换为 checksum 格式
 	takerAddrChecksum := ethcommon.HexToAddress(takerAddr).Hex()
+
+	// 确定 maker 地址（checksum 格式）
+	makerAddr := s.signer.GetAddressChecksum()
+	if req.Funder != "" {
+		makerAddr = ethcommon.HexToAddress(req.Funder).Hex()
+	}
+
+	signatureType := auth.SignatureTypeEOA
+	if req.SignatureType != nil {
+		signatureType = *req.SignatureType
+	}
 
 	// 选择正确的交易合约
 	exchangeAddr := s.exchangeAddr
@@ -83,9 +91,9 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 	// 构建订单载荷（签名时使用地址字符串；大小写不影响签名）
 	orderPayload := &auth.OrderPayload{
 		Salt:          salt.String(),
-		Maker:         strings.ToLower(s.signer.GetAddressChecksum()),
-		Signer:        strings.ToLower(s.signer.GetAddressChecksum()),
-		Taker:         strings.ToLower(takerAddrChecksum),
+		Maker:         makerAddr,
+		Signer:        s.signer.GetAddressChecksum(),
+		Taker:         takerAddrChecksum,
 		TokenID:       req.TokenID,
 		MakerAmount:   makerAmount.String(),
 		TakerAmount:   takerAmount.String(),
@@ -93,7 +101,7 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 		Nonce:         nonce.String(),
 		FeeRateBps:    fmt.Sprintf("%d", req.FeeRateBps),
 		Side:          req.Side.ToInt(),
-		SignatureType: int(auth.SignatureTypeEOA),
+		SignatureType: int(signatureType),
 		IsNegRisk:     req.IsNegRisk,
 	}
 

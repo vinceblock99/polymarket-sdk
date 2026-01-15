@@ -61,8 +61,8 @@ func setupOrdersTestClient(t *testing.T, handler http.HandlerFunc) (Client, *htt
 func TestGetOrder(t *testing.T) {
 	client, server := setupOrdersTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		// 验证路径
-		if r.URL.Path != "/order/order-123" {
-			t.Errorf("Expected path /order/order-123, got %s", r.URL.Path)
+		if r.URL.Path != "/data/order/order-123" {
+			t.Errorf("Expected path /data/order/order-123, got %s", r.URL.Path)
 		}
 		// 验证方法
 		if r.Method != http.MethodGet {
@@ -446,6 +446,60 @@ func TestCancelOrder(t *testing.T) {
 	defer server.Close()
 
 	err := client.CancelOrder(context.Background(), "order-123")
+	if err != nil {
+		t.Fatalf("CancelOrder() error: %v", err)
+	}
+}
+
+// TestCancelOrderNotFoundNotOpen treats 404 as canceled when not open
+func TestCancelOrderNotFoundNotOpen(t *testing.T) {
+	client, server := setupOrdersTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/order/order-404":
+			w.WriteHeader(http.StatusNotFound)
+		case "/data/orders":
+			response := OrdersResponse{
+				Data:       []*Order{},
+				NextCursor: "END",
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(response)
+		default:
+			t.Errorf("Unexpected path %s", r.URL.Path)
+		}
+	})
+	defer server.Close()
+
+	err := client.CancelOrder(context.Background(), "order-404")
+	if err != nil {
+		t.Fatalf("CancelOrder() error: %v", err)
+	}
+}
+
+// TestCancelOrderNotFoundFallbackID retries with open order id
+func TestCancelOrderNotFoundFallbackID(t *testing.T) {
+	client, server := setupOrdersTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/order/order-404":
+			w.WriteHeader(http.StatusNotFound)
+		case "/data/orders":
+			response := OrdersResponse{
+				Data: []*Order{
+					{ID: "order-alt", OrderID: "order-404", Status: OrderStatusLive},
+				},
+				NextCursor: "END",
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(response)
+		case "/order/order-alt":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("Unexpected path %s", r.URL.Path)
+		}
+	})
+	defer server.Close()
+
+	err := client.CancelOrder(context.Background(), "order-404")
 	if err != nil {
 		t.Fatalf("CancelOrder() error: %v", err)
 	}

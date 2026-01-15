@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
 
 	polymarket "github.com/polymarket/go-sdk"
+	"github.com/polymarket/go-sdk/auth"
+	"github.com/polymarket/go-sdk/common"
 	"github.com/polymarket/go-sdk/internal/config"
 	"github.com/polymarket/go-sdk/trading"
 )
@@ -36,6 +39,24 @@ func main() {
 	defer cancel()
 
 	fmt.Printf("钱包地址: %s\n\n", sdk.GetAddress())
+
+	// 配置校验
+	if cfg.EOA.Address != "" && !strings.EqualFold(cfg.EOA.Address, sdk.GetAddress()) {
+		log.Fatalf("配置错误: eoa.address(%s) 与私钥派生地址(%s) 不一致", cfg.EOA.Address, sdk.GetAddress())
+	}
+	if cfg.ProxyWallet.Address != "" {
+		if !common.IsValidAddress(cfg.ProxyWallet.Address) {
+			log.Fatalf("配置错误: proxy_wallet.address 无效: %s", cfg.ProxyWallet.Address)
+		}
+		if strings.EqualFold(cfg.ProxyWallet.Address, sdk.GetAddress()) {
+			log.Fatalf("配置错误: proxy_wallet.address 不应与 EOA 地址相同")
+		}
+		if cfg.Builder.Address != "" && !strings.EqualFold(cfg.ProxyWallet.Address, cfg.Builder.Address) {
+			fmt.Println("提示: proxy_wallet.address 与 builder.address 不一致，这是正常的")
+		}
+	} else if cfg.Builder.Address != "" {
+		fmt.Println("提示: 未配置 proxy_wallet.address，将使用 EOA 下单")
+	}
 
 	// 3. 自动生成/获取 Trading 凭证
 	fmt.Println("=== 初始化 Trading 凭证 ===")
@@ -102,8 +123,8 @@ func main() {
 	} else {
 		fmt.Printf("活跃订单数量: %d\n", len(orders))
 		for _, order := range orders {
-			fmt.Printf("  - %s: %s @ %s (状态: %s)\n",
-				order.Side, order.OriginalSize, order.Price, order.Status)
+			fmt.Printf("  - %s: %s @ %s (状态: %s, ID: %s, OrderID: %s)\n",
+				order.Side, order.OriginalSize, order.Price, order.Status, order.ID, order.OrderID)
 		}
 	}
 	fmt.Println()
@@ -149,6 +170,19 @@ func main() {
 		TickSize:   tickSize.TickSize,
 	}
 
+	if cfg.ProxyWallet.Address != "" {
+		orderReq.Funder = cfg.ProxyWallet.Address
+		signatureType := auth.SignatureTypePolyGnosisSafe
+		if cfg.ProxyWallet.SignatureType != nil {
+			signatureType = auth.SignatureType(*cfg.ProxyWallet.SignatureType)
+		}
+		orderReq.SignatureType = &signatureType
+		orderReq.Nonce = "0"
+		fmt.Printf("使用 Proxy Wallet 下单: %s (SignatureType=%d)\n", orderReq.Funder, signatureType)
+	} else if cfg.Builder.Address != "" {
+		fmt.Println("提示: 未配置 proxy_wallet.address，默认使用 EOA 下单")
+	}
+
 	fmt.Printf("准备创建订单:\n")
 	fmt.Printf("  Token ID: %s\n", orderReq.TokenID)
 	fmt.Printf("  方向: %s\n", orderReq.Side)
@@ -186,13 +220,111 @@ func main() {
 	// 立即取消订单
 	fmt.Println("正在取消订单...")
 	if resp.OrderID != "" {
-		err = sdk.Trading.CancelOrder(ctx, resp.OrderID)
+		err = cancelWithRetry(ctx, sdk, resp.OrderID, orderReq, 8*time.Second)
 		if err != nil {
 			log.Printf("取消订单失败: %v", err)
-		} else {
-			fmt.Println("订单已成功取消")
 		}
 	}
 
 	fmt.Println("\n测试完成!")
+}
+
+func cancelWithRetry(ctx context.Context, sdk *polymarket.SDK, orderID string, orderReq *trading.CreateOrderRequest, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		err := sdk.Trading.CancelOrder(ctx, orderID)
+		if err == nil {
+			fmt.Println("订单已成功取消")
+			return nil
+		}
+
+		order, getErr := sdk.Trading.GetOrder(ctx, orderID)
+		if getErr != nil {
+			if apiErr, ok := getErr.(*common.APIError); ok && apiErr.StatusCode == 404 {
+				fmt.Println("订单不在系统中，视为已撤销或已成交")
+				return nil
+			}
+		} else if !order.IsActive() {
+			fmt.Printf("订单已结束，状态: %s\n", order.Status)
+			return nil
+		}
+
+		openOrders, openErr := sdk.Trading.GetOpenOrders(ctx)
+		if openErr == nil {
+			var match *trading.Order
+			for _, o := range openOrders {
+				if o.ID == orderID || o.OrderID == orderID {
+					match = o
+					break
+				}
+			}
+			if match == nil && orderReq != nil {
+				for _, o := range openOrders {
+					if o.AssetID == orderReq.TokenID &&
+						o.Side == orderReq.Side &&
+						o.Price.Equal(orderReq.Price) &&
+						o.OriginalSize.Equal(orderReq.Size) {
+						match = o
+						break
+					}
+				}
+			}
+			if match == nil {
+				fmt.Println("订单不在活跃订单中，视为已撤销或已成交")
+				return nil
+			}
+			if match.ID != "" && match.ID != orderID {
+				orderID = match.ID
+			} else if match.OrderID != "" && match.OrderID != orderID {
+				orderID = match.OrderID
+			}
+			if cancelResp, cancelErr := sdk.Trading.CancelOrders(ctx, []string{orderID}); cancelErr == nil {
+				for _, canceled := range cancelResp.Canceled {
+					if canceled == orderID {
+						fmt.Println("订单已成功取消")
+						return nil
+					}
+				}
+			}
+		}
+
+		if time.Now().After(deadline) {
+			if orderReq != nil {
+				if _, assetErr := sdk.Trading.CancelOrdersByAsset(ctx, orderReq.TokenID); assetErr == nil {
+					openOrders, openErr := sdk.Trading.GetOpenOrders(ctx)
+					if openErr == nil {
+						stillOpen := false
+						for _, o := range openOrders {
+							if o.ID == orderID || o.OrderID == orderID {
+								stillOpen = true
+								break
+							}
+						}
+						if !stillOpen {
+							fmt.Println("已通过按资产取消完成撤单")
+							return nil
+						}
+					}
+				}
+				if allErr := sdk.Trading.CancelAllOrders(ctx); allErr == nil {
+					openOrders, openErr := sdk.Trading.GetOpenOrders(ctx)
+					if openErr == nil {
+						stillOpen := false
+						for _, o := range openOrders {
+							if o.ID == orderID || o.OrderID == orderID {
+								stillOpen = true
+								break
+							}
+						}
+						if !stillOpen {
+							fmt.Println("已通过取消全部订单完成撤单")
+							return nil
+						}
+					}
+				}
+			}
+			return fmt.Errorf("order still active after cancel retries")
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 }

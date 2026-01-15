@@ -19,6 +19,16 @@
 
 > **关键点**: 您持有 EOA 的私钥，但链上交易记录（如在 Polygonscan 上）通常显示由 Proxy Wallet 发起，这是因为使用了 Gasless Relayer 机制。
 
+### 1.2 Proxy Wallet 签名类型
+
+Proxy Wallet 下单需要指定 `signature_type`，它由账户的登录方式决定：
+
+- **0**: 直接使用 EOA 下单（不走 Proxy Wallet）
+- **1**: Magic/Email 登录（邮箱/短信钱包）
+- **2**: Browser Wallet 登录（MetaMask / Coinbase Wallet）
+
+> **注意**: `builder.address` 是 L2 凭证相关信息，不等同于 Proxy Wallet 地址。下单时 `Funder/Maker` 必须使用 Proxy Wallet 地址，并与对应的 `signature_type` 匹配，否则会出现 `invalid signature`。
+
 ---
 
 ## 2. 认证凭证体系 (Keys & Auth)

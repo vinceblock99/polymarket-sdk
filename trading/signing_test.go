@@ -7,6 +7,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/polymarket/go-sdk/auth"
+	"github.com/polymarket/go-sdk/common"
 )
 
 // 测试用私钥
@@ -113,13 +114,12 @@ func TestOrderSignerCreateSignedOrderSellSide(t *testing.T) {
 
 func TestOrderSignerCreateSignedOrderNegRisk(t *testing.T) {
 	signer, _ := auth.NewL1Signer(testPrivateKey, 137)
-	negRiskAdapter := "0xd91E80cF2E7be2e162c6513ceD06f1dD0dA35296"
 	orderSigner := NewOrderSigner(
 		signer,
 		137,
 		"0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
 		"0xC5d563A36AE78145C45a50134d48A1215220f80a",
-		negRiskAdapter,
+		"0xd91E80cF2E7be2e162c6513ceD06f1dD0dA35296",
 	)
 
 	req := &CreateOrderRequest{
@@ -135,9 +135,9 @@ func TestOrderSignerCreateSignedOrderNegRisk(t *testing.T) {
 		t.Fatalf("CreateSignedOrder() error: %v", err)
 	}
 
-	// For NegRisk, taker should be the adapter address (case-insensitive comparison)
-	if !strings.EqualFold(signedOrder.Taker, negRiskAdapter) {
-		t.Errorf("Taker = %s, expected %s for NegRisk order", signedOrder.Taker, negRiskAdapter)
+	// NegRisk taker defaults to zero address unless explicitly provided
+	if !strings.EqualFold(signedOrder.Taker, common.ZeroAddress) {
+		t.Errorf("Taker = %s, expected %s", signedOrder.Taker, common.ZeroAddress)
 	}
 }
 
