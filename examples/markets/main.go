@@ -12,7 +12,9 @@ import (
 
 func main() {
 	fmt.Println("=== Polymarket 市场数据 API 测试 ===")
-	fmt.Println("（无需任何认证凭证）\n")
+	fmt.Println("（无需任何认证凭证）")
+	fmt.Println("提示: 使用 -test-find 参数运行查找指定市场测试")
+	fmt.Println()
 
 	// 创建公开 SDK（推荐方式，统一入口）
 	sdk := polymarket.NewPublicSDK(nil)
@@ -20,6 +22,11 @@ func main() {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+
+	// 1. 获取指定市场的开盘/收盘时间与已运行分钟数
+	if err := printMarketTiming(ctx, sdk, "1183491"); err != nil {
+		log.Printf("获取指定市场时间信息失败: %v", err)
+	}
 
 	// 1. 获取活跃市场
 	fmt.Println("=== 1. 获取活跃市场 ===")
@@ -195,6 +202,50 @@ func main() {
 	fmt.Println("   • OrderBook API: 无需任何认证 ✓")
 	fmt.Println("   • Trading API: 需要 L1 私钥衍生的 Trading API Key")
 	fmt.Println("   • Polygon Gasless: 需要从网站获取 Builder API Key")
+}
+
+func printMarketTiming(ctx context.Context, sdk *polymarket.SDK, marketID string) error {
+	fmt.Println("=== 0. 指定市场时间信息 ===")
+	market, err := sdk.Markets.GetMarket(ctx, marketID)
+	if err != nil {
+		return fmt.Errorf("获取市场失败: %w", err)
+	}
+
+	endDate, err := market.GetEndDate()
+	if err != nil {
+		return fmt.Errorf("解析收盘时间失败: %w", err)
+	}
+
+	var startDate time.Time
+	if market.EventStartTime != "" {
+		if t, err := market.GetEventStartTime(); err == nil {
+			startDate = t
+		}
+	}
+	if startDate.IsZero() {
+		if t, err := market.GetStartDate(); err == nil {
+			startDate = t
+		}
+	}
+	if startDate.IsZero() {
+		startDate = endDate.Add(-15 * time.Minute)
+	}
+
+	now := time.Now()
+	elapsed := now.Sub(startDate)
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	if now.After(endDate) {
+		elapsed = endDate.Sub(startDate)
+	}
+
+	fmt.Printf("市场: %s\n", market.Question)
+	fmt.Printf("Market ID: %s\n", market.ID)
+	fmt.Printf("开盘时间: %s\n", startDate.Format(time.RFC3339))
+	fmt.Printf("收盘时间: %s\n", endDate.Format(time.RFC3339))
+	fmt.Printf("已运行: %.2f 分钟\n\n", elapsed.Minutes())
+	return nil
 }
 
 // splitString 简单的字符串分割（避免引入 strings 包）
