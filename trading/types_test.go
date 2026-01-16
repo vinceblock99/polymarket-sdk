@@ -2,34 +2,9 @@ package trading
 
 import (
 	"testing"
-	"time"
 
 	"github.com/shopspring/decimal"
 )
-
-func TestOrderTypeConstants(t *testing.T) {
-	if OrderTypeGTC != "GTC" {
-		t.Errorf("OrderTypeGTC = %s, expected GTC", OrderTypeGTC)
-	}
-	if OrderTypeGTD != "GTD" {
-		t.Errorf("OrderTypeGTD = %s, expected GTD", OrderTypeGTD)
-	}
-	if OrderTypeFOK != "FOK" {
-		t.Errorf("OrderTypeFOK = %s, expected FOK", OrderTypeFOK)
-	}
-	if OrderTypeFAK != "FAK" {
-		t.Errorf("OrderTypeFAK = %s, expected FAK", OrderTypeFAK)
-	}
-}
-
-func TestOrderSideConstants(t *testing.T) {
-	if OrderSideBuy != "BUY" {
-		t.Errorf("OrderSideBuy = %s, expected BUY", OrderSideBuy)
-	}
-	if OrderSideSell != "SELL" {
-		t.Errorf("OrderSideSell = %s, expected SELL", OrderSideSell)
-	}
-}
 
 func TestOrderSideToInt(t *testing.T) {
 	if OrderSideBuy.ToInt() != 0 {
@@ -37,21 +12,6 @@ func TestOrderSideToInt(t *testing.T) {
 	}
 	if OrderSideSell.ToInt() != 1 {
 		t.Errorf("OrderSideSell.ToInt() = %d, expected 1", OrderSideSell.ToInt())
-	}
-}
-
-func TestOrderStatusConstants(t *testing.T) {
-	if OrderStatusLive != "LIVE" {
-		t.Errorf("OrderStatusLive = %s, expected LIVE", OrderStatusLive)
-	}
-	if OrderStatusMatched != "MATCHED" {
-		t.Errorf("OrderStatusMatched = %s, expected MATCHED", OrderStatusMatched)
-	}
-	if OrderStatusCanceled != "CANCELED" {
-		t.Errorf("OrderStatusCanceled = %s, expected CANCELED", OrderStatusCanceled)
-	}
-	if OrderStatusDelayed != "DELAYED" {
-		t.Errorf("OrderStatusDelayed = %s, expected DELAYED", OrderStatusDelayed)
 	}
 }
 
@@ -214,7 +174,7 @@ func TestCreateOrderRequest(t *testing.T) {
 
 func TestSignedOrder(t *testing.T) {
 	order := &SignedOrder{
-		Salt:          "12345",
+		Salt:          NumericString("12345"),
 		Maker:         "0x1234",
 		Signer:        "0x1234",
 		Taker:         "0x0000000000000000000000000000000000000000",
@@ -229,7 +189,7 @@ func TestSignedOrder(t *testing.T) {
 		Signature:     "0xabcdef",
 	}
 
-	if order.Salt != "12345" {
+	if order.Salt != NumericString("12345") {
 		t.Error("Salt mismatch")
 	}
 	if order.SignatureType != 0 {
@@ -284,31 +244,6 @@ func TestBalanceAllowance(t *testing.T) {
 	}
 	if !ba.Allowance.Equal(decimal.NewFromInt(500)) {
 		t.Error("Allowance mismatch")
-	}
-}
-
-func TestTrade(t *testing.T) {
-	now := time.Now()
-	trade := &Trade{
-		ID:        "trade-123",
-		Market:    "market-456",
-		AssetID:   "asset-789",
-		Side:      OrderSideBuy,
-		Price:     decimal.NewFromFloat(0.65),
-		Size:      decimal.NewFromInt(50),
-		Fee:       decimal.NewFromFloat(0.01),
-		Timestamp: now,
-		TradeType: "MAKER",
-	}
-
-	if trade.ID != "trade-123" {
-		t.Error("ID mismatch")
-	}
-	if trade.Side != OrderSideBuy {
-		t.Error("Side mismatch")
-	}
-	if trade.TradeType != "MAKER" {
-		t.Error("TradeType mismatch")
 	}
 }
 

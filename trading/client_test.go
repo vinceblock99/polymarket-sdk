@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/polymarket/go-sdk/auth"
+	"github.com/polymarket/go-sdk/common"
 )
 
 const testPrivKey = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
@@ -165,7 +166,7 @@ func TestClientGetConfig(t *testing.T) {
 func TestClientGetL2AuthHeadersWithoutCredentials(t *testing.T) {
 	client, _ := NewTradingClient(nil, testPrivKey)
 
-	_, err := client.getL2AuthHeaders("GET", "/orders", "")
+	_, err := client.getL2AuthHeaders("GET", common.POST_ORDERS, "")
 	if err == nil {
 		t.Error("getL2AuthHeaders() should fail without credentials")
 	}
@@ -180,7 +181,7 @@ func TestClientGetL2AuthHeadersWithCredentials(t *testing.T) {
 
 	client, _ := NewTradingClientWithCredentials(nil, testPrivKey, creds)
 
-	headers, err := client.getL2AuthHeaders("GET", "/orders", "")
+	headers, err := client.getL2AuthHeaders("GET", common.POST_ORDERS, "")
 	if err != nil {
 		t.Fatalf("getL2AuthHeaders() error: %v", err)
 	}

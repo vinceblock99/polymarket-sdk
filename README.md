@@ -23,23 +23,25 @@ SDK 采用模块化设计，统一入口 `NewSDK` 自动初始化各子模块：
 
 ```go
 sdk, _ := polymarket.NewSDK(config, privateKey)
-// sdk.Market    - 市场数据 (Public)
+// sdk.Markets   - 市场数据 (Public Gamma API)
 // sdk.OrderBook - 实时行情 (Public WebSocket)
-// sdk.Trading   - 交易执行 (L2 Auth)
+// sdk.Trading   - 交易执行 (L2 Auth CLOB API)
 // sdk.Polygon   - 链上操作 (L1 Auth / Gasless)
 // Auth 模块虽然主要由 Trading 内部调用，但也可用于独立的签名和凭证管理
 ```
 
 ## 模块功能说明
 
-### 1. Market 模块
-> 提供市场元数据查询，无需认证。
+### 1. Markets 模块
+> 提供市场元数据查询，基于 Gamma API，无需认证。
 
 | 功能 | 方法示例 | 说明 |
 | :--- | :--- | :--- |
-| **市场列表** | `GetActiveMarkets`, `GetNewMarkets` | 获取活跃或最新市场 |
-| **市场详情** | `GetMarket`, `GetMarketBySlug` | 获取单个市场详细信息 |
-| **筛选搜索** | `GetMarketsByTag`, `GetMarketsBySearch` | 按标签或关键词搜索 |
+| **市场列表** | `GetActiveMarkets`, `GetFeaturedMarkets` | 获取活跃或精选市场 |
+| **市场详情** | `GetMarket`, `GetMarketBySlug`, `GetMarketByConditionID` | 获取单个市场详细信息 |
+| **筛选搜索** | `SearchMarkets`, `GetMarketsByTag`, `GetMarketsByCategory` | 按关键词、标签或分类搜索 |
+| **特殊市场** | `GetNegRiskMarkets`, `GetTopVolumeMarkets`, `GetEndingSoonMarkets` | 获取 NegRisk、高交易量或即将结束的市场 |
+| **分页查询** | `GetMarkets`, `GetAllMarkets` | 基础列表查询，支持分页和自定义参数 |
 
 *接口定义参考: `market/types.go` - `MarketAPI`*
 
@@ -104,14 +106,14 @@ go get github.com/polymarket/go-sdk
 ### 初始化
 
 **1. 公开模式 (仅查询)**
-无需私钥，仅可用 `Market` 和 `OrderBook` 模块。
+无需私钥，仅可用 `Markets` 和 `OrderBook` 模块。
 ```go
 config := polymarket.DefaultConfig()
 sdk := polymarket.NewPublicSDK(config)
 defer sdk.Close()
 
 // 查询市场
-markets, _ := sdk.Market.GetActiveMarkets(ctx, 10)
+markets, _ := sdk.Markets.GetActiveMarkets(ctx, 10)
 ```
 
 **2. 完整模式 (交易 + 链上)**
@@ -133,9 +135,9 @@ creds, _ := sdk.Trading.CreateOrDeriveAPICredentials(ctx)
 ```go
 type Config struct {
     // API 端点
-    GammaEndpoint string // Market 数据 API
-    CLOBEndpoint  string // 交易 API
-    WSEndpoint    string // 行情 WebSocket
+    GammaEndpoint string // Gamma API (市场数据)
+    CLOBEndpoint  string // CLOB API (交易)
+    WSEndpoint    string // WebSocket (订单簿实时数据)
 
     // 策略配置
     HTTPTimeout  time.Duration
@@ -170,5 +172,6 @@ go run examples/trading/main.go
 ```
 
 ### 文档资源
+*   [API Endpoints 参考](./zDocs/ENDPOINTS.md) - 官方 API 端点完整列表
 *   [认证鉴权详解 (Auth & Methods)](./zDocs/AUTH_AND_METHODS.md)
 *   [Gasless 交易指南](./zDocs/GASLESS_TRANSACTIONS.md)

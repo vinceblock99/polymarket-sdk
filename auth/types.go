@@ -53,7 +53,7 @@ type L2SignerAPI interface {
 // Credentials API 凭证
 type Credentials struct {
 	APIKey     string `json:"apiKey"`
-	Secret     string `json:"secret"` // Base64 编码
+	Secret     string `json:"secret"` // URL-safe Base64 编码 (RFC 4648)
 	Passphrase string `json:"passphrase"`
 }
 

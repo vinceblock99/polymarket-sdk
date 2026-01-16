@@ -27,12 +27,15 @@ func NewL2Signer(address string, creds *Credentials) *L2Signer {
 }
 
 // Sign 签名请求
-// signature = Base64(HMAC-SHA256(secret, method + path + timestamp + body))
+// signature = Base64URLSafe(HMAC-SHA256(secret, timestamp + method + path + body))
+// 参考: https://github.com/Polymarket/py-clob-client/blob/main/py_clob_client/signing/hmac.py
 func (s *L2Signer) Sign(method, path, timestamp, body string) (string, error) {
-	message := method + path + timestamp + body
+	// Message 构造顺序: timestamp + method + path + body
+	message := timestamp + method + path + body
 
-	// 解码 Base64 编码的 secret
-	secretBytes, err := base64.StdEncoding.DecodeString(s.credentials.Secret)
+	// 解码 URL-safe Base64 编码的 secret
+	// Polymarket API 返回的 secret 使用 URL-safe base64 (RFC 4648)
+	secretBytes, err := base64.URLEncoding.DecodeString(s.credentials.Secret)
 	if err != nil {
 		return "", err
 	}
@@ -42,8 +45,8 @@ func (s *L2Signer) Sign(method, path, timestamp, body string) (string, error) {
 	h.Write([]byte(message))
 	signature := h.Sum(nil)
 
-	// 返回 Base64 编码的签名
-	return base64.StdEncoding.EncodeToString(signature), nil
+	// 返回 URL-safe Base64 编码的签名
+	return base64.URLEncoding.EncodeToString(signature), nil
 }
 
 // GetAuthHeaders 获取认证头

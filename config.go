@@ -13,8 +13,11 @@ const (
 	// CLOBEndpoint CLOB API 端点（交易）
 	CLOBEndpoint = "https://clob.polymarket.com"
 
-	// WSEndpoint WebSocket 端点（订单簿）
-	WSEndpoint = "wss://ws-subscriptions-trading.polymarket.com/ws/market"
+	// WSEndpoint WebSocket 端点（订单簿 - Market 通道）
+	// 官方文档: https://docs.polymarket.com/quickstart/websocket/WSS-Quickstart
+	// Market 通道（公开）: /ws/market
+	// User 通道（需认证）: /ws/user
+	WSEndpoint = "wss://ws-subscriptions-clob.polymarket.com/ws/market"
 )
 
 // 合约地址常量 (Polygon Mainnet)

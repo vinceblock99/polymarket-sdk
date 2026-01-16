@@ -63,7 +63,7 @@ func NewSDK(config *Config, privateKey string) (*SDK, error) {
 	gammaClient := market.NewMarketClient(gammaConfig)
 
 	// 创建 CLOB 客户端
-	clobConfig := &trading.Config{
+	tradingConfig := &trading.Config{
 		Endpoint:               config.CLOBEndpoint,
 		ChainID:                ChainID,
 		Timeout:                config.HTTPTimeout,
@@ -74,7 +74,7 @@ func NewSDK(config *Config, privateKey string) (*SDK, error) {
 		NegRiskAdapterAddress:  config.NegRiskAdapterAddress,
 		CollateralAddress:      config.CollateralAddress,
 	}
-	clobClient, err := trading.NewTradingClient(clobConfig, privateKey)
+	clobClient, err := trading.NewTradingClient(tradingConfig, privateKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create CLOB client: %w", err)
 	}
@@ -139,19 +139,19 @@ func NewPublicSDK(config *Config) *SDK {
 	}
 	obSDK := orderbook.NewClient(obConfig)
 
-	// 创建 Gamma 客户端
-	gammaConfig := &market.Config{
+	// 创建 market 客户端
+	marketConfig := &market.Config{
 		Endpoint:     config.GammaEndpoint,
 		Timeout:      config.HTTPTimeout,
 		MaxRetries:   config.MaxRetries,
 		RetryDelayMs: config.RetryDelayMs,
 	}
-	gammaClient := market.NewMarketClient(gammaConfig)
+	marketClient := market.NewMarketClient(marketConfig)
 
 	return &SDK{
 		config:    config,
 		OrderBook: obSDK,
-		Markets:   gammaClient,
+		Markets:   marketClient,
 	}
 }
 

@@ -37,11 +37,6 @@ func NewClient(config *Config) *Client {
 	}
 }
 
-// NewSDK 已废弃，请使用 NewClient
-func NewSDK(config *Config) *Client {
-	return NewClient(config)
-}
-
 // Subscribe 订阅token列表
 func (s *Client) Subscribe(tokenIDs []string) error {
 	s.mu.Lock()

@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shopspring/decimal"
-
 	"github.com/polymarket/go-sdk/auth"
 )
 
@@ -43,8 +41,8 @@ func setupTradesTestClient(t *testing.T, handler http.HandlerFunc) (Client, *htt
 
 func TestGetTrades(t *testing.T) {
 	client, server := setupTradesTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/trades" {
-			t.Errorf("Expected path /trades, got %s", r.URL.Path)
+		if r.URL.Path != "/data/trades" {
+			t.Errorf("Expected path /data/trades, got %s", r.URL.Path)
 		}
 		if r.Method != http.MethodGet {
 			t.Errorf("Expected GET method, got %s", r.Method)
@@ -52,26 +50,24 @@ func TestGetTrades(t *testing.T) {
 
 		trades := []*Trade{
 			{
-				ID:        "trade-1",
-				Market:    "market-123",
-				AssetID:   "asset-456",
-				Side:      OrderSideBuy,
-				Price:     decimal.NewFromFloat(0.55),
-				Size:      decimal.NewFromInt(100),
-				Timestamp: time.Now(),
+				ID:      "trade-1",
+				Market:  "market-123",
+				AssetID: "asset-456",
+				Side:    string(OrderSideBuy),
+				Price:   "0.55",
+				Size:    "100",
 			},
 			{
-				ID:        "trade-2",
-				Market:    "market-123",
-				AssetID:   "asset-456",
-				Side:      OrderSideSell,
-				Price:     decimal.NewFromFloat(0.45),
-				Size:      decimal.NewFromInt(50),
-				Timestamp: time.Now(),
+				ID:      "trade-2",
+				Market:  "market-123",
+				AssetID: "asset-456",
+				Side:    string(OrderSideSell),
+				Price:   "0.45",
+				Size:    "50",
 			},
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(trades)
+		json.NewEncoder(w).Encode(TradesResponse{Data: trades})
 	})
 	defer server.Close()
 
@@ -94,7 +90,7 @@ func TestGetTradesWithParams(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode([]*Trade{})
+		json.NewEncoder(w).Encode(TradesResponse{Data: []*Trade{}})
 	})
 	defer server.Close()
 
@@ -118,7 +114,7 @@ func TestGetTradesByMarket(t *testing.T) {
 			{ID: "trade-1", Market: "market-123"},
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(trades)
+		json.NewEncoder(w).Encode(TradesResponse{Data: trades})
 	})
 	defer server.Close()
 
@@ -150,7 +146,7 @@ func TestGetTradesByMarketDefaultLimit(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode([]*Trade{})
+		json.NewEncoder(w).Encode(TradesResponse{Data: []*Trade{}})
 	})
 	defer server.Close()
 
@@ -170,7 +166,7 @@ func TestGetTradesByAsset(t *testing.T) {
 			{ID: "trade-1", AssetID: "asset-123"},
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(trades)
+		json.NewEncoder(w).Encode(TradesResponse{Data: trades})
 	})
 	defer server.Close()
 
@@ -206,7 +202,7 @@ func TestGetRecentTrades(t *testing.T) {
 			{ID: "trade-2"},
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(trades)
+		json.NewEncoder(w).Encode(TradesResponse{Data: trades})
 	})
 	defer server.Close()
 
@@ -226,7 +222,7 @@ func TestGetRecentTradesDefaultLimit(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode([]*Trade{})
+		json.NewEncoder(w).Encode(TradesResponse{Data: []*Trade{}})
 	})
 	defer server.Close()
 
@@ -249,7 +245,7 @@ func TestGetTradesByTimeRange(t *testing.T) {
 			{ID: "trade-1"},
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(trades)
+		json.NewEncoder(w).Encode(TradesResponse{Data: trades})
 	})
 	defer server.Close()
 
@@ -269,7 +265,7 @@ func TestGetTradesByTimeRangeDefaultLimit(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode([]*Trade{})
+		json.NewEncoder(w).Encode(TradesResponse{Data: []*Trade{}})
 	})
 	defer server.Close()
 
