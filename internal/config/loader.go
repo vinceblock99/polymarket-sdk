@@ -10,13 +10,18 @@ import (
 // Config 定义配置结构
 type Config struct {
 	EOA         EOAConfig         `json:"eoa"`
-	Builder     BuilderConfig     `json:"builder"`
 	ProxyWallet ProxyWalletConfig `json:"proxy_wallet"`
+	Builder     BuilderConfig     `json:"builder"`
 }
 
 type EOAConfig struct {
-	Address    string `json:"address"`
-	PrivateKey string `json:"private_key"`
+	Address       string `json:"address"`
+	PrivateKey    string `json:"private_key"`
+	SignatureType int    `json:"signature_type,omitempty"` // 0=EOA direct(不通过Proxy), 1=Magic/Email, 2=Browser Wallet(MetaMask etc.)
+}
+
+type ProxyWalletConfig struct {
+	Address string `json:"address"`
 }
 
 type BuilderConfig struct {
@@ -24,11 +29,6 @@ type BuilderConfig struct {
 	APIKey     string `json:"api_key"`
 	Secret     string `json:"secret"`
 	Passphrase string `json:"passphrase"`
-}
-
-type ProxyWalletConfig struct {
-	Address       string `json:"address"`
-	SignatureType *int   `json:"signature_type,omitempty"` // 0=EOA direct, 1=Magic/Email, 2=Browser Wallet(MetaMask etc.)
 }
 
 // LoadConfig 加载配置文件

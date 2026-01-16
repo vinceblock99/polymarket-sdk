@@ -117,12 +117,7 @@ type Client interface {
 ```go
 // 默认启用 Gasless
 sdk, _ := polymarket.NewSDK(nil, privateKey)
-sdk.Polygon.SplitPosition(...)
-
-// 禁用 Gasless
-config := polymarket.DefaultConfig()
-config.UseGasless = false
-sdk, _ := polymarket.NewSDK(config, privateKey)
+sdk.Polygon.SplitPositionGasless(...)
 ```
 
 #### 方式 2: 直接创建
@@ -130,12 +125,9 @@ sdk, _ := polymarket.NewSDK(config, privateKey)
 ```go
 import "github.com/polymarket/go-sdk/polygon"
 
-// Gasless 客户端
+// Gasless 客户端 (仅支持 Gasless)
 config := polygon.DefaultConfig()
 client, _ := polygon.NewGaslessClient(privateKey, config)
-
-// 标准客户端
-client, _ := polygon.NewStandardClient(privateKey, config)
 ```
 
 ## 使用示例

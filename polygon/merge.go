@@ -1,13 +1,10 @@
 package polygon
 
 import (
-	"context"
-	"fmt"
 	"math/big"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/core/types"
 )
 
 // CTF Exchange mergePositions function signature:
@@ -23,87 +20,6 @@ var (
 	// mergePositionsMethodID is the 4-byte method ID for mergePositions
 	mergePositionsMethodID = []byte{0x7f, 0x1b, 0x8e, 0x37} // Placeholder
 )
-
-// MergePosition merges conditional tokens (YES + NO) back to USDC
-// amount: Amount in base units (6 decimals)
-// Requires holding equal amounts of YES and NO tokens
-func (c *StandardClient) MergePosition(conditionID common.Hash, amount *big.Int) (*types.Receipt, error) {
-	ctx := context.Background()
-
-	// Validate inputs
-	if amount == nil || amount.Sign() <= 0 {
-		return nil, fmt.Errorf("amount must be positive")
-	}
-
-	// Get token IDs for YES and NO
-	yesTokenID, noTokenID, err := c.getOutcomeTokenIDs(conditionID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get token IDs: %w", err)
-	}
-
-	// Check YES token balance
-	yesBalance, err := c.GetTokenBalance(yesTokenID, c.address)
-	if err != nil {
-		return nil, fmt.Errorf("failed to check YES balance: %w", err)
-	}
-	if yesBalance.Cmp(amount) < 0 {
-		return nil, fmt.Errorf("insufficient YES token balance: have %s, need %s", yesBalance.String(), amount.String())
-	}
-
-	// Check NO token balance
-	noBalance, err := c.GetTokenBalance(noTokenID, c.address)
-	if err != nil {
-		return nil, fmt.Errorf("failed to check NO balance: %w", err)
-	}
-	if noBalance.Cmp(amount) < 0 {
-		return nil, fmt.Errorf("insufficient NO token balance: have %s, need %s", noBalance.String(), amount.String())
-	}
-
-	// Prepare transaction data
-	data, err := encodeMergePosition(
-		c.config.CollateralAddress,
-		common.Hash{}, // parentCollectionId
-		conditionID,
-		[]uint256{1, 2}, // partition: binary outcome
-		amount,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to encode transaction: %w", err)
-	}
-
-	// Create and send transaction
-	auth, err := c.newTransactor(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create transactor: %w", err)
-	}
-
-	tx := types.NewTransaction(
-		auth.Nonce.Uint64(),
-		c.config.CTFExchangeAddress,
-		auth.Value,
-		auth.GasLimit,
-		auth.GasPrice,
-		data,
-	)
-
-	signedTx, err := types.SignTx(tx, types.NewEIP155Signer(c.chainID), c.privateKey)
-	if err != nil {
-		return nil, fmt.Errorf("failed to sign transaction: %w", err)
-	}
-
-	err = c.client.SendTransaction(ctx, signedTx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to send transaction: %w", err)
-	}
-
-	// Wait for confirmation
-	receipt, err := c.waitForReceipt(ctx, signedTx.Hash())
-	if err != nil {
-		return nil, fmt.Errorf("transaction failed: %w", err)
-	}
-
-	return receipt, nil
-}
 
 // encodeMergePosition encodes the mergePositions function call
 func encodeMergePosition(
@@ -149,7 +65,7 @@ func encodeMergePosition(
 }
 
 // getOutcomeTokenIDs calculates the ERC-1155 token IDs for YES and NO outcomes
-func (c *StandardClient) getOutcomeTokenIDs(conditionID common.Hash) (*big.Int, *big.Int, error) {
+func (c *GaslessClient) getOutcomeTokenIDs(conditionID common.Hash) (*big.Int, *big.Int, error) {
 	// Token ID calculation for conditional tokens:
 	// tokenId = uint256(keccak256(abi.encodePacked(collectionId, positionId)))
 	//

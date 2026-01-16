@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math/big"
 	"strings"
 	"time"
 
-	"github.com/polymarket/go-sdk/common"
-
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/shopspring/decimal"
 
 	polymarket "github.com/polymarket/go-sdk"
@@ -27,10 +27,8 @@ func main() {
 
 	// 2. 创建 SDK (使用 EOA 私钥)
 	// 注意: Trading 模块的鉴权凭证(L2 API Key) 将由 L1 私钥自动衍生或创建，
-	// 不需要使用 Relayer/Builder 的 API Key。
 	sdkConfig := polymarket.DefaultConfig()
-	sdkConfig.DisablePolygon = true
-	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey)
+	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, &cfg.Builder)
 	if err != nil {
 		log.Fatalf("创建 SDK 失败: %v", err)
 	}
@@ -45,19 +43,6 @@ func main() {
 	if cfg.EOA.Address != "" && !strings.EqualFold(cfg.EOA.Address, sdk.GetAddress()) {
 		log.Fatalf("配置错误: eoa.address(%s) 与私钥派生地址(%s) 不一致", cfg.EOA.Address, sdk.GetAddress())
 	}
-	if cfg.ProxyWallet.Address != "" {
-		if !common.IsValidAddress(cfg.ProxyWallet.Address) {
-			log.Fatalf("配置错误: proxy_wallet.address 无效: %s", cfg.ProxyWallet.Address)
-		}
-		if strings.EqualFold(cfg.ProxyWallet.Address, sdk.GetAddress()) {
-			log.Fatalf("配置错误: proxy_wallet.address 不应与 EOA 地址相同")
-		}
-		if cfg.Builder.Address != "" && !strings.EqualFold(cfg.ProxyWallet.Address, cfg.Builder.Address) {
-			fmt.Println("提示: proxy_wallet.address 与 builder.address 不一致，这是正常的")
-		}
-	} else if cfg.Builder.Address != "" {
-		fmt.Println("提示: 未配置 proxy_wallet.address，将使用 EOA 下单")
-	}
 
 	// 3. 自动生成/获取 Trading 凭证
 	fmt.Println("=== 初始化 Trading 凭证 ===")
@@ -68,14 +53,29 @@ func main() {
 	fmt.Printf("Trading API Key: %s\n", creds.APIKey)
 	fmt.Printf("(此 Key 由 L1 私钥衍生，仅用于 CLOB 交易鉴权)\n\n")
 
-	// 4. 查询余额
-	fmt.Println("=== 查询 USDC 余额 ===")
+	// 4.1 查询余额 (CLOB) - 主要是查看已授权额度
+	fmt.Println("=== 查询交易账户余额 (CLOB) ===")
 	balance, err := sdk.Trading.GetCollateralBalance(ctx)
 	if err != nil {
 		log.Fatalf("查询余额失败: %v", err)
 	}
-	fmt.Printf("USDC 余额: %s\n", balance.Balance)
-	fmt.Printf("USDC 授权: %s\n\n", balance.Allowance)
+	fmt.Printf("CLOB 可用余额: %s USDC\n", balance.Balance)
+	fmt.Printf("CLOB 授权额度: %s USDC\n", balance.Allowance)
+	fmt.Println()
+
+	// 4.2 查询 Proxy Wallet 余额（用于 Proxy Wallet 下单）
+	proxyAddress := common.HexToAddress(cfg.ProxyWallet.Address)
+	fmt.Printf("Proxy Wallet 地址: %s\n", proxyAddress.Hex())
+
+	var proxyBalance *big.Int
+	proxyBalance, err = sdk.Polygon.GetUSDCBalance(proxyAddress)
+	if err != nil {
+		log.Printf("查询 Proxy Wallet USDC 余额失败: %v", err)
+		proxyBalance = big.NewInt(0)
+	} else {
+		fmt.Printf("Proxy Wallet USDC 余额: %s\n", formatBalance(proxyBalance, 6))
+	}
+	fmt.Println()
 
 	// 5. 获取活跃市场
 	fmt.Println("=== 获取市场用于交易 ===")
@@ -165,8 +165,8 @@ func main() {
 	}
 	fmt.Println()
 
-	// 8. 创建订单测试 (极低价格买入，防止成交)
-	fmt.Println("=== 创建订单测试 ===")
+	// 8. 创建订单测试 (PostOnly + 极低价格买入，防止成交)
+	fmt.Println("=== 创建订单测试 (PostOnly) ===")
 
 	// 获取 tick size，确保价格有效
 	tickSize, err := sdk.Trading.GetTickSize(ctx, yesTokenID)
@@ -181,11 +181,17 @@ func main() {
 	}
 	fmt.Printf("NegRisk: %t\n", negRisk)
 
-	testPrice := decimal.NewFromFloat(0.01)
+	// 使用 Tick Size 作为价格（通常是允许的最小值），确保不成交
+	testPrice := tickSize.TickSize
+
+	// 再次检查价格范围
 	minPrice := tickSize.TickSize
 	maxPrice := decimal.NewFromInt(1).Sub(tickSize.TickSize)
-	if testPrice.LessThan(minPrice) || testPrice.GreaterThan(maxPrice) {
+	if testPrice.LessThan(minPrice) {
 		testPrice = minPrice
+	}
+	if testPrice.GreaterThan(maxPrice) {
+		testPrice = maxPrice // 理论上不应该发生，除非 TickSize > 0.5
 	}
 
 	feeRate, err := sdk.Trading.GetFeeRateBps(ctx, yesTokenID)
@@ -195,28 +201,18 @@ func main() {
 	fmt.Printf("Fee Rate (bps): %d\n", feeRate)
 
 	orderReq := &trading.CreateOrderRequest{
-		TokenID:    yesTokenID,
-		Side:       trading.OrderSideBuy,
-		Price:      testPrice,
-		Size:       decimal.NewFromInt(10),
-		Type:       trading.OrderTypeGTC,
-		FeeRateBps: feeRate,
-		Nonce:      "1",
-		IsNegRisk:  negRisk,
-		TickSize:   tickSize.TickSize,
-	}
-
-	if cfg.ProxyWallet.Address != "" {
-		orderReq.Funder = cfg.ProxyWallet.Address
-		signatureType := auth.SignatureTypePolyGnosisSafe
-		if cfg.ProxyWallet.SignatureType != nil {
-			signatureType = auth.SignatureType(*cfg.ProxyWallet.SignatureType)
-		}
-		orderReq.SignatureType = &signatureType
-		orderReq.Nonce = "0"
-		fmt.Printf("使用 Proxy Wallet 下单: %s (SignatureType=%d)\n", orderReq.Funder, signatureType)
-	} else if cfg.Builder.Address != "" {
-		fmt.Println("提示: 未配置 proxy_wallet.address，默认使用 EOA 下单")
+		TokenID:       yesTokenID,
+		Side:          trading.OrderSideBuy,
+		Price:         testPrice,
+		Size:          decimal.NewFromInt(10),
+		Type:          trading.OrderTypeGTC, // PostOnly 必须配合 GTC/GTD
+		FeeRateBps:    feeRate,
+		Nonce:         "0",
+		Funder:        cfg.ProxyWallet.Address,
+		PostOnly:      true, // 开启 PostOnly 防止 taker 成交
+		IsNegRisk:     negRisk,
+		TickSize:      tickSize.TickSize,
+		SignatureType: auth.SignatureType(cfg.EOA.SignatureType),
 	}
 
 	fmt.Printf("准备创建订单:\n")
@@ -224,6 +220,7 @@ func main() {
 	fmt.Printf("  方向: %s\n", orderReq.Side)
 	fmt.Printf("  价格: %s\n", orderReq.Price)
 	fmt.Printf("  数量: %s\n", orderReq.Size)
+	fmt.Printf("  PostOnly: %v\n", orderReq.PostOnly)
 	fmt.Println()
 
 	signedOrder, err := sdk.Trading.GetOrderSigner().CreateSignedOrder(orderReq)
@@ -234,6 +231,7 @@ func main() {
 		Order:     signedOrder,
 		Owner:     creds.APIKey,
 		OrderType: trading.OrderTypeGTC,
+		PostOnly:  true,
 	}
 	if debugJSON, err := json.MarshalIndent(debugReq, "", "  "); err == nil {
 		fmt.Println("=== POST /order JSON ===")
@@ -256,19 +254,24 @@ func main() {
 	// 立即取消订单
 	fmt.Println("正在取消订单...")
 	if resp.OrderID != "" {
-		err = cancelOrderOnce(ctx, sdk, resp.OrderID)
-		if err != nil {
+		if err = sdk.Trading.CancelOrder(ctx, resp.OrderID); err != nil {
 			log.Printf("取消订单失败: %v", err)
+		} else {
+			fmt.Println("订单已成功取消")
 		}
 	}
 
 	fmt.Println("\n测试完成!")
 }
 
-func cancelOrderOnce(ctx context.Context, sdk *polymarket.SDK, orderID string) error {
-	if err := sdk.Trading.CancelOrder(ctx, orderID); err != nil {
-		return err
+func formatBalance(amount *big.Int, decimals int) string {
+	divisor := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(decimals)), nil)
+	whole := new(big.Int).Div(amount, divisor)
+	remainder := new(big.Int).Mod(amount, divisor)
+
+	if remainder.Sign() == 0 {
+		return whole.String()
 	}
-	fmt.Println("订单已成功取消")
-	return nil
+
+	return fmt.Sprintf("%s.%0*d", whole.String(), decimals, remainder)
 }

@@ -155,12 +155,17 @@ type CreateOrderRequest struct {
 	Taker      string          `json:"taker,omitempty"`
 	Funder     string          `json:"funder,omitempty"`
 
+	// PostOnly 为 true 时订单仅作为 Maker 挂单，不会立即成交
+	// 仅支持 GTC/GTD 类型，不可与 FOK/FAK 一起使用
+	// 适用于 Maker 阶梯做市策略，确保赚取 Maker 返佣并避免 Taker 费用
+	PostOnly bool `json:"-"`
+
 	// NegRisk 标识（内部使用）
 	IsNegRisk bool `json:"-"`
 	// TickSize 用于价格/数量舍入（内部使用）
 	TickSize decimal.Decimal `json:"-"`
 	// SignatureType 指定签名类型（内部使用）
-	SignatureType *auth.SignatureType `json:"-"`
+	SignatureType auth.SignatureType `json:"-"`
 }
 
 // SignedOrder 已签名订单

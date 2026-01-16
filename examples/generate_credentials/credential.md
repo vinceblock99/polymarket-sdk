@@ -72,14 +72,6 @@ Secret:     xyz1...789z (长度: 64)
 Passphrase: mypassphrase
 
 ✅ Trading API 凭证测试成功!
-
-📝 重要提示:
-   • 这些凭证不需要保存（SDK 每次自动衍生）
-   • 可以直接运行: go run examples/trading/main.go
-
-   • 如需 Gasless 操作，需要配置 Builder API Key:
-     访问 https://polymarket.com/settings?tab=builder
-     然后保存到 confidential/config.json 的 builder 字段
 ```
 
 ### 失败情况（账户未注册）
@@ -105,50 +97,6 @@ Passphrase: mypassphrase
    详细诊断: go run examples/diagnose_account/main.go
 ```
 
-## 常见问题
-
-### Q: 生成的凭证需要保存吗？
-
-**A:** 不需要！Trading API Key 由 SDK 自动管理：
-- 每次运行 SDK 时自动衍生相同的凭证
-- 不需要也不应该保存到 `config.json`
-- 只需提供 L1 私钥即可
-
-### Q: 如何使用这些凭证？
-
-**A:** SDK 会自动处理：
-```go
-// SDK 会自动衍生 Trading 凭证
-sdk, _ := polymarket.NewSDK(nil, privateKey)
-
-// 自动使用凭证进行认证
-creds, _ := sdk.Trading.CreateOrDeriveAPICredentials(ctx)
-balance, _ := sdk.Trading.GetCollateralBalance(ctx)
-```
-
-### Q: Builder API Key 在哪里配置？
-
-**A:** Builder API Key 无法通过代码生成，必须：
-1. 访问 https://polymarket.com/settings?tab=builder
-2. 生成 Builder API Key
-3. 保存到 `confidential/config.json` 的 `builder` 字段
-
-### Q: 看到 "Could not create api key" 错误？
-
-**A:** 说明账户未在 Polymarket 注册：
-1. 访问 https://polymarket.com
-2. 连接您的钱包
-3. 完成注册流程
-4. 运行 `go run examples/diagnose_account/main.go` 进行详细诊断
-
-## 相关工具
-
-- **diagnose_account** - 账户注册状态诊断（推荐优先使用）
-- **verify_config** - 验证配置文件地址和私钥匹配
-- **trading** - 完整交易测试（需要账户已注册）
-
 ## 相关文档
 
 - [认证体系详解](../../zDocs/AUTH_AND_METHODS.md) - **必读：理解两种 API Key 的区别**
-- [配置文件说明](../../confidential/README.md) - 配置文件结构
-- [故障排查指南](../../zDocs/TROUBLESHOOTING.md) - 常见问题解决方案

@@ -77,11 +77,6 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 		makerAddr = ethcommon.HexToAddress(req.Funder).Hex()
 	}
 
-	signatureType := auth.SignatureTypeEOA
-	if req.SignatureType != nil {
-		signatureType = *req.SignatureType
-	}
-
 	// 选择正确的交易合约
 	exchangeAddr := s.exchangeAddr
 	if req.IsNegRisk {
@@ -101,7 +96,7 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 		Nonce:         nonce.String(),
 		FeeRateBps:    fmt.Sprintf("%d", req.FeeRateBps),
 		Side:          req.Side.ToInt(),
-		SignatureType: int(signatureType),
+		SignatureType: int(req.SignatureType),
 		IsNegRisk:     req.IsNegRisk,
 	}
 

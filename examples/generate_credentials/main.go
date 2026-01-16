@@ -91,14 +91,6 @@ func main() {
 	fmt.Println()
 
 	fmt.Println("✅ Trading API 凭证测试成功!")
-	fmt.Println()
-	fmt.Println("📝 重要提示:")
-	fmt.Println("   • 这些凭证不需要保存（SDK 每次自动衍生）")
-	fmt.Println("   • 可以直接运行: go run examples/trading/main.go")
-	fmt.Println()
-	fmt.Println("   • 如需 Gasless 操作，需要配置 Builder API Key:")
-	fmt.Println("     访问 https://polymarket.com/settings?tab=builder")
-	fmt.Println("     然后保存到 confidential/config.json 的 builder 字段")
 }
 
 func contains(s, substr string) bool {

@@ -50,20 +50,10 @@ func TestConfigWithCustomValues(t *testing.T) {
 		CollateralAddress:       common.HexToAddress("0x0987654321098765432109876543210987654321"),
 		ConditionalTokenAddress: common.HexToAddress("0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"),
 		ChainID:                 1, // Ethereum Mainnet
-		GasLimit:                1000000,
-		GasPrice:                big.NewInt(50000000000), // 50 Gwei
 	}
 
 	if config.ChainID != 1 {
 		t.Errorf("expected chain ID 1, got %d", config.ChainID)
-	}
-
-	if config.GasLimit != 1000000 {
-		t.Errorf("expected gas limit 1000000, got %d", config.GasLimit)
-	}
-
-	if config.GasPrice.Cmp(big.NewInt(50000000000)) != 0 {
-		t.Errorf("expected gas price 50 Gwei, got %s", config.GasPrice.String())
 	}
 }
 

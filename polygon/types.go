@@ -4,30 +4,24 @@ import (
 	"math/big"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/core/types"
 )
 
-// Client interface defines Polygon operations for CTF Exchange
+// Client interface defines Polygon gasless operations for CTF Exchange
 type Client interface {
 	// Split Operations
-	SplitPosition(conditionID common.Hash, amount *big.Int) (*types.Receipt, error)
 	SplitPositionGasless(conditionID common.Hash, amount *big.Int) (*GaslessResponse, error)
 
 	// Merge Operations
-	MergePosition(conditionID common.Hash, amount *big.Int) (*types.Receipt, error)
 	MergePositionGasless(conditionID common.Hash, amount *big.Int) (*GaslessResponse, error)
+	MergePositionGaslessWithTokens(conditionID common.Hash, amount *big.Int, yesTokenID, noTokenID *big.Int) (*GaslessResponse, error)
 
 	// Redeem Operations
-	RedeemPosition(conditionID common.Hash, indexSets []*big.Int) (*types.Receipt, error)
+	RedeemPositionGasless(conditionID common.Hash, indexSets []*big.Int) (*GaslessResponse, error)
 
 	// Balance Queries
 	GetPOLBalance() (*big.Int, error)
 	GetUSDCBalance(address common.Address) (*big.Int, error)
 	GetTokenBalance(tokenID *big.Int, address common.Address) (*big.Int, error)
-
-	// Approval Operations
-	ApproveUSDC(spender common.Address, amount *big.Int) (*types.Receipt, error)
-	GetUSDCAllowance(owner, spender common.Address) (*big.Int, error)
 }
 
 // Config holds Polygon client configuration
@@ -46,16 +40,18 @@ type Config struct {
 	RelayHub      string // RelayHub contract address
 	RelayAddress  string // Relay contract address
 
+	// Builder credentials (required for gasless relayer access)
+	BuilderAddress    string
+	BuilderAPIKey     string
+	BuilderSecret     string
+	BuilderPassphrase string
+
 	// Proxy Wallet Factory Addresses
 	ProxyFactoryAddress     common.Address
 	SafeProxyFactoryAddress common.Address
 
 	// Chain ID (default: 137 for Polygon)
 	ChainID int64
-
-	// Gas Settings
-	GasLimit uint64
-	GasPrice *big.Int // nil for auto
 }
 
 // DefaultConfig returns default Polygon configuration for Polygon Mainnet
@@ -72,8 +68,6 @@ func DefaultConfig() *Config {
 		ProxyFactoryAddress:     common.HexToAddress("0xaB45c5A4B0c941a2F231C04C3f49182e1A254052"),
 		SafeProxyFactoryAddress: common.HexToAddress("0xaacFeEa03eb1561C4e67d661e40682Bd20E3541b"),
 		ChainID:                 137,
-		GasLimit:                500000,
-		GasPrice:                nil, // Auto
 	}
 }
 

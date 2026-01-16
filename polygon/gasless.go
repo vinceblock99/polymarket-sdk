@@ -3,6 +3,7 @@ package polygon
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,20 +15,69 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/ethereum/go-ethereum/ethclient"
+
+	"github.com/polymarket/go-sdk/auth"
 )
 
 // GaslessClient implements Client interface using Polymarket Relayer for gasless transactions
 type GaslessClient struct {
-	*StandardClient // Embed standard client for balance queries
-	httpClient      *http.Client
+	config        *Config
+	client        *ethclient.Client
+	privateKey    *ecdsa.PrivateKey
+	address       common.Address
+	chainID       *big.Int
+	httpClient    *http.Client
+	proxyWallet   common.Address // Proxy Wallet address (holds tokens and USDC)
+	builderSigner *auth.L2Signer
+}
+
+// SetProxyWallet sets the Proxy Wallet address for balance checks and operations
+// All tokens and USDC are held in the Proxy Wallet, not the EOA
+func (c *GaslessClient) SetProxyWallet(addr common.Address) {
+	c.proxyWallet = addr
+}
+
+// GetProxyWallet returns the configured Proxy Wallet address
+func (c *GaslessClient) GetProxyWallet() common.Address {
+	return c.proxyWallet
 }
 
 // NewGaslessClient creates a new Gasless Polygon client
 func NewGaslessClient(privateKey string, config *Config) (*GaslessClient, error) {
-	// Create standard client for queries
-	standardClient, err := NewStandardClient(privateKey, config)
+	if config == nil {
+		config = DefaultConfig()
+	}
+	if privateKey == "" {
+		return nil, fmt.Errorf("private key is required for gasless signing")
+	}
+
+	// Parse private key and derive address
+	key, err := crypto.HexToECDSA(privateKey)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("invalid private key: %w", err)
+	}
+	publicKey := key.Public()
+	publicKeyECDSA, ok := publicKey.(*ecdsa.PublicKey)
+	if !ok {
+		return nil, fmt.Errorf("error casting public key to ECDSA")
+	}
+	address := crypto.PubkeyToAddress(*publicKeyECDSA)
+
+	// Connect to RPC
+	client, err := ethclient.Dial(config.RPCEndpoint)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to RPC: %w", err)
+	}
+
+	// Verify chain ID
+	ctx := context.Background()
+	chainID, err := client.ChainID(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get chain ID: %w", err)
+	}
+	if config.ChainID != 0 && chainID.Int64() != config.ChainID {
+		return nil, fmt.Errorf("chain ID mismatch: got %d, expected %d", chainID.Int64(), config.ChainID)
 	}
 
 	// Set default Relayer configuration if not provided
@@ -38,9 +88,27 @@ func NewGaslessClient(privateKey string, config *Config) (*GaslessClient, error)
 		config.SignServerURL = "https://builder-signing-server.vercel.app/sign"
 	}
 
+	// Builder credentials (required for relayer access)
+	if config.BuilderAddress == "" || config.BuilderAPIKey == "" || config.BuilderSecret == "" || config.BuilderPassphrase == "" {
+		return nil, fmt.Errorf("builder credentials are required for gasless relayer access")
+	}
+	builderSigner := auth.NewL2Signer(
+		config.BuilderAddress,
+		&auth.Credentials{
+			APIKey:     config.BuilderAPIKey,
+			Secret:     config.BuilderSecret,
+			Passphrase: config.BuilderPassphrase,
+		},
+	)
+
 	return &GaslessClient{
-		StandardClient: standardClient,
-		httpClient:     &http.Client{},
+		config:        config,
+		client:        client,
+		privateKey:    key,
+		address:       address,
+		chainID:       chainID,
+		httpClient:    &http.Client{},
+		builderSigner: builderSigner,
 	}, nil
 }
 
@@ -77,33 +145,49 @@ func (c *GaslessClient) SplitPositionGasless(conditionID common.Hash, amount *bi
 }
 
 // MergePositionGasless merges conditional tokens to USDC using Gasless mode
+// Balance checks are done against the Proxy Wallet address (set via SetProxyWallet)
+// Note: This method calculates token IDs from conditionID which may not match Polymarket's actual token IDs
+// Use MergePositionGaslessWithTokens if you have the actual token IDs from the market
 func (c *GaslessClient) MergePositionGasless(conditionID common.Hash, amount *big.Int) (*GaslessResponse, error) {
-	// Validate inputs
-	if amount == nil || amount.Sign() <= 0 {
-		return nil, fmt.Errorf("amount must be positive")
-	}
-
-	// Get token IDs
+	// Get token IDs from condition ID
 	yesTokenID, noTokenID, err := c.getOutcomeTokenIDs(conditionID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get token IDs: %w", err)
 	}
 
-	// Check balances
-	yesBalance, err := c.GetTokenBalance(yesTokenID, c.address)
+	return c.MergePositionGaslessWithTokens(conditionID, amount, yesTokenID, noTokenID)
+}
+
+// MergePositionGaslessWithTokens merges conditional tokens to USDC using Gasless mode
+// Use this method when you have the actual token IDs from the Polymarket market
+// yesTokenID and noTokenID are the actual token IDs used by the market (not calculated from conditionID)
+func (c *GaslessClient) MergePositionGaslessWithTokens(conditionID common.Hash, amount *big.Int, yesTokenID, noTokenID *big.Int) (*GaslessResponse, error) {
+	// Validate inputs
+	if amount == nil || amount.Sign() <= 0 {
+		return nil, fmt.Errorf("amount must be positive")
+	}
+
+	// Use Proxy Wallet address for balance checks (tokens are held in Proxy Wallet, not EOA)
+	holderAddress := c.proxyWallet
+	if holderAddress == (common.Address{}) {
+		holderAddress = c.address // Fallback to EOA if no proxy wallet set
+	}
+
+	// Check balances at the Proxy Wallet address
+	yesBalance, err := c.GetTokenBalance(yesTokenID, holderAddress)
 	if err != nil {
 		return nil, fmt.Errorf("failed to check YES balance: %w", err)
 	}
 	if yesBalance.Cmp(amount) < 0 {
-		return nil, fmt.Errorf("insufficient YES token balance")
+		return nil, fmt.Errorf("insufficient YES token balance: have %s, need %s", yesBalance.String(), amount.String())
 	}
 
-	noBalance, err := c.GetTokenBalance(noTokenID, c.address)
+	noBalance, err := c.GetTokenBalance(noTokenID, holderAddress)
 	if err != nil {
 		return nil, fmt.Errorf("failed to check NO balance: %w", err)
 	}
 	if noBalance.Cmp(amount) < 0 {
-		return nil, fmt.Errorf("insufficient NO token balance")
+		return nil, fmt.Errorf("insufficient NO token balance: have %s, need %s", noBalance.String(), amount.String())
 	}
 
 	// Prepare transaction data
@@ -312,7 +396,20 @@ func (c *GaslessClient) getRelayHeaders(body *RelaySubmitRequest) (map[string]st
 		return nil, err
 	}
 
-	resp, err := c.httpClient.Post(c.config.SignServerURL, "application/json", bytes.NewReader(payloadJSON))
+	if c.builderSigner == nil {
+		return nil, fmt.Errorf("builder credentials are required for relayer access")
+	}
+
+	req, err := http.NewRequest("POST", c.config.SignServerURL, bytes.NewReader(payloadJSON))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create sign server request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if err := c.builderSigner.SignRequest(req, string(payloadJSON)); err != nil {
+		return nil, fmt.Errorf("failed to sign sign-server request: %w", err)
+	}
+
+	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get headers from sign server: %w", err)
 	}

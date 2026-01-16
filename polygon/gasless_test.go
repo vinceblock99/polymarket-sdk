@@ -1,6 +1,7 @@
 package polygon
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"math/big"
 	"net/http"
@@ -11,6 +12,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func testBuilderConfig() *Config {
+	cfg := DefaultConfig()
+	cfg.BuilderAddress = "0x1234567890123456789012345678901234567890"
+	cfg.BuilderAPIKey = "test-api-key"
+	cfg.BuilderSecret = base64.URLEncoding.EncodeToString([]byte("test-secret"))
+	cfg.BuilderPassphrase = "test-passphrase"
+	return cfg
+}
 
 // TestNewGaslessClient tests GaslessClient initialization
 func TestNewGaslessClient(t *testing.T) {
@@ -27,6 +37,10 @@ func TestNewGaslessClient(t *testing.T) {
 				CollateralAddress:       common.HexToAddress("0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174"),
 				ConditionalTokenAddress: common.HexToAddress("0x4D97DCd97eC945f40cF65F87097ACe5EA0476045"),
 				ChainID:                 137,
+				BuilderAddress:          "0x1234567890123456789012345678901234567890",
+				BuilderAPIKey:           "test-api-key",
+				BuilderSecret:           base64.URLEncoding.EncodeToString([]byte("test-secret")),
+				BuilderPassphrase:       "test-passphrase",
 			},
 			wantErr: false,
 		},
@@ -40,6 +54,10 @@ func TestNewGaslessClient(t *testing.T) {
 				RelayerURL:              "https://custom-relayer.com",
 				SignServerURL:           "https://custom-signer.com",
 				ChainID:                 137,
+				BuilderAddress:          "0x1234567890123456789012345678901234567890",
+				BuilderAPIKey:           "test-api-key",
+				BuilderSecret:           base64.URLEncoding.EncodeToString([]byte("test-secret")),
+				BuilderPassphrase:       "test-passphrase",
 			},
 			wantErr: false,
 		},
@@ -138,7 +156,7 @@ func TestGetRelayNonce(t *testing.T) {
 
 			// Create client with mock server
 			testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-			config := DefaultConfig()
+			config := testBuilderConfig()
 			config.RelayerURL = server.URL
 
 			client, err := NewGaslessClient(testPrivateKey, config)
@@ -170,7 +188,7 @@ func TestBuildProxyRelayTransaction(t *testing.T) {
 	}))
 	defer server.Close()
 
-	config := DefaultConfig()
+	config := testBuilderConfig()
 	config.RelayerURL = server.URL
 
 	client, err := NewGaslessClient(testPrivateKey, config)
@@ -259,7 +277,7 @@ func TestGetRelayHeaders(t *testing.T) {
 			defer server.Close()
 
 			testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-			config := DefaultConfig()
+			config := testBuilderConfig()
 			config.SignServerURL = server.URL + "/sign"
 
 			client, err := NewGaslessClient(testPrivateKey, config)
@@ -331,7 +349,7 @@ func TestSubmitToRelay(t *testing.T) {
 			defer server.Close()
 
 			testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-			config := DefaultConfig()
+			config := testBuilderConfig()
 			config.RelayerURL = server.URL
 
 			client, err := NewGaslessClient(testPrivateKey, config)
@@ -365,7 +383,7 @@ func TestSubmitToRelay(t *testing.T) {
 // TestEstimateGasSavings tests gas savings estimation
 func TestEstimateGasSavings(t *testing.T) {
 	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	config := DefaultConfig()
+	config := testBuilderConfig()
 
 	// Note: This will fail to connect to RPC, but we're testing the calculation logic
 	// In a real test, you'd use a mock RPC or skip this test
@@ -400,7 +418,7 @@ func TestEstimateGasSavings(t *testing.T) {
 // TestGetGasSavingsUSD tests USD savings calculation
 func TestGetGasSavingsUSD(t *testing.T) {
 	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	config := DefaultConfig()
+	config := testBuilderConfig()
 
 	t.Skip("Skipping USD savings test - requires live RPC connection")
 
@@ -419,7 +437,7 @@ func TestGetGasSavingsUSD(t *testing.T) {
 // TestSplitPositionGaslessValidation tests input validation
 func TestSplitPositionGaslessValidation(t *testing.T) {
 	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	config := DefaultConfig()
+	config := testBuilderConfig()
 
 	// Create a client (will fail to connect, but that's OK for validation tests)
 	client, _ := NewGaslessClient(testPrivateKey, config)
@@ -474,7 +492,7 @@ func TestSplitPositionGaslessValidation(t *testing.T) {
 // TestMergePositionGaslessValidation tests merge input validation
 func TestMergePositionGaslessValidation(t *testing.T) {
 	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	config := DefaultConfig()
+	config := testBuilderConfig()
 
 	client, _ := NewGaslessClient(testPrivateKey, config)
 
@@ -518,7 +536,7 @@ func TestMergePositionGaslessValidation(t *testing.T) {
 // TestCreateProxyStruct tests signature struct creation
 func TestCreateProxyStruct(t *testing.T) {
 	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	config := DefaultConfig()
+	config := testBuilderConfig()
 
 	client, err := NewGaslessClient(testPrivateKey, config)
 	require.NoError(t, err)
@@ -551,7 +569,7 @@ func BenchmarkBuildProxyRelayTransaction(b *testing.B) {
 	}))
 	defer server.Close()
 
-	config := DefaultConfig()
+	config := testBuilderConfig()
 	config.RelayerURL = server.URL
 
 	client, _ := NewGaslessClient(testPrivateKey, config)
@@ -574,7 +592,7 @@ func BenchmarkGetRelayNonce(b *testing.B) {
 	}))
 	defer server.Close()
 
-	config := DefaultConfig()
+	config := testBuilderConfig()
 	config.RelayerURL = server.URL
 
 	client, _ := NewGaslessClient(testPrivateKey, config)
