@@ -13,7 +13,10 @@ const (
 	// CLOBEndpoint CLOB API 端点（交易）
 	CLOBEndpoint = "https://clob.polymarket.com"
 
-	// WSEndpoint WebSocket 端点（订单簿）
+	// WSEndpoint WebSocket 端点（订单簿 - Market 通道）
+	// 官方文档: https://docs.polymarket.com/quickstart/websocket/WSS-Quickstart
+	// Market 通道（公开）: /ws/market
+	// User 通道（需认证）: /ws/user
 	WSEndpoint = "wss://ws-subscriptions-clob.polymarket.com/ws/market"
 )
 
@@ -43,9 +46,9 @@ type Config struct {
 	WSEndpoint    string // WebSocket 端点
 
 	// HTTP 配置
-	HTTPTimeout   time.Duration // HTTP 请求超时
-	MaxRetries    int           // 最大重试次数
-	RetryDelayMs  int           // 重试间隔（毫秒）
+	HTTPTimeout  time.Duration // HTTP 请求超时
+	MaxRetries   int           // 最大重试次数
+	RetryDelayMs int           // 重试间隔（毫秒）
 
 	// WebSocket 配置（订单簿）
 	MaxTokensPerConn     int // 每个连接最大 token 数
@@ -66,8 +69,9 @@ type Config struct {
 
 	// CTF 配置
 	RPCEndpoint     string // Polygon RPC 端点
-	BuilderEndpoint string // Polymarket Builder 端点（Gasless）
+	BuilderEndpoint string // Polymarket Relayer 端点（Gasless）- 实际映射到 RelayerURL (https://relayer-v2.polymarket.com)
 	UseGasless      bool   // 是否使用 Gasless 模式（推荐）
+	DisablePolygon  bool   // 测试/离线场景下跳过 Polygon 客户端初始化
 }
 
 // DefaultConfig 返回默认配置
@@ -102,8 +106,9 @@ func DefaultConfig() *Config {
 
 		// Polygon 配置
 		RPCEndpoint:     "https://polygon-rpc.com",
-		BuilderEndpoint: "https://builder.polymarket.com",
-		UseGasless:      true, // 默认启用 Gasless 模式
+		BuilderEndpoint: "https://relayer-v2.polymarket.com", // Relayer endpoint for gasless transactions
+		UseGasless:      true,                                // 默认启用 Gasless 模式
+		DisablePolygon:  false,
 	}
 }
 

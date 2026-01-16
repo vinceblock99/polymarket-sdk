@@ -331,7 +331,8 @@ config := &polygon.Config{
     CTFExchangeAddress:      "0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
     CollateralAddress:       "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174", // USDC
     ConditionalTokenAddress: "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
-    BuilderEndpoint:         "https://builder.polymarket.com",
+    RelayerURL:              "https://relayer-v2.polymarket.com",        // Gasless Relayer
+    SignServerURL:           "https://builder-signing-server.vercel.app/sign", // Builder签名服务器
     ChainID:                 137, // Polygon Mainnet
 }
 ```
@@ -361,9 +362,35 @@ go test ./polygon/... -cover
 
 ## 相关文档
 
+- [GASLESS_TRANSACTIONS.md](../zDocs/GASLESS_TRANSACTIONS.md) - **Gasless 交易完整指南** ⭐
 - [TRANSACTION_ANALYSIS.md](../zDocs/TRANSACTION_ANALYSIS.md) - 实际交易链上执行分析
 - [QUANTITATIVE_TRADING_ANALYSIS.md](../zDocs/QUANTITATIVE_TRADING_ANALYSIS.md) - Web3 功能在量化策略中的重要性
-- [AUTH_ARCHITECTURE.md](../zDocs/AUTH_ARCHITECTURE.md) - 认证架构详解
+- [AUTH_AND_METHODS.md](../zDocs/AUTH_AND_METHODS.md) - 认证架构详解
+
+## 测试覆盖
+
+本模块包含完整的测试套件，覆盖：
+
+- ✅ **Gasless 功能测试** - Nonce 获取、签名、提交流程
+- ✅ **输入验证测试** - 参数验证、边界条件
+- ✅ **错误处理测试** - 网络错误、无效响应
+- ✅ **配置测试** - 默认配置、自定义配置
+- ✅ **性能基准测试** - 关键操作的性能基准
+
+运行测试：
+```bash
+# 所有测试
+go test -v ./polygon/...
+
+# Gasless 专项测试
+go test -v -run "Gasless" ./polygon/...
+
+# 性能基准测试
+go test -bench=. ./polygon/...
+
+# 测试覆盖率
+go test -cover ./polygon/...
+```
 
 ## License
 

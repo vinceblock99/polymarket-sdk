@@ -23,6 +23,9 @@ type L1Signer struct {
 	chainID int
 }
 
+// Ensure interface compliance
+var _ L1SignerAPI = (*L1Signer)(nil)
+
 // NewL1Signer 创建 L1 签名器
 func NewL1Signer(privateKeyHex string, chainID int) (*L1Signer, error) {
 	// 移除 0x 前缀
@@ -202,6 +205,8 @@ func (s *L1Signer) SignClobAuth(timestamp string, nonce int64) (*L1AuthHeaders, 
 }
 
 // CreateAPICredentials 创建 API 凭证
+// Create new API credentials for user.
+// POST {clob-endpoint}/auth/api-key
 func (s *L1Signer) CreateAPICredentials(ctx context.Context, clobEndpoint string) (*Credentials, error) {
 	timestamp := pmcommon.TimestampSecStr()
 	nonce := int64(0)
@@ -216,7 +221,7 @@ func (s *L1Signer) CreateAPICredentials(ctx context.Context, clobEndpoint string
 	})
 
 	var result CreateAPIKeyResponse
-	err = httpClient.DoWithAuth(ctx, "POST", "/auth/api-key", nil, headers.ToMap(), &result)
+	err = httpClient.DoWithAuth(ctx, "POST", pmcommon.CREATE_API_KEY, nil, headers.ToMap(), &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create API key: %w", err)
 	}
@@ -229,6 +234,8 @@ func (s *L1Signer) CreateAPICredentials(ctx context.Context, clobEndpoint string
 }
 
 // DeriveAPICredentials 衍生 API 凭证（确定性）
+// Derive API credentials for user.
+// GET {clob-endpoint}/auth/derive-api-key
 func (s *L1Signer) DeriveAPICredentials(ctx context.Context, clobEndpoint string, nonce int64) (*Credentials, error) {
 	timestamp := pmcommon.TimestampSecStr()
 
@@ -241,12 +248,8 @@ func (s *L1Signer) DeriveAPICredentials(ctx context.Context, clobEndpoint string
 		BaseURL: clobEndpoint,
 	})
 
-	body := map[string]interface{}{
-		"nonce": nonce,
-	}
-
 	var result DeriveAPIKeyResponse
-	err = httpClient.DoWithAuth(ctx, "POST", "/auth/derive-api-key", body, headers.ToMap(), &result)
+	err = httpClient.DoWithAuth(ctx, "GET", pmcommon.DERIVE_API_KEY, nil, headers.ToMap(), &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to derive API key: %w", err)
 	}

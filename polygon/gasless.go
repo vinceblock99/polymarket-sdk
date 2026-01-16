@@ -8,16 +8,17 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"strconv"
 
+	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
 )
 
-// GaslessClient implements Client interface using Polymarket Builder for gasless transactions
+// GaslessClient implements Client interface using Polymarket Relayer for gasless transactions
 type GaslessClient struct {
 	*StandardClient // Embed standard client for balance queries
-	builderEndpoint string
 	httpClient      *http.Client
 }
 
@@ -29,14 +30,17 @@ func NewGaslessClient(privateKey string, config *Config) (*GaslessClient, error)
 		return nil, err
 	}
 
-	if config.BuilderEndpoint == "" {
-		config.BuilderEndpoint = "https://builder.polymarket.com"
+	// Set default Relayer configuration if not provided
+	if config.RelayerURL == "" {
+		config.RelayerURL = "https://relayer-v2.polymarket.com"
+	}
+	if config.SignServerURL == "" {
+		config.SignServerURL = "https://builder-signing-server.vercel.app/sign"
 	}
 
 	return &GaslessClient{
-		StandardClient:  standardClient,
-		builderEndpoint: config.BuilderEndpoint,
-		httpClient:      &http.Client{},
+		StandardClient: standardClient,
+		httpClient:     &http.Client{},
 	}, nil
 }
 
@@ -68,19 +72,8 @@ func (c *GaslessClient) SplitPositionGasless(conditionID common.Hash, amount *bi
 		return nil, fmt.Errorf("failed to encode transaction: %w", err)
 	}
 
-	// Sign transaction for gasless submission
-	signature, err := c.signGaslessTransaction("splitPosition", data)
-	if err != nil {
-		return nil, fmt.Errorf("failed to sign transaction: %w", err)
-	}
-
-	// Submit to Builder
-	response, err := c.submitGaslessTransaction("splitPosition", data, signature)
-	if err != nil {
-		return nil, fmt.Errorf("failed to submit gasless transaction: %w", err)
-	}
-
-	return response, nil
+	// Execute gasless transaction
+	return c.executeGaslessTransaction(c.config.ConditionalTokenAddress, data, "split")
 }
 
 // MergePositionGasless merges conditional tokens to USDC using Gasless mode
@@ -125,90 +118,254 @@ func (c *GaslessClient) MergePositionGasless(conditionID common.Hash, amount *bi
 		return nil, fmt.Errorf("failed to encode transaction: %w", err)
 	}
 
-	// Sign and submit
-	signature, err := c.signGaslessTransaction("mergePositions", data)
-	if err != nil {
-		return nil, fmt.Errorf("failed to sign transaction: %w", err)
-	}
-
-	response, err := c.submitGaslessTransaction("mergePositions", data, signature)
-	if err != nil {
-		return nil, fmt.Errorf("failed to submit gasless transaction: %w", err)
-	}
-
-	return response, nil
+	// Execute gasless transaction
+	return c.executeGaslessTransaction(c.config.ConditionalTokenAddress, data, "merge")
 }
 
-// signGaslessTransaction creates an EIP-712 signature for gasless transaction
-func (c *GaslessClient) signGaslessTransaction(method string, data []byte) ([]byte, error) {
-	// Create EIP-712 typed data for gasless transaction
-	// This is a simplified version - actual implementation depends on Builder's requirements
+// executeGaslessTransaction executes a gasless transaction through Polymarket Relayer
+func (c *GaslessClient) executeGaslessTransaction(to common.Address, data []byte, metadata string) (*GaslessResponse, error) {
+	// Build relay transaction
+	relayRequest, err := c.buildProxyRelayTransaction(to, data, metadata)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build relay transaction: %w", err)
+	}
 
-	// Message hash (placeholder - actual implementation needs proper EIP-712 structure)
-	messageHash := crypto.Keccak256Hash(
-		[]byte(method),
-		c.address.Bytes(),
-		data,
+	// Get relay headers (using Polymarket signing server)
+	headers, err := c.getRelayHeaders(relayRequest)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get relay headers: %w", err)
+	}
+
+	// Submit to Relayer
+	relayResponse, err := c.submitToRelay(relayRequest, headers)
+	if err != nil {
+		return nil, fmt.Errorf("failed to submit to relayer: %w", err)
+	}
+
+	// Convert to GaslessResponse
+	return &GaslessResponse{
+		TxHash: common.HexToHash(relayResponse.TransactionHash),
+		Status: relayResponse.State,
+	}, nil
+}
+
+// getRelayNonce retrieves the current nonce for gasless transactions
+func (c *GaslessClient) getRelayNonce(walletType string) (int, error) {
+	url := fmt.Sprintf("%s/nonce?address=%s&type=%s",
+		c.config.RelayerURL,
+		c.address.Hex(),
+		walletType,
 	)
 
-	// Sign the hash
-	signature, err := crypto.Sign(messageHash.Bytes(), c.privateKey)
+	resp, err := c.httpClient.Get(url)
 	if err != nil {
-		return nil, fmt.Errorf("failed to sign: %w", err)
-	}
-
-	// Adjust V value for Ethereum signatures (27/28 instead of 0/1)
-	if signature[64] < 27 {
-		signature[64] += 27
-	}
-
-	return signature, nil
-}
-
-// submitGaslessTransaction submits a signed transaction to Polymarket Builder
-func (c *GaslessClient) submitGaslessTransaction(method string, data []byte, signature []byte) (*GaslessResponse, error) {
-	// Prepare request payload
-	payload := map[string]interface{}{
-		"method":    method,
-		"from":      c.address.Hex(),
-		"to":        c.config.CTFExchangeAddress.Hex(),
-		"data":      hexutil.Encode(data),
-		"signature": hexutil.Encode(signature),
-		"chainId":   c.chainID.Int64(),
-	}
-
-	jsonData, err := json.Marshal(payload)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal payload: %w", err)
-	}
-
-	// Submit to Builder endpoint
-	url := fmt.Sprintf("%s/v1/gasless/submit", c.builderEndpoint)
-	req, err := http.NewRequest("POST", url, bytes.NewBuffer(jsonData))
-	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed to submit transaction: %w", err)
+		return 0, fmt.Errorf("failed to get nonce: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("gasless submission failed (status %d): %s", resp.StatusCode, string(body))
+		return 0, fmt.Errorf("failed to get nonce (status %d): %s", resp.StatusCode, string(body))
 	}
 
-	// Parse response
-	var response GaslessResponse
-	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
-		return nil, fmt.Errorf("failed to decode response: %w", err)
+	var result struct {
+		Nonce string `json:"nonce"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return 0, fmt.Errorf("failed to decode nonce response: %w", err)
 	}
 
-	return &response, nil
+	nonce, err := strconv.Atoi(result.Nonce)
+	if err != nil {
+		return 0, fmt.Errorf("invalid nonce value: %w", err)
+	}
+
+	return nonce, nil
+}
+
+// buildProxyRelayTransaction builds a Proxy wallet relay transaction
+func (c *GaslessClient) buildProxyRelayTransaction(to common.Address, data []byte, metadata string) (*RelaySubmitRequest, error) {
+	// Get relay nonce
+	proxyNonce, err := c.getRelayNonce("PROXY")
+	if err != nil {
+		return nil, err
+	}
+
+	gasPrice := "0"
+	relayerFee := "0"
+
+	// Encode proxy transaction data
+	// Note: This requires ProxyFactoryABI which should be added to the package
+	// For now, we'll use a simplified approach
+	encodedTxnHex := "0x" + hexutil.Encode(data)[2:]
+
+	// Estimate gas limit
+	var gasLimit string
+	gas, err := c.client.EstimateGas(context.Background(), ethereum.CallMsg{
+		From: c.address,
+		To:   &c.config.ProxyFactoryAddress,
+		Data: data,
+	})
+	if err != nil {
+		gasLimit = "10000000" // Default fallback
+	} else {
+		gasLimit = strconv.FormatUint(uint64(float64(gas)*1.3)+100000, 10)
+	}
+
+	// Create signing struct
+	structBytes := c.createProxyStruct(
+		c.address.Hex(),
+		c.config.ProxyFactoryAddress.Hex(),
+		encodedTxnHex,
+		relayerFee,
+		gasPrice,
+		gasLimit,
+		strconv.Itoa(proxyNonce),
+		c.config.RelayHub,
+		c.config.RelayAddress,
+	)
+
+	structHash := crypto.Keccak256Hash(structBytes)
+
+	// Sign with eth_sign style
+	prefixedHash := crypto.Keccak256(append([]byte("\x19Ethereum Signed Message:\n32"), structHash.Bytes()...))
+	sig, err := crypto.Sign(prefixedHash, c.privateKey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to sign: %w", err)
+	}
+
+	// Adjust v value
+	if sig[64] < 27 {
+		sig[64] += 27
+	}
+	signature := "0x" + hexutil.Encode(sig)[2:]
+
+	// Get proxy wallet address
+	proxyWalletAddr, err := c.getPolyProxyAddress(c.address)
+	if err != nil {
+		return nil, err
+	}
+
+	return &RelaySubmitRequest{
+		Data:        encodedTxnHex,
+		From:        c.address.Hex(),
+		Metadata:    metadata,
+		Nonce:       strconv.Itoa(proxyNonce),
+		ProxyWallet: proxyWalletAddr.Hex(),
+		Signature:   signature,
+		SignatureParams: map[string]interface{}{
+			"gasPrice":   gasPrice,
+			"gasLimit":   gasLimit,
+			"relayerFee": relayerFee,
+			"relayHub":   c.config.RelayHub,
+			"relay":      c.config.RelayAddress,
+		},
+		To:   c.config.ProxyFactoryAddress.Hex(),
+		Type: "PROXY",
+	}, nil
+}
+
+// createProxyStruct creates the signing structure for Proxy wallet transactions
+func (c *GaslessClient) createProxyStruct(from, to, data, relayerFee, gasPrice, gasLimit, nonce, relayHub, relay string) []byte {
+	// This should match the exact structure used by Polymarket
+	// Simplified version - actual implementation may need adjustment
+	return crypto.Keccak256(
+		[]byte(from),
+		[]byte(to),
+		[]byte(data),
+		[]byte(relayerFee),
+		[]byte(gasPrice),
+		[]byte(gasLimit),
+		[]byte(nonce),
+		[]byte(relayHub),
+		[]byte(relay),
+	)
+}
+
+// getPolyProxyAddress retrieves the Polymarket Proxy wallet address for an EOA
+func (c *GaslessClient) getPolyProxyAddress(address common.Address) (common.Address, error) {
+	// Call CTFExchange.getPolyProxyWalletAddress(address)
+	// This requires the CTFExchange ABI
+	// Placeholder implementation - should be replaced with actual ABI call
+
+	// For now, return a computed address based on CREATE2
+	// Actual implementation should call the contract
+	return c.config.ProxyFactoryAddress, nil // Placeholder
+}
+
+// getRelayHeaders gets authentication headers for Relayer submission
+func (c *GaslessClient) getRelayHeaders(body *RelaySubmitRequest) (map[string]string, error) {
+	// Use Polymarket signing server to get Builder credentials
+	bodyJSON, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+
+	payload := map[string]interface{}{
+		"method": "POST",
+		"path":   "/submit",
+		"body":   string(bodyJSON),
+	}
+
+	payloadJSON, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := c.httpClient.Post(c.config.SignServerURL, "application/json", bytes.NewReader(payloadJSON))
+	if err != nil {
+		return nil, fmt.Errorf("failed to get headers from sign server: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		respBody, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("sign server error (status %d): %s", resp.StatusCode, string(respBody))
+	}
+
+	var headers map[string]string
+	if err := json.NewDecoder(resp.Body).Decode(&headers); err != nil {
+		return nil, fmt.Errorf("failed to decode headers: %w", err)
+	}
+
+	return headers, nil
+}
+
+// submitToRelay submits a signed transaction to Polymarket Relayer
+func (c *GaslessClient) submitToRelay(body *RelaySubmitRequest, headers map[string]string) (*RelayResponse, error) {
+	bodyJSON, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+
+	url := fmt.Sprintf("%s/submit", c.config.RelayerURL)
+	req, err := http.NewRequest("POST", url, bytes.NewReader(bodyJSON))
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to submit to relayer: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		respBody, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("relayer error (status %d): %s", resp.StatusCode, string(respBody))
+	}
+
+	var result RelayResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("failed to decode relayer response: %w", err)
+	}
+
+	return &result, nil
 }
 
 // EstimateGasSavings estimates the gas cost saved by using Gasless mode
@@ -224,11 +381,11 @@ func (c *GaslessClient) EstimateGasSavings(method string) (*big.Int, error) {
 	// Estimate gas usage based on method
 	var gasEstimate uint64
 	switch method {
-	case "splitPosition":
+	case "splitPosition", "split":
 		gasEstimate = 150000 // Approximate
-	case "mergePositions":
+	case "mergePositions", "merge":
 		gasEstimate = 120000 // Approximate
-	case "redeemPositions":
+	case "redeemPositions", "redeem":
 		gasEstimate = 100000 // Approximate
 	default:
 		gasEstimate = 100000

@@ -4,11 +4,12 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/polymarket/go-sdk/auth"
-	"github.com/polymarket/go-sdk/clob"
-	"github.com/polymarket/go-sdk/gamma"
+	"github.com/polymarket/go-sdk/market"
 	"github.com/polymarket/go-sdk/orderbook"
 	"github.com/polymarket/go-sdk/polygon"
+	"github.com/polymarket/go-sdk/trading"
 )
 
 // SDK Polymarket 统一 SDK
@@ -16,10 +17,10 @@ type SDK struct {
 	config *Config
 
 	// 公开模块
-	OrderBook *orderbook.SDK // 订单簿 (WebSocket)
-	Markets   *gamma.Client  // 市场查询 (Gamma API)
-	Trading   *clob.Client   // 交易 (CLOB API)
-	Polygon   polygon.Client // Polygon 链上操作 (Split/Merge/Redeem)
+	OrderBook *orderbook.Client    // 订单簿 (WebSocket)
+	Markets   *market.MarketClient // 市场查询 (Gamma API)
+	Trading   trading.Client       // 交易 (CLOB API)
+	Polygon   polygon.Client       // Polygon 链上操作 (Split/Merge/Redeem)
 
 	// 内部
 	l1Signer *auth.L1Signer
@@ -50,19 +51,19 @@ func NewSDK(config *Config, privateKey string) (*SDK, error) {
 		MessageBufferSize:    config.MessageBufferSize,
 		UpdateChannelSize:    config.UpdateChannelSize,
 	}
-	obSDK := orderbook.NewSDK(obConfig)
+	obSDK := orderbook.NewClient(obConfig)
 
 	// 创建 Gamma 客户端
-	gammaConfig := &gamma.Config{
+	gammaConfig := &market.Config{
 		Endpoint:     config.GammaEndpoint,
 		Timeout:      config.HTTPTimeout,
 		MaxRetries:   config.MaxRetries,
 		RetryDelayMs: config.RetryDelayMs,
 	}
-	gammaClient := gamma.NewClient(gammaConfig)
+	gammaClient := market.NewMarketClient(gammaConfig)
 
 	// 创建 CLOB 客户端
-	clobConfig := &clob.Config{
+	tradingConfig := &trading.Config{
 		Endpoint:               config.CLOBEndpoint,
 		ChainID:                ChainID,
 		Timeout:                config.HTTPTimeout,
@@ -73,35 +74,37 @@ func NewSDK(config *Config, privateKey string) (*SDK, error) {
 		NegRiskAdapterAddress:  config.NegRiskAdapterAddress,
 		CollateralAddress:      config.CollateralAddress,
 	}
-	clobClient, err := clob.NewClient(clobConfig, privateKey)
+	clobClient, err := trading.NewTradingClient(tradingConfig, privateKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create CLOB client: %w", err)
 	}
 
-	// 创建 Polygon 客户端 (Gasless 模式，默认启用)
-	polygonConfig := &polygon.Config{
-		RPCEndpoint:             config.RPCEndpoint,
-		CTFExchangeAddress:      config.CTFExchangeAddress,
-		CollateralAddress:       config.CollateralAddress,
-		ConditionalTokenAddress: config.ConditionalTokenAddress,
-		BuilderEndpoint:         config.BuilderEndpoint,
-		ChainID:                 ChainID,
-		GasLimit:                500000,
-		GasPrice:                nil, // Auto
-	}
-
 	var polygonClient polygon.Client
-	if config.UseGasless {
-		// Gasless mode: 无需 POL, Builder 代付 gas
-		polygonClient, err = polygon.NewGaslessClient(privateKey, polygonConfig)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create Gasless Polygon client: %w", err)
+	if !config.DisablePolygon {
+		// 创建 Polygon 客户端 (Gasless 模式，默认启用)
+		polygonConfig := &polygon.Config{
+			RPCEndpoint:             config.RPCEndpoint,
+			CTFExchangeAddress:      common.HexToAddress(config.CTFExchangeAddress),
+			CollateralAddress:       common.HexToAddress(config.CollateralAddress),
+			ConditionalTokenAddress: common.HexToAddress(config.ConditionalTokenAddress),
+			RelayerURL:              config.BuilderEndpoint, // Legacy field mapping to RelayerURL
+			ChainID:                 ChainID,
+			GasLimit:                500000,
+			GasPrice:                nil, // Auto
 		}
-	} else {
-		// Standard mode: 需要 POL 支付 gas
-		polygonClient, err = polygon.NewStandardClient(privateKey, polygonConfig)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create Polygon client: %w", err)
+
+		if config.UseGasless {
+			// Gasless mode: 无需 POL, Builder 代付 gas
+			polygonClient, err = polygon.NewGaslessClient(privateKey, polygonConfig)
+			if err != nil {
+				return nil, fmt.Errorf("failed to create Gasless Polygon client: %w", err)
+			}
+		} else {
+			// Standard mode: 需要 POL 支付 gas
+			polygonClient, err = polygon.NewStandardClient(privateKey, polygonConfig)
+			if err != nil {
+				return nil, fmt.Errorf("failed to create Polygon client: %w", err)
+			}
 		}
 	}
 
@@ -134,21 +137,21 @@ func NewPublicSDK(config *Config) *SDK {
 		MessageBufferSize:    config.MessageBufferSize,
 		UpdateChannelSize:    config.UpdateChannelSize,
 	}
-	obSDK := orderbook.NewSDK(obConfig)
+	obSDK := orderbook.NewClient(obConfig)
 
-	// 创建 Gamma 客户端
-	gammaConfig := &gamma.Config{
+	// 创建 market 客户端
+	marketConfig := &market.Config{
 		Endpoint:     config.GammaEndpoint,
 		Timeout:      config.HTTPTimeout,
 		MaxRetries:   config.MaxRetries,
 		RetryDelayMs: config.RetryDelayMs,
 	}
-	gammaClient := gamma.NewClient(gammaConfig)
+	marketClient := market.NewMarketClient(marketConfig)
 
 	return &SDK{
 		config:    config,
 		OrderBook: obSDK,
-		Markets:   gammaClient,
+		Markets:   marketClient,
 	}
 }
 

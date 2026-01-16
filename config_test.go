@@ -18,8 +18,8 @@ func TestConstants(t *testing.T) {
 	if CLOBEndpoint != "https://clob.polymarket.com" {
 		t.Errorf("CLOBEndpoint = %s, expected https://clob.polymarket.com", CLOBEndpoint)
 	}
-	if WSEndpoint != "wss://ws-subscriptions-clob.polymarket.com/ws/market" {
-		t.Errorf("WSEndpoint = %s, expected wss://ws-subscriptions-clob.polymarket.com/ws/market", WSEndpoint)
+	if WSEndpoint != "wss://ws-subscriptions-trading.polymarket.com/ws/market" {
+		t.Errorf("WSEndpoint = %s, expected wss://ws-subscriptions-trading.polymarket.com/ws/market", WSEndpoint)
 	}
 
 	// Test contract addresses

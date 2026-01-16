@@ -1,16 +1,59 @@
 package auth
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"math/big"
+	"net/http"
 
 	"github.com/ethereum/go-ethereum/common"
 )
 
+// Client-facing interfaces
+//
+// 分模块声明，便于阅读和实现。
+
+// CredentialsManagerAPI 凭证管理相关
+type CredentialsManagerAPI interface {
+	CreateOrDeriveAPIKeys(ctx context.Context) (*Credentials, error)
+	DeriveAPIKey(ctx context.Context, nonce int64) (*Credentials, error)
+	CreateAPIKey(ctx context.Context) (*Credentials, error)
+	GetCredentials() *Credentials
+	SetCredentials(creds *Credentials)
+	HasCredentials() bool
+	GetL2Signer() (*L2Signer, error)
+	GetL1Signer() *L1Signer
+	GetAddress() string
+}
+
+// L1SignerAPI EIP-712 / EVM 签名能力
+type L1SignerAPI interface {
+	GetAddress() string
+	GetAddressChecksum() string
+	SignMessage(message []byte) ([]byte, error)
+	SignTypedData(typedData *TypedData) ([]byte, error)
+	SignClobAuth(timestamp string, nonce int64) (*L1AuthHeaders, error)
+	CreateAPICredentials(ctx context.Context, clobEndpoint string) (*Credentials, error)
+	DeriveAPICredentials(ctx context.Context, clobEndpoint string, nonce int64) (*Credentials, error)
+	SignOrder(order *OrderPayload, exchangeAddress string) (string, error)
+	GetChainID() int
+}
+
+// L2SignerAPI HTTP HMAC 认证能力
+type L2SignerAPI interface {
+	Sign(method, path, timestamp, body string) (string, error)
+	GetAuthHeaders(method, path, body string) (*L2AuthHeaders, error)
+	SignRequest(req *http.Request, body string) error
+	GetCredentials() *Credentials
+	GetAddress() string
+	UpdateCredentials(creds *Credentials)
+	IsValid() bool
+}
+
 // Credentials API 凭证
 type Credentials struct {
 	APIKey     string `json:"apiKey"`
-	Secret     string `json:"secret"`     // Base64 编码
+	Secret     string `json:"secret"` // URL-safe Base64 编码 (RFC 4648)
 	Passphrase string `json:"passphrase"`
 }
 
@@ -78,10 +121,10 @@ type TypedDataField struct {
 
 // TypedDataDomain EIP-712 域
 type TypedDataDomain struct {
-	Name              string `json:"name"`
-	Version           string `json:"version"`
+	Name              string   `json:"name"`
+	Version           string   `json:"version"`
 	ChainId           *big.Int `json:"chainId"`
-	VerifyingContract string `json:"verifyingContract,omitempty"`
+	VerifyingContract string   `json:"verifyingContract,omitempty"`
 }
 
 // TypedData EIP-712 类型数据
