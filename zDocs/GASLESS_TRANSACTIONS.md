@@ -1,96 +1,86 @@
 # Polymarket Gasless 交易指南
 
-本文档整理了 Polymarket SDK 中的 Gasless（无 Gas）交易模式。Gasless 交易允许用户在无需持有 POL（Matic）代币的情况下进行操作，主要分为两类：基于 Relayer 的 Token 操作和基于 CLOB 的订单操作。
+本文档整理了 Polymarket SDK 中的 Gasless（无 Gas）交易模式。Gasless 交易允许用户在无需持有 POL（Matic）代币的情况下进行操作。
 
-## 1. Token 操作 (Split/Merge) - 基于 Relayer
+## 1. 核心原理
 
-这部分逻辑主要由 Relayer 代理执行，用户只需对交易内容进行签名，由 Relayer 代付 Gas 并提交上链。
+Gasless 的本质是：**用户签名，Relayer 跑腿，Proxy Wallet 执行**。
+
+1.  **用户 (EOA)**: 签署一个 EIP-712 消息，内容是“我授权 Proxy Wallet 执行操作 X”。
+2.  **Relayer (Builder)**: 接收签名，验证 Builder API Key，然后将交易发送到区块链并**支付 Gas**。
+3.  **Proxy Wallet**: 接收链上交易，验证用户的签名无误后，执行操作 X (如 Split/Merge)。
+
+> **关键更新**: SDK 使用独立的 `BuilderSigner` (`auth/builder_signer.go`) 来生成符合 Relayer 要求的签名头 (`POLY_BUILDER_*`)，确保鉴权通过。
+
+## 1.1 ProxyWallet / SafeWallet / NegRisk（简要）
+
+- **ProxyWallet vs SafeWallet**：是**钱包类型**，由 `signature_type` 决定（1=Proxy，2=Safe），影响签名与执行路径。
+- **NegRisk**：是**市场类型**，决定是否走 `NegRiskAdapter` 合约；与钱包类型无关。
+- **结论**：钱包类型与 NegRisk 是两个独立维度，可组合使用。
+
+## 2. Token 操作 (Split/Merge/Redeem)
+
+这部分操作直接改变链上状态（铸造/销毁 Token），因此必须走 Relayer 通道才能免 Gas。
 
 > **代码路径**: `@polymarket-sdk/polygon/`
->
-> 核心实现参考 `gasless.go`, `split.go`, `merge.go`。
 
 ### 核心功能
 
-*   **Split (铸造)**: 将 USDC 拆分为条件代币 (Binary Outcome Tokens)。
-*   **Merge (销毁)**: 将条件代币合并回 USDC。
-*   **Redeem (赎回)**: 市场决算后赎回获胜代币（部分支持/规划中）。
+*   **Split (铸造)**: Proxy Wallet 将持有的 USDC 拆分为条件代币 (YES + NO)。
+*   **Merge (销毁)**: Proxy Wallet 将持有的条件代币合并回 USDC。
+*   **Redeem (赎回)**: 市场结算后，Proxy Wallet 将获胜代币兑换回 USDC。
 
-### 实现逻辑简介
+### SDK 方法
 
-1.  **构建交易**: SDK 构造对应的合约调用数据（如 `splitPosition`）。
-2.  **签名**: 用户使用 EOA 钱包或代理钱包对交易数据进行 EIP-712 或 eth_sign 签名。
-3.  **Relayer 提交**: 签名后的 payload 发送给 Polymarket Relayer (`relayer-v2.polymarket.com`)。
-4.  **链上执行**: Relayer 验证签名，垫付 Gas 将交易发送至 Polygon 区块链。
+SDK 封装了与 Relayer 交互的复杂性。你只需要配置 **Builder API Key**。
 
-### SDK 方法对照
-
-| 操作 | 普通方法 (需 Gas) | Gasless 方法 (无需 Gas) | 对应文件 |
-| :--- | :--- | :--- | :--- |
-| **Split** | `SplitPosition` | `SplitPositionGasless` | `polygon/split.go`, `polygon/gasless.go` |
-| **Merge** | `MergePosition` | `MergePositionGasless` | `polygon/merge.go`, `polygon/gasless.go` |
-
-**使用示例**:
-
-```go
-// 需配置 GaslessClient
-client, _ := polygon.NewGaslessClient(privateKey, config)
-
-// 执行 Split (无需 POL)
-resp, err := client.SplitPositionGasless(conditionID, amount)
-```
-
----
-
-## 2. 订单操作 (Order) - 基于 CLOB
-
-订单系统的设计天然是 Gasless 的。所有挂单、撤单操作均在链下撮合引擎 (CLOB) 完成，撮合成功后的链上结算也由交易所（或 Relayer）承担 Gas 费用。
-
-> **代码路径**: `@polymarket-sdk/clob/`
->
-> 核心实现参考 `orders.go`, `client.go`。
-
-### 核心功能
-
-*   **Create/Post Order**: 创建并提交订单。
-*   **Cancel Order**: 取消订单。
-*   **Cancel All**: 批量/全部取消。
-
-### 实现逻辑简介
-
-1.  **链下签名**: 用户对订单参数（价格、数量、TokenID 等）进行 EIP-712 签名。
-2.  **API 提交**: 签名后的订单通过 HTTP 请求发送至 CLOB API。
-3.  **撮合与结算**:
-    *   **挂单/撤单**: 仅更新链下订单簿，**完全 0 Gas**。
-    *   **成交**: 撮合成功后，系统自动将匹配结果提交上链，Gas 费由系统承担，用户无感。
-
-### SDK 方法对照
-
-SDK 中的 CLOB 方法均为 HTTP API 封装，不涉及链上交互，因此全部为 Gasless。
-
-| 操作 | SDK 方法 | 说明 |
+| 操作 | 普通市场方法 | NegRisk 市场方法 |
 | :--- | :--- | :--- |
-| **创建订单** | `CreateOrder` / `CreateOrders` | 创建签名并提交，支持单笔或批量 |
-| **取消订单** | `CancelOrder` / `CancelOrders` | 取消指定订单 |
-| **取消全部** | `CancelAllOrders` | 取消账户下所有活跃订单 |
-| **按条件取消** | `CancelOrdersByMarket` / `CancelOrdersByAsset` | 根据市场或资产 ID 批量取消 |
+| **Split** | `SplitPositionGasless` | `SplitPositionGaslessNegRisk` |
+| **Merge** | `MergePositionGaslessWithTokens` | `MergePositionGaslessWithTokensNegRisk` |
+| **Redeem** | `RedeemPositionGasless` | `RedeemPositionGaslessNegRisk` |
 
-**使用示例**:
+### 快速开始
+
+#### 初始化
 
 ```go
-// 创建 CLOB 客户端
-client := clob.NewClobClient(chainID, keyCredential, nil)
+config := polygon.DefaultConfig()
+// 必须配置 Builder Credentials
+config.BuilderAPIKey = "..." 
+config.BuilderSecret = "..."
+// ...
 
-// 下单 (无需 Gas, 仅需 API Key 鉴权和 EIP-712 签名)
-resp, err := client.CreateOrder(ctx, createOrderRequest)
-
-// 撤单 (无需 Gas)
-err := client.CancelOrder(ctx, orderID)
+// 创建客户端 (自动使用 BuilderSigner)
+client, _ := polygon.NewRelayerClient(privateKey, config)
 ```
 
-## 总结
+#### 调用示例
 
-在 Polymarket SDK 中，"Gasless" 体现在两个层面：
+```go
+// 1. Split (USDC -> Tokens)
+resp, err := client.SplitPositionGasless(conditionID, amount)
 
-1.  **主动的 Gasless (Polygon 层)**: 针对 Token 的铸造和销毁，通过 `SplitPositionGasless` 等专用方法调用 Relayer。
-2.  **天然的 Gasless (CLOB 层)**: 针对交易订单，所有 `clob` 包下的操作均为链下交互，天然无需 Gas。
+// 2. Merge (Tokens -> USDC)
+// 需指定 Token ID
+resp, err := client.MergePositionGaslessWithTokens(conditionID, amount, yesID, noID)
+
+// 3. Redeem (Winning Tokens -> USDC)
+// 自动赎回 YES 和 NO
+resp, err := client.RedeemPositionGasless(conditionID)
+```
+
+## 3. 订单操作 (Order)
+
+订单操作（下单/撤单）主要发生在链下撮合引擎 (CLOB)。
+
+*   **挂单/撤单**: 纯链下签名消息，**天然无 Gas**。
+*   **成交**: 撮合后由交易所合约执行结算，Gas 费由交易所或对手方承担。
+
+因此，`sdk.Trading` 模块的操作不需要 Builder Key，只需要 Trading API Key。
+
+## 4. 总结
+
+*   **Proxy Wallet** 是你的资产金库。
+*   **Builder/Relayer** 是帮你付 Gas 开启金库大门的钥匙（使用 `BuilderSigner`）。
+*   **Gasless SDK** 帮你把这把钥匙用起来。

@@ -60,7 +60,7 @@ func DefaultConfig() *Config {
 		NegRiskExchangeAddress: "0xC5d563A36AE78145C45a50134d48A1215220f80a",
 		NegRiskAdapterAddress:  "0xd91E80cF2E7be2e162c6513ceD06f1dD0dA35296",
 		CollateralAddress:      "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
-		SignatureType:          auth.SignatureTypeEOA,
+		SignatureType:          auth.SignatureTypePolyProxy,
 	}
 }
 
@@ -84,6 +84,7 @@ func NewTradingClient(config *Config, privateKey string) (*TradingClient, error)
 
 	orderSigner := NewOrderSigner(
 		l1Signer,
+		config.SignatureType,
 		config.ChainID,
 		config.ExchangeAddress,
 		config.NegRiskExchangeAddress,

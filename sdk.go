@@ -6,6 +6,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/polymarket/go-sdk/auth"
+	"github.com/polymarket/go-sdk/internal/config"
 	"github.com/polymarket/go-sdk/market"
 	"github.com/polymarket/go-sdk/orderbook"
 	"github.com/polymarket/go-sdk/polygon"
@@ -27,7 +28,7 @@ type SDK struct {
 }
 
 // NewSDK 创建完整 SDK 实例（需要私钥）
-func NewSDK(config *Config, privateKey string) (*SDK, error) {
+func NewSDK(config *Config, privateKey string, signatureType int, builder *config.BuilderConfig) (*SDK, error) {
 	if config == nil {
 		config = DefaultConfig()
 	}
@@ -53,16 +54,16 @@ func NewSDK(config *Config, privateKey string) (*SDK, error) {
 	}
 	obSDK := orderbook.NewClient(obConfig)
 
-	// 创建 Gamma 客户端
-	gammaConfig := &market.Config{
+	// 创建 Gamma market 客户端
+	marketConfig := &market.Config{
 		Endpoint:     config.GammaEndpoint,
 		Timeout:      config.HTTPTimeout,
 		MaxRetries:   config.MaxRetries,
 		RetryDelayMs: config.RetryDelayMs,
 	}
-	gammaClient := market.NewMarketClient(gammaConfig)
+	marketClient := market.NewMarketClient(marketConfig)
 
-	// 创建 CLOB 客户端
+	// 创建 CLOB trading 客户端
 	tradingConfig := &trading.Config{
 		Endpoint:               config.CLOBEndpoint,
 		ChainID:                ChainID,
@@ -73,46 +74,41 @@ func NewSDK(config *Config, privateKey string) (*SDK, error) {
 		NegRiskExchangeAddress: config.NegRiskCTFExchangeAddress,
 		NegRiskAdapterAddress:  config.NegRiskAdapterAddress,
 		CollateralAddress:      config.CollateralAddress,
+		SignatureType:          auth.SignatureType(signatureType),
 	}
-	clobClient, err := trading.NewTradingClient(tradingConfig, privateKey)
+	tradingClient, err := trading.NewTradingClient(tradingConfig, privateKey)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create CLOB client: %w", err)
+		return nil, fmt.Errorf("failed to create trading client: %w", err)
 	}
 
 	var polygonClient polygon.Client
-	if !config.DisablePolygon {
-		// 创建 Polygon 客户端 (Gasless 模式，默认启用)
-		polygonConfig := &polygon.Config{
-			RPCEndpoint:             config.RPCEndpoint,
-			CTFExchangeAddress:      common.HexToAddress(config.CTFExchangeAddress),
-			CollateralAddress:       common.HexToAddress(config.CollateralAddress),
-			ConditionalTokenAddress: common.HexToAddress(config.ConditionalTokenAddress),
-			RelayerURL:              config.BuilderEndpoint, // Legacy field mapping to RelayerURL
-			ChainID:                 ChainID,
-			GasLimit:                500000,
-			GasPrice:                nil, // Auto
-		}
+	if !config.DisablePolygon && builder != nil {
 
-		if config.UseGasless {
-			// Gasless mode: 无需 POL, Builder 代付 gas
-			polygonClient, err = polygon.NewGaslessClient(privateKey, polygonConfig)
-			if err != nil {
-				return nil, fmt.Errorf("failed to create Gasless Polygon client: %w", err)
-			}
-		} else {
-			// Standard mode: 需要 POL 支付 gas
-			polygonClient, err = polygon.NewStandardClient(privateKey, polygonConfig)
-			if err != nil {
-				return nil, fmt.Errorf("failed to create Polygon client: %w", err)
-			}
+		// 创建 Polygon 客户端 (Gasless 模式)
+		polygonConfig := polygon.DefaultConfig()
+		polygonConfig.RPCEndpoint = config.RPCEndpoint
+		polygonConfig.CTFExchangeAddress = common.HexToAddress(config.CTFExchangeAddress)
+		polygonConfig.CollateralAddress = common.HexToAddress(config.CollateralAddress)
+		polygonConfig.ConditionalTokenAddress = common.HexToAddress(config.ConditionalTokenAddress)
+		polygonConfig.NegRiskAdapterAddress = common.HexToAddress(config.NegRiskAdapterAddress)
+		polygonConfig.RelayerURL = config.BuilderEndpoint
+		polygonConfig.ChainID = ChainID
+		polygonConfig.BuilderAddress = builder.Address
+		polygonConfig.BuilderAPIKey = builder.APIKey
+		polygonConfig.BuilderSecret = builder.Secret
+		polygonConfig.BuilderPassphrase = builder.Passphrase
+
+		polygonClient, err = polygon.NewRelayerClient(privateKey, auth.SignatureType(signatureType), polygonConfig)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create Gasless Polygon client: %w", err)
 		}
 	}
 
 	return &SDK{
 		config:    config,
 		OrderBook: obSDK,
-		Markets:   gammaClient,
-		Trading:   clobClient,
+		Markets:   marketClient,
+		Trading:   tradingClient,
 		Polygon:   polygonClient,
 		l1Signer:  l1Signer,
 	}, nil
@@ -156,8 +152,8 @@ func NewPublicSDK(config *Config) *SDK {
 }
 
 // NewTradingSDK 创建带交易功能的 SDK（需要私钥和凭证）
-func NewTradingSDK(config *Config, privateKey string, creds *auth.Credentials) (*SDK, error) {
-	sdk, err := NewSDK(config, privateKey)
+func NewTradingSDK(config *Config, privateKey string, signatureType int, creds *auth.Credentials) (*SDK, error) {
+	sdk, err := NewSDK(config, privateKey, signatureType, nil)
 	if err != nil {
 		return nil, err
 	}

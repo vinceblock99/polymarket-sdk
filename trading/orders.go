@@ -26,18 +26,13 @@ func (c *TradingClient) CreateOrder(ctx context.Context, req *CreateOrderRequest
 		return nil, fmt.Errorf("failed to create signed order: %w", err)
 	}
 
-	// 确定订单类型
-	orderType := req.Type
-	if orderType == "" {
-		orderType = OrderTypeGTC
-	}
-
 	// 构建提交请求
 	// 注意：owner 字段为 API Key（官方文档要求）
 	postReq := &PostOrderRequest{
 		Order:     signedOrder,
 		Owner:     c.credentials.APIKey,
-		OrderType: orderType,
+		OrderType: req.Type,
+		PostOnly:  req.PostOnly,
 	}
 
 	// 序列化请求体
@@ -88,15 +83,11 @@ func (c *TradingClient) CreateOrders(ctx context.Context, reqs []*CreateOrderReq
 			return nil, fmt.Errorf("failed to create signed order: %w", err)
 		}
 
-		orderType := req.Type
-		if orderType == "" {
-			orderType = OrderTypeGTC
-		}
-
 		postReqs = append(postReqs, &PostOrderRequest{
 			Order:     signedOrder,
 			Owner:     c.credentials.APIKey,
-			OrderType: orderType,
+			OrderType: req.Type,
+			PostOnly:  req.PostOnly,
 		})
 	}
 
@@ -136,6 +127,18 @@ func (c *TradingClient) prepareOrderRequest(ctx context.Context, req *CreateOrde
 		return fmt.Errorf("size must be greater than 0")
 	}
 
+	// 设置默认订单类型
+	if req.Type == "" {
+		req.Type = OrderTypeGTC
+	}
+
+	// PostOnly 验证：只能与 GTC/GTD 一起使用，不能与 FOK/FAK 一起使用
+	if req.PostOnly {
+		if req.Type == OrderTypeFOK || req.Type == OrderTypeFAK {
+			return fmt.Errorf("PostOnly cannot be used with %s order type, only GTC/GTD are allowed", req.Type)
+		}
+	}
+
 	if req.TickSize.LessThanOrEqual(decimal.Zero) {
 		tickSize, err := c.GetTickSize(ctx, req.TokenID)
 		if err != nil {
@@ -154,10 +157,6 @@ func (c *TradingClient) prepareOrderRequest(ctx context.Context, req *CreateOrde
 
 	if req.Funder == "" && c.config.FunderAddress != "" {
 		req.Funder = c.config.FunderAddress
-	}
-	if req.SignatureType == nil {
-		sigType := c.config.SignatureType
-		req.SignatureType = &sigType
 	}
 
 	if !priceValid(req.Price, req.TickSize) {

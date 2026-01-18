@@ -126,7 +126,5 @@ A: 交易需要使用 Trading API，需要 L1 私钥。参考：`examples/tradin
 
 ## 相关资源
 
-- [Market 模块文档](../../market/README.md)
 - [API Endpoints 参考](../../zDocs/ENDPOINTS.md)
 - [15m 市场自动查找逻辑](../../zDocs/FIND_CURRENT_MARKET.md)
-- [完整示例代码](./main.go)

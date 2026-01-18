@@ -5,7 +5,41 @@ import (
 	"fmt"
 
 	"github.com/polymarket/go-sdk/common"
+	"github.com/shopspring/decimal"
 )
+
+// AssetType 资产类型
+type AssetType string
+
+const (
+	// AssetTypeCollateral 抵押品 (USDC)
+	AssetTypeCollateral AssetType = "COLLATERAL"
+	// AssetTypeConditional 条件代币
+	AssetTypeConditional AssetType = "CONDITIONAL"
+)
+
+// BalanceAllowanceParams 余额查询参数
+type BalanceAllowanceParams struct {
+	AssetType AssetType `url:"asset_type"`
+	TokenID   string    `url:"token_id,omitempty"`
+}
+
+// BalanceAllowance 余额和授权
+type BalanceAllowance struct {
+	Balance   decimal.Decimal `json:"balance"`
+	Allowance decimal.Decimal `json:"allowance"`
+}
+
+// TickSize 价格最小变动单位
+type TickSize struct {
+	TickSize decimal.Decimal `json:"minimum_tick_size"`
+}
+
+// PriceInfo 价格信息
+type PriceInfo struct {
+	TokenID string          `json:"token_id"`
+	Price   decimal.Decimal `json:"price"`
+}
 
 // GetBalanceAllowance 获取余额和授权
 func (c *TradingClient) GetBalanceAllowance(ctx context.Context, params *BalanceAllowanceParams) (*BalanceAllowance, error) {

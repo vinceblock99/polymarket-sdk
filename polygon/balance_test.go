@@ -3,6 +3,9 @@ package polygon
 import (
 	"math/big"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestFormatBalance(t *testing.T) {
@@ -200,5 +203,59 @@ func TestLargeBalanceFormatting(t *testing.T) {
 	expected := "1000000000000000000.000000"
 	if formatted != expected {
 		t.Errorf("large balance formatting: expected %s, got %s", expected, formatted)
+	}
+}
+
+// TestEstimateGasSavings tests gas savings estimation
+func TestEstimateGasSavings(t *testing.T) {
+	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	config := testBuilderConfig()
+
+	// Note: This will fail to connect to RPC, but we're testing the calculation logic
+	// In a real test, you'd use a mock RPC or skip this test
+	t.Skip("Skipping gas savings test - requires live RPC connection")
+
+	client, err := NewRelayerClient(testPrivateKey, 1, config)
+	require.NoError(t, err)
+
+	tests := []struct {
+		method string
+		minGas uint64
+	}{
+		{"split", 100000},
+		{"splitPosition", 100000},
+		{"merge", 80000},
+		{"mergePositions", 80000},
+		{"redeem", 60000},
+		{"redeemPositions", 60000},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.method, func(t *testing.T) {
+			savings, err := client.EstimateGasSavings(tt.method)
+			if err == nil { // Only check if RPC is available
+				assert.NotNil(t, savings)
+				assert.True(t, savings.Cmp(big.NewInt(0)) > 0, "Savings should be positive")
+			}
+		})
+	}
+}
+
+// TestGetGasSavingsUSD tests USD savings calculation
+func TestGetGasSavingsUSD(t *testing.T) {
+	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	config := testBuilderConfig()
+
+	t.Skip("Skipping USD savings test - requires live RPC connection")
+
+	client, err := NewRelayerClient(testPrivateKey, 1, config)
+	require.NoError(t, err)
+
+	polPrice := 0.50 // $0.50 per POL
+
+	savingsUSD, err := client.GetGasSavingsUSD("split", polPrice)
+	if err == nil {
+		assert.True(t, savingsUSD > 0, "USD savings should be positive")
+		assert.True(t, savingsUSD < 1.0, "USD savings should be less than $1")
 	}
 }

@@ -8,30 +8,21 @@ import (
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/core/types"
 )
 
 // ERC-20 balanceOf function signature:
 // function balanceOf(address account) external view returns (uint256)
-
-// ERC-20 allowance function signature:
-// function allowance(address owner, address spender) external view returns (uint256)
-
-// ERC-20 approve function signature:
-// function approve(address spender, uint256 amount) external returns (bool)
 
 // ERC-1155 balanceOf function signature:
 // function balanceOf(address account, uint256 id) external view returns (uint256)
 
 var (
 	balanceOfMethodID     = []byte{0x70, 0xa0, 0x82, 0x31} // balanceOf(address)
-	allowanceMethodID     = []byte{0xdd, 0x62, 0xed, 0x3e} // allowance(address,address)
-	approveMethodID       = []byte{0x09, 0x5e, 0xa7, 0xb3} // approve(address,uint256)
 	balanceOf1155MethodID = []byte{0x00, 0xfd, 0xd5, 0x8e} // balanceOf(address,uint256)
 )
 
 // GetPOLBalance returns the POL (Polygon native token) balance
-func (c *StandardClient) GetPOLBalance() (*big.Int, error) {
+func (c *RelayerClient) GetPOLBalance() (*big.Int, error) {
 	ctx := context.Background()
 	balance, err := c.client.BalanceAt(ctx, c.address, nil)
 	if err != nil {
@@ -40,8 +31,13 @@ func (c *StandardClient) GetPOLBalance() (*big.Int, error) {
 	return balance, nil
 }
 
+// GetGasPrice returns the current gas price from the RPC
+func (c *RelayerClient) GetGasPrice(ctx context.Context) (*big.Int, error) {
+	return c.client.SuggestGasPrice(ctx)
+}
+
 // GetUSDCBalance returns the USDC (ERC-20) balance for an address
-func (c *StandardClient) GetUSDCBalance(address common.Address) (*big.Int, error) {
+func (c *RelayerClient) GetUSDCBalance(address common.Address) (*big.Int, error) {
 	ctx := context.Background()
 
 	// Encode balanceOf(address) call
@@ -72,7 +68,7 @@ func (c *StandardClient) GetUSDCBalance(address common.Address) (*big.Int, error
 }
 
 // GetTokenBalance returns the conditional token (ERC-1155) balance
-func (c *StandardClient) GetTokenBalance(tokenID *big.Int, address common.Address) (*big.Int, error) {
+func (c *RelayerClient) GetTokenBalance(tokenID *big.Int, address common.Address) (*big.Int, error) {
 	ctx := context.Background()
 
 	// Encode balanceOf(address, uint256) call for ERC-1155
@@ -108,95 +104,8 @@ func (c *StandardClient) GetTokenBalance(tokenID *big.Int, address common.Addres
 }
 
 // GetUSDCAllowance returns the USDC allowance granted to a spender
-func (c *StandardClient) GetUSDCAllowance(owner, spender common.Address) (*big.Int, error) {
-	ctx := context.Background()
-
-	// Encode allowance(address, address) call
-	addressTy, _ := abi.NewType("address", "", nil)
-	arguments := abi.Arguments{
-		{Type: addressTy},
-		{Type: addressTy},
-	}
-
-	packed, err := arguments.Pack(owner, spender)
-	if err != nil {
-		return nil, fmt.Errorf("failed to pack arguments: %w", err)
-	}
-
-	data := append(allowanceMethodID, packed...)
-
-	// Call contract
-	msg := ethereum.CallMsg{
-		To:   &c.config.CollateralAddress,
-		Data: data,
-	}
-
-	result, err := c.client.CallContract(ctx, msg, nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to call allowance: %w", err)
-	}
-
-	// Decode result
-	allowance := new(big.Int).SetBytes(result)
-	return allowance, nil
-}
-
-// ApproveUSDC approves a spender to use USDC
-func (c *StandardClient) ApproveUSDC(spender common.Address, amount *big.Int) (*types.Receipt, error) {
-	ctx := context.Background()
-
-	// Encode approve(address, uint256) call
-	addressTy, _ := abi.NewType("address", "", nil)
-	uint256Ty, _ := abi.NewType("uint256", "", nil)
-
-	arguments := abi.Arguments{
-		{Type: addressTy},
-		{Type: uint256Ty},
-	}
-
-	packed, err := arguments.Pack(spender, amount)
-	if err != nil {
-		return nil, fmt.Errorf("failed to pack arguments: %w", err)
-	}
-
-	data := append(approveMethodID, packed...)
-
-	// Create and send transaction
-	auth, err := c.newTransactor(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create transactor: %w", err)
-	}
-
-	tx := types.NewTransaction(
-		auth.Nonce.Uint64(),
-		c.config.CollateralAddress,
-		big.NewInt(0), // No value transfer
-		auth.GasLimit,
-		auth.GasPrice,
-		data,
-	)
-
-	signedTx, err := types.SignTx(tx, types.NewEIP155Signer(c.chainID), c.privateKey)
-	if err != nil {
-		return nil, fmt.Errorf("failed to sign transaction: %w", err)
-	}
-
-	err = c.client.SendTransaction(ctx, signedTx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to send transaction: %w", err)
-	}
-
-	// Wait for confirmation
-	receipt, err := c.waitForReceipt(ctx, signedTx.Hash())
-	if err != nil {
-		return nil, fmt.Errorf("approval transaction failed: %w", err)
-	}
-
-	return receipt, nil
-}
-
 // GetBalanceResult returns a formatted balance result
-func (c *StandardClient) GetBalanceResult(tokenID *big.Int, address common.Address, decimals uint8) (*BalanceResult, error) {
+func (c *RelayerClient) GetBalanceResult(tokenID *big.Int, address common.Address, decimals uint8) (*BalanceResult, error) {
 	balance, err := c.GetTokenBalance(tokenID, address)
 	if err != nil {
 		return nil, err
@@ -217,7 +126,7 @@ func (c *StandardClient) GetBalanceResult(tokenID *big.Int, address common.Addre
 }
 
 // GetAllBalances returns POL, USDC, and conditional token balances
-func (c *StandardClient) GetAllBalances(tokenIDs []*big.Int) (map[string]*big.Int, error) {
+func (c *RelayerClient) GetAllBalances(tokenIDs []*big.Int) (map[string]*big.Int, error) {
 	balances := make(map[string]*big.Int)
 
 	// Get POL balance
@@ -244,6 +153,54 @@ func (c *StandardClient) GetAllBalances(tokenIDs []*big.Int) (map[string]*big.In
 	}
 
 	return balances, nil
+}
+
+// EstimateGasSavings estimates the gas cost saved by using Gasless mode
+func (c *RelayerClient) EstimateGasSavings(method string) (*big.Int, error) {
+	ctx := context.Background()
+
+	// Get current gas price
+	gasPrice, err := c.GetGasPrice(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// Estimate gas usage based on method
+	var gasEstimate uint64
+	switch method {
+	case "splitPosition", "split":
+		gasEstimate = 150000 // Approximate
+	case "mergePositions", "merge":
+		gasEstimate = 120000 // Approximate
+	case "redeemPositions", "redeem":
+		gasEstimate = 100000 // Approximate
+	default:
+		gasEstimate = 100000
+	}
+
+	// Calculate cost: gasPrice * gasEstimate
+	gasCost := new(big.Int).Mul(gasPrice, big.NewInt(int64(gasEstimate)))
+
+	return gasCost, nil
+}
+
+// GetGasSavingsUSD estimates gas savings in USD (approximate)
+func (c *RelayerClient) GetGasSavingsUSD(method string, polPriceUSD float64) (float64, error) {
+	gasCostWei, err := c.EstimateGasSavings(method)
+	if err != nil {
+		return 0, err
+	}
+
+	// Convert Wei to POL (1 POL = 10^18 Wei)
+	gasCostPOL := new(big.Float).Quo(
+		new(big.Float).SetInt(gasCostWei),
+		big.NewFloat(1e18),
+	)
+
+	gasCostPOLFloat, _ := gasCostPOL.Float64()
+	gasCostUSD := gasCostPOLFloat * polPriceUSD
+
+	return gasCostUSD, nil
 }
 
 // FormatBalance formats a balance value with proper decimals

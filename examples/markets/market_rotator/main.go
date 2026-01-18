@@ -14,7 +14,7 @@ import (
 
 const (
 	// Strategy Config
-	BaseSlug            = "btc-updown-15m-1768491900"
+	BaseSlug            = "btc-updown-15m-1768747500"
 	StepSeconds         = int64(900)
 	StrategyName        = "Bitcoin Up or Down 15m"
 	OpenWindowDuration  = 5 * time.Minute

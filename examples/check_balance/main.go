@@ -13,10 +13,10 @@ import (
 
 func main() {
 	fmt.Println("=== USDC 余额对比工具 ===\n")
-	fmt.Println("这个工具展示三种不同的 USDC 余额：")
-	fmt.Println("1. CLOB 交易系统余额（用于订单交易）")
-	fmt.Println("2. EOA 链上余额（您的 Magic.link 钱包）")
-	fmt.Println("3. Proxy Wallet 链上余额（智能合约钱包）")
+	fmt.Println("此工具用于展示 Polymarket 体系下的三种不同余额：")
+	fmt.Println("1. CLOB 交易余额 - 交易所认可的可用资金")
+	fmt.Println("2. EOA 链上余额 - 您的钱包私钥直接持有的资金")
+	fmt.Println("3. Proxy 链上余额 - 您的智能合约账户（真实资产所在地）")
 	fmt.Println()
 
 	// 加载配置
@@ -25,8 +25,9 @@ func main() {
 		log.Fatalf("加载配置失败: %v", err)
 	}
 
-	// 创建 SDK
-	sdk, err := polymarket.NewSDK(nil, cfg.EOA.PrivateKey)
+	// 创建 SDK (配置 Builder 凭证以支持 Gasless 查询与操作)
+	sdkConfig := polymarket.DefaultConfig()
+	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, &cfg.Builder)
 	if err != nil {
 		log.Fatalf("创建 SDK 失败: %v", err)
 	}
@@ -38,110 +39,88 @@ func main() {
 	eoaAddress := sdk.GetAddress()
 	proxyAddress := cfg.ProxyWallet.Address
 	if proxyAddress == "" {
-		proxyAddress = cfg.Builder.Address
+		proxyAddress = cfg.Builder.Address // Fallback
 	}
 
-	fmt.Println("地址信息:")
-	fmt.Printf("  EOA 地址 (Magic.link):  %s\n", eoaAddress)
-	fmt.Printf("  Proxy Wallet 地址:       %s\n\n", proxyAddress)
+	fmt.Println("📍 地址信息:")
+	fmt.Printf("  • EOA 地址 (控制器):    %s\n", eoaAddress)
+	fmt.Printf("  • Proxy 地址 (资产库):  %s\n\n", proxyAddress)
 
-	fmt.Println("=" + "=======================" + "=======================" + "=======================")
+	fmt.Println("======================================================================")
 	fmt.Println()
 
 	// 1. 查询 CLOB 交易系统余额
-	fmt.Println("1️⃣ CLOB 交易系统余额")
-	fmt.Println("   (Trading API - 用于订单交易)")
-	fmt.Println()
+	fmt.Println("1️⃣  CLOB 交易余额 (Trading API)")
+	fmt.Println("   --------------------------------")
 
 	// 先确保有 Trading 凭证
 	_, err = sdk.Trading.CreateOrDeriveAPICredentials(ctx)
 	if err != nil {
 		fmt.Printf("   ⚠️  无法获取 Trading 凭证: %v\n", err)
 		fmt.Println("   原因: 账户未在 Polymarket 注册")
-		fmt.Println("   解决: 访问 https://polymarket.com 注册账户")
-		fmt.Println()
 	} else {
 		clobBalance, err := sdk.Trading.GetCollateralBalance(ctx)
 		if err != nil {
 			fmt.Printf("   ❌ 查询失败: %v\n\n", err)
 		} else {
-			fmt.Printf("   ✓ USDC 余额:  %s USDC\n", clobBalance.Balance)
-			fmt.Printf("   ✓ USDC 授权:  %s USDC\n", clobBalance.Allowance)
+			fmt.Printf("   💰 USDC 余额:  %s USDC\n", clobBalance.Balance)
+			fmt.Printf("   🔓 USDC 授权:  %s USDC\n", clobBalance.Allowance)
 			fmt.Println()
-			fmt.Println("   说明: 这是您在 Polymarket 交易所中的余额")
-			fmt.Println("         可用于创建和取消订单")
-			fmt.Println("         需要从 EOA 充值到 CLOB 系统")
-			fmt.Println()
+			fmt.Println("   📝 说明: 这是撮合引擎看到的'可用资金'。")
+			fmt.Println("           实质是 Proxy Wallet 中已授权给交易所合约的资金。")
+			fmt.Println("           下单/接单时使用此余额。")
 		}
 	}
 
-	fmt.Println("=" + "=======================" + "=======================" + "=======================")
+	fmt.Println()
+	fmt.Println("======================================================================")
 	fmt.Println()
 
 	// 2. 查询 EOA 链上余额
-	fmt.Println("2️⃣ EOA 钱包链上余额")
-	fmt.Println("   (Polygon 区块链 - 您的 Magic.link 钱包)")
-	fmt.Println()
+	fmt.Println("2️⃣  EOA 链上余额 (Polygon RPC)")
+	fmt.Println("   --------------------------------")
 
 	eoaAddr := common.HexToAddress(eoaAddress)
 	eoaUSDC, err := sdk.Polygon.GetUSDCBalance(eoaAddr)
 	if err != nil {
 		fmt.Printf("   ❌ 查询失败: %v\n\n", err)
 	} else {
-		fmt.Printf("   ✓ USDC 余额:  %s USDC\n", formatUSDC(eoaUSDC))
+		fmt.Printf("   💰 USDC 余额:  %s USDC\n", formatUSDC(eoaUSDC))
 		fmt.Println()
-		fmt.Println("   说明: 这是您 Magic.link 钱包中的链上 USDC")
-		fmt.Println("         可用于:")
-		fmt.Println("         - 充值到 CLOB 交易系统")
-		fmt.Println("         - Split Position (铸造 tokens)")
-		fmt.Println("         - 转账给其他人")
-		fmt.Println()
+		fmt.Println("   📝 说明: 这是您私钥地址直接持有的资金。")
+		fmt.Println("           通常用于充值 (Deposit) 到 Proxy Wallet。")
+		fmt.Println("           在此处的资金无法直接用于下单交易。")
 	}
 
-	fmt.Println("=" + "=======================" + "=======================" + "=======================")
+	fmt.Println()
+	fmt.Println("======================================================================")
 	fmt.Println()
 
 	// 3. 查询 Proxy Wallet 链上余额
-	fmt.Println("3️⃣ Proxy Wallet 链上余额")
-	fmt.Println("   (Polygon 区块链 - 智能合约钱包)")
-	fmt.Println()
+	fmt.Println("3️⃣  Proxy 链上余额 (Polygon RPC)")
+	fmt.Println("   --------------------------------")
 
 	proxyAddr := common.HexToAddress(proxyAddress)
 	proxyUSDC, err := sdk.Polygon.GetUSDCBalance(proxyAddr)
 	if err != nil {
 		fmt.Printf("   ❌ 查询失败: %v\n\n", err)
 	} else {
-		fmt.Printf("   ✓ USDC 余额:  %s USDC\n", formatUSDC(proxyUSDC))
+		fmt.Printf("   💰 USDC 余额:  %s USDC\n", formatUSDC(proxyUSDC))
 		fmt.Println()
-		fmt.Println("   说明: 这是您的 Proxy Wallet 中的链上 USDC")
-		fmt.Println("         通常来源于:")
-		fmt.Println("         - Merge Position (销毁 tokens 后)")
-		fmt.Println("         - Gasless 操作的结果")
-		fmt.Println("         - 在 Polygonscan 看到的是这个地址的交易")
-		fmt.Println()
+		fmt.Println("   📝 说明: 【核心资产账户】")
+		fmt.Println("           这是您在 Polymarket 的真实资金库。")
+		fmt.Println("           - 存放交易资金")
+		fmt.Println("           - 存放持仓 Token (YES/NO)")
+		fmt.Println("           - 执行链上操作 (Split/Merge/Redeem)")
 	}
 
-	fmt.Println("=" + "=======================" + "=======================" + "=======================")
+	fmt.Println()
+	fmt.Println("======================================================================")
 	fmt.Println()
 
 	// 总结
-	fmt.Println("💡 关键区别总结:")
-	fmt.Println()
-	fmt.Println("┌─────────────────────┬──────────────┬─────────────────────────┐")
-	fmt.Println("│ 余额类型            │ 查询方式      │ 用途                     │")
-	fmt.Println("├─────────────────────┼──────────────┼─────────────────────────┤")
-	fmt.Println("│ 1. CLOB 交易系统    │ Trading API  │ 网站订单交易             │")
-	fmt.Println("│ 2. EOA 链上余额     │ Polygon API  │ 充值、Split、转账        │")
-	fmt.Println("│ 3. Proxy 链上余额   │ Polygon API  │ Gasless 操作结果         │")
-	fmt.Println("└─────────────────────┴──────────────┴─────────────────────────┘")
-	fmt.Println()
-
-	fmt.Println("⚠️  重要提示:")
-	fmt.Println("   • Trading.GetCollateralBalance() = CLOB 系统余额（#1）")
-	fmt.Println("   • Polygon.GetUSDCBalance(EOA) = EOA 链上余额（#2）")
-	fmt.Println("   • Polygon.GetUSDCBalance(Proxy) = Proxy 链上余额（#3）")
-	fmt.Println()
-	fmt.Println("   这三个余额是完全独立的！")
+	fmt.Println("💡 总结:")
+	fmt.Println("   EOA 是'老板' (签名)，Proxy 是'金库' (存钱)，CLOB 是'账本' (记账)。")
 	fmt.Println()
 }
 
