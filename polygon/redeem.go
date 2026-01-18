@@ -6,6 +6,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/crypto"
 )
 
 // Conditional Tokens redeemPositions function signature:
@@ -16,18 +17,12 @@ import (
 //     uint256[] calldata indexSets
 // ) external
 
-var (
-	// redeemPositionsMethodID is the 4-byte method ID for redeemPositions
-	redeemPositionsMethodID = []byte{0x3b, 0x56, 0xd8, 0x4f} // Placeholder
-)
+const redeemPositionsSignature = "redeemPositions(address,bytes32,bytes32,uint256[])"
+const redeemPositionsNegRiskSignature = "redeemPositions(bytes32,uint256[])"
 
-// RedeemPositionGasless redeems winning conditional tokens for USDC after market resolution
-// indexSets: Array of position IDs to redeem (e.g., [1] for YES, [2] for NO)
-func (c *GaslessClient) RedeemPositionGasless(conditionID common.Hash, indexSets []*big.Int) (*GaslessResponse, error) {
-	if len(indexSets) == 0 {
-		return nil, fmt.Errorf("indexSets cannot be empty")
-	}
-
+// RedeemPositionGasless redeems both YES and NO positions for a binary market
+func (c *RelayerClient) RedeemPositionGasless(conditionID common.Hash) (*GaslessResponse, error) {
+	indexSets := []*big.Int{big.NewInt(1), big.NewInt(2)}
 	data, err := encodeRedeemPosition(
 		c.config.CollateralAddress,
 		common.Hash{}, // parentCollectionId
@@ -39,6 +34,23 @@ func (c *GaslessClient) RedeemPositionGasless(conditionID common.Hash, indexSets
 	}
 
 	return c.executeGaslessTransaction(c.config.ConditionalTokenAddress, data, "redeem")
+}
+
+// RedeemPositionGaslessNegRisk redeems positions using the NegRisk adapter
+func (c *RelayerClient) RedeemPositionGaslessNegRisk(conditionID common.Hash, amounts []*big.Int) (*GaslessResponse, error) {
+	if len(amounts) == 0 {
+		return nil, fmt.Errorf("amounts cannot be empty")
+	}
+	if c.config.NegRiskAdapterAddress == (common.Address{}) {
+		return nil, fmt.Errorf("neg risk adapter address is required")
+	}
+
+	data, err := encodeRedeemPositionNegRisk(conditionID, amounts)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode neg risk redeem: %w", err)
+	}
+
+	return c.executeGaslessTransaction(c.config.NegRiskAdapterAddress, data, "redeem")
 }
 
 // encodeRedeemPosition encodes the redeemPositions function call
@@ -53,10 +65,10 @@ func encodeRedeemPosition(
 	uint256SliceTy, _ := abi.NewType("uint256[]", "", nil)
 
 	arguments := abi.Arguments{
-		{Type: addressTy},
-		{Type: bytes32Ty},
-		{Type: bytes32Ty},
-		{Type: uint256SliceTy},
+		abi.Argument{Type: addressTy},
+		abi.Argument{Type: bytes32Ty},
+		abi.Argument{Type: bytes32Ty},
+		abi.Argument{Type: uint256SliceTy},
 	}
 
 	packed, err := arguments.Pack(
@@ -69,6 +81,30 @@ func encodeRedeemPosition(
 		return nil, err
 	}
 
-	data := append(redeemPositionsMethodID, packed...)
+	methodID := crypto.Keccak256([]byte(redeemPositionsSignature))[:4]
+	data := append(methodID, packed...)
+	return data, nil
+}
+
+// encodeRedeemPositionNegRisk encodes the neg-risk redeemPositions function call
+func encodeRedeemPositionNegRisk(conditionID common.Hash, amounts []*big.Int) ([]byte, error) {
+	bytes32Ty, _ := abi.NewType("bytes32", "", nil)
+	uint256SliceTy, _ := abi.NewType("uint256[]", "", nil)
+
+	arguments := abi.Arguments{
+		abi.Argument{Type: bytes32Ty},
+		abi.Argument{Type: uint256SliceTy},
+	}
+
+	packed, err := arguments.Pack(
+		conditionID,
+		amounts,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	methodID := crypto.Keccak256([]byte(redeemPositionsNegRiskSignature))[:4]
+	data := append(methodID, packed...)
 	return data, nil
 }

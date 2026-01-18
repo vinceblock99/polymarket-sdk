@@ -22,7 +22,7 @@ import (
 
 const (
 	// Bitcoin Up or Down 15m 配置
-	BaseSlug    = "btc-updown-15m-1768491900"
+	BaseSlug    = "btc-updown-15m-1768747500"
 	StepSeconds = int64(900) // 15 分钟 = 900 秒
 )
 
@@ -126,25 +126,20 @@ func main() {
 	}
 	fmt.Printf("交易量: %.2f USDC\n", selectedMarket.VolumeNum)
 
-	// 获取 token IDs
-	tokenIDs := selectedMarket.GetClobTokenIDs()
-	if len(tokenIDs) < 2 {
-		log.Fatal("市场 token 数量不足")
+	// 获取 YES/NO token IDs
+	yesTokenIDInt, noTokenIDInt, err := selectedMarket.GetYesNoTokenIDs()
+	if err != nil {
+		log.Fatalf("获取 YES/NO token IDs 失败: %v", err)
 	}
-
-	yesTokenID := tokenIDs[0]
-	noTokenID := tokenIDs[1]
 	conditionID := common.HexToHash(selectedMarket.ConditionID)
+	yesTokenID := yesTokenIDInt.String()
+	noTokenID := noTokenIDInt.String()
 
 	fmt.Printf("YES Token ID: %s\n", yesTokenID)
 	fmt.Printf("NO Token ID: %s\n", noTokenID)
 
 	// 6. 查询初始 token 余额
 	fmt.Println("\n=== 查询初始 Token 余额 ===")
-	yesTokenIDInt := new(big.Int)
-	yesTokenIDInt.SetString(yesTokenID, 10)
-	noTokenIDInt := new(big.Int)
-	noTokenIDInt.SetString(noTokenID, 10)
 
 	initialYesBalance, err := sdk.Polygon.GetTokenBalance(yesTokenIDInt, proxyAddress)
 	if err != nil {
@@ -342,21 +337,14 @@ func main() {
 
 	fmt.Printf("\n可以 Merge 的数量: %s\n", formatBalance(mergeAmount, 6))
 
-	// 10. 执行 MergePositionGasless
-	fmt.Println("\n=== 执行 MergePositionGasless ===")
+	// 10. 执行 MergePositionGaslessWithTokens
+	fmt.Println("\n=== 执行 MergePositionGaslessWithTokens ===")
 	fmt.Printf("Merge 数量: %s\n", formatBalance(mergeAmount, 6))
 	fmt.Printf("Condition ID: %s\n", conditionID.Hex())
 
-	gaslessClient, ok := sdk.Polygon.(*polygon.GaslessClient)
+	relayerClient, ok := sdk.Polygon.(*polygon.RelayerClient)
 	if !ok {
 		log.Fatal("Polygon 客户端不是 Gasless 模式")
-	}
-
-	// 设置 Proxy Wallet 地址（如果配置了的话）
-	if cfg.ProxyWallet.Address != "" {
-		proxyAddr := common.HexToAddress(cfg.ProxyWallet.Address)
-		gaslessClient.SetProxyWallet(proxyAddr)
-		fmt.Printf("已设置 Proxy Wallet: %s\n", proxyAddr.Hex())
 	}
 
 	fmt.Println("\n执行 Merge (Gasless 模式，无需支付 gas)...")
@@ -365,7 +353,7 @@ func main() {
 	startTime := time.Now()
 
 	// 使用实际的 token ID（从市场获取），而不是从 conditionID 计算
-	response, err := gaslessClient.MergePositionGaslessWithTokens(conditionID, mergeAmount, yesTokenIDInt, noTokenIDInt)
+	response, err := relayerClient.MergePositionGaslessWithTokens(conditionID, mergeAmount, yesTokenIDInt, noTokenIDInt)
 	if err != nil {
 		log.Fatalf("Merge 失败: %v", err)
 	}
@@ -376,13 +364,6 @@ func main() {
 	fmt.Printf("  Gas 使用: %d (由 Polymarket 支付)\n", response.GasUsed)
 	fmt.Printf("  区块高度: %d\n", response.BlockNumber)
 	fmt.Printf("  执行时间: %.2f 秒\n", duration.Seconds())
-
-	// 估算节省的 gas 费用
-	gasSavings, err := gaslessClient.EstimateGasSavings("mergePositions")
-	if err == nil {
-		savingsUSD, _ := gaslessClient.GetGasSavingsUSD("mergePositions", 0.13)
-		fmt.Printf("  Gas 节省: %s POL (~$%.4f USD)\n", formatPOL(gasSavings), savingsUSD)
-	}
 
 	// 11. 验证 Merge 结果
 	fmt.Println("\n=== 验证 Merge 结果 ===")
@@ -419,7 +400,7 @@ func main() {
 	fmt.Println("\n=== 测试总结 ===")
 	fmt.Println("✓ YES 买入成功")
 	fmt.Println("✓ NO 买入成功")
-	fmt.Println("✓ MergePositionGasless 执行成功")
+	fmt.Println("✓ MergePositionGaslessWithTokens 执行成功")
 	fmt.Println("✓ Gasless 模式无需支付 gas 费")
 	fmt.Printf("✓ 交易哈希: https://polygonscan.com/tx/%s\n", response.TxHash.Hex())
 

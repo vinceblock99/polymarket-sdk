@@ -89,6 +89,7 @@ func NewSDK(config *Config, privateKey string, builder *config.BuilderConfig) (*
 		polygonConfig.CTFExchangeAddress = common.HexToAddress(config.CTFExchangeAddress)
 		polygonConfig.CollateralAddress = common.HexToAddress(config.CollateralAddress)
 		polygonConfig.ConditionalTokenAddress = common.HexToAddress(config.ConditionalTokenAddress)
+		polygonConfig.NegRiskAdapterAddress = common.HexToAddress(config.NegRiskAdapterAddress)
 		polygonConfig.RelayerURL = config.BuilderEndpoint
 		polygonConfig.ChainID = ChainID
 		polygonConfig.BuilderAddress = builder.Address
@@ -96,7 +97,7 @@ func NewSDK(config *Config, privateKey string, builder *config.BuilderConfig) (*
 		polygonConfig.BuilderSecret = builder.Secret
 		polygonConfig.BuilderPassphrase = builder.Passphrase
 
-		polygonClient, err = polygon.NewGaslessClient(privateKey, polygonConfig)
+		polygonClient, err = polygon.NewRelayerClient(privateKey, polygonConfig)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create Gasless Polygon client: %w", err)
 		}

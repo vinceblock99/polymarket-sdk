@@ -1,10 +1,12 @@
 package polygon
 
 import (
+	"fmt"
 	"math/big"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/crypto"
 )
 
 // CTF Exchange splitPosition function signature:
@@ -16,11 +18,55 @@ import (
 //     uint256 amount
 // ) external
 
-var (
-	// splitPositionMethodID is the 4-byte method ID for splitPosition
-	// keccak256("splitPosition(address,bytes32,bytes32,uint256[],uint256)")[:4]
-	splitPositionMethodID = []byte{0x6f, 0x54, 0x46, 0x20} // Placeholder, need actual ABI
-)
+const splitPositionSignature = "splitPosition(address,bytes32,bytes32,uint256[],uint256)"
+
+// SplitPositionGasless splits USDC into conditional tokens using Gasless mode
+func (c *RelayerClient) SplitPositionGasless(conditionID common.Hash, amount *big.Int) (*GaslessResponse, error) {
+	return c.splitPositionGaslessAt(conditionID, amount, c.config.ConditionalTokenAddress)
+}
+
+// SplitPositionGaslessNegRisk splits USDC into conditional tokens using the NegRisk adapter
+func (c *RelayerClient) SplitPositionGaslessNegRisk(conditionID common.Hash, amount *big.Int) (*GaslessResponse, error) {
+	if c.config.NegRiskAdapterAddress == (common.Address{}) {
+		return nil, fmt.Errorf("neg risk adapter address is required")
+	}
+	return c.splitPositionGaslessAt(conditionID, amount, c.config.NegRiskAdapterAddress)
+}
+
+func (c *RelayerClient) splitPositionGaslessAt(conditionID common.Hash, amount *big.Int, to common.Address) (*GaslessResponse, error) {
+	// Validate inputs
+	if amount == nil || amount.Sign() <= 0 {
+		return nil, fmt.Errorf("amount must be positive")
+	}
+
+	// Check USDC balance in Proxy Wallet (gasless operates on Proxy Wallet)
+	holderAddress := c.proxyWallet
+	if holderAddress == (common.Address{}) {
+		holderAddress = c.address // Fallback to EOA if no proxy wallet set
+	}
+	usdcBalance, err := c.GetUSDCBalance(holderAddress)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check USDC balance: %w", err)
+	}
+	if usdcBalance.Cmp(amount) < 0 {
+		return nil, fmt.Errorf("insufficient USDC balance: have %s, need %s", usdcBalance.String(), amount.String())
+	}
+
+	// Prepare transaction data
+	data, err := encodeSplitPosition(
+		c.config.CollateralAddress,
+		common.Hash{},
+		conditionID,
+		[]uint256{1, 2},
+		amount,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode transaction: %w", err)
+	}
+
+	// Execute gasless transaction
+	return c.executeGaslessTransaction(to, data, "split")
+}
 
 // encodeSplitPosition encodes the splitPosition function call
 func encodeSplitPosition(
@@ -46,11 +92,11 @@ func encodeSplitPosition(
 	uint256SliceTy, _ := abi.NewType("uint256[]", "", nil)
 
 	arguments := abi.Arguments{
-		{Type: addressTy},
-		{Type: bytes32Ty},
-		{Type: bytes32Ty},
-		{Type: uint256SliceTy},
-		{Type: uint256Ty},
+		abi.Argument{Type: addressTy},
+		abi.Argument{Type: bytes32Ty},
+		abi.Argument{Type: bytes32Ty},
+		abi.Argument{Type: uint256SliceTy},
+		abi.Argument{Type: uint256Ty},
 	}
 
 	// Convert partition to []*big.Int
@@ -71,9 +117,7 @@ func encodeSplitPosition(
 	}
 
 	// Prepend method ID
-	data := append(splitPositionMethodID, packed...)
+	methodID := crypto.Keccak256([]byte(splitPositionSignature))[:4]
+	data := append(methodID, packed...)
 	return data, nil
 }
-
-// uint256 is a type alias for partition indices
-type uint256 = uint64

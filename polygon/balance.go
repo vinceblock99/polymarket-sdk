@@ -22,7 +22,7 @@ var (
 )
 
 // GetPOLBalance returns the POL (Polygon native token) balance
-func (c *GaslessClient) GetPOLBalance() (*big.Int, error) {
+func (c *RelayerClient) GetPOLBalance() (*big.Int, error) {
 	ctx := context.Background()
 	balance, err := c.client.BalanceAt(ctx, c.address, nil)
 	if err != nil {
@@ -32,12 +32,12 @@ func (c *GaslessClient) GetPOLBalance() (*big.Int, error) {
 }
 
 // GetGasPrice returns the current gas price from the RPC
-func (c *GaslessClient) GetGasPrice(ctx context.Context) (*big.Int, error) {
+func (c *RelayerClient) GetGasPrice(ctx context.Context) (*big.Int, error) {
 	return c.client.SuggestGasPrice(ctx)
 }
 
 // GetUSDCBalance returns the USDC (ERC-20) balance for an address
-func (c *GaslessClient) GetUSDCBalance(address common.Address) (*big.Int, error) {
+func (c *RelayerClient) GetUSDCBalance(address common.Address) (*big.Int, error) {
 	ctx := context.Background()
 
 	// Encode balanceOf(address) call
@@ -68,7 +68,7 @@ func (c *GaslessClient) GetUSDCBalance(address common.Address) (*big.Int, error)
 }
 
 // GetTokenBalance returns the conditional token (ERC-1155) balance
-func (c *GaslessClient) GetTokenBalance(tokenID *big.Int, address common.Address) (*big.Int, error) {
+func (c *RelayerClient) GetTokenBalance(tokenID *big.Int, address common.Address) (*big.Int, error) {
 	ctx := context.Background()
 
 	// Encode balanceOf(address, uint256) call for ERC-1155
@@ -105,7 +105,7 @@ func (c *GaslessClient) GetTokenBalance(tokenID *big.Int, address common.Address
 
 // GetUSDCAllowance returns the USDC allowance granted to a spender
 // GetBalanceResult returns a formatted balance result
-func (c *GaslessClient) GetBalanceResult(tokenID *big.Int, address common.Address, decimals uint8) (*BalanceResult, error) {
+func (c *RelayerClient) GetBalanceResult(tokenID *big.Int, address common.Address, decimals uint8) (*BalanceResult, error) {
 	balance, err := c.GetTokenBalance(tokenID, address)
 	if err != nil {
 		return nil, err
@@ -126,7 +126,7 @@ func (c *GaslessClient) GetBalanceResult(tokenID *big.Int, address common.Addres
 }
 
 // GetAllBalances returns POL, USDC, and conditional token balances
-func (c *GaslessClient) GetAllBalances(tokenIDs []*big.Int) (map[string]*big.Int, error) {
+func (c *RelayerClient) GetAllBalances(tokenIDs []*big.Int) (map[string]*big.Int, error) {
 	balances := make(map[string]*big.Int)
 
 	// Get POL balance
@@ -153,6 +153,54 @@ func (c *GaslessClient) GetAllBalances(tokenIDs []*big.Int) (map[string]*big.Int
 	}
 
 	return balances, nil
+}
+
+// EstimateGasSavings estimates the gas cost saved by using Gasless mode
+func (c *RelayerClient) EstimateGasSavings(method string) (*big.Int, error) {
+	ctx := context.Background()
+
+	// Get current gas price
+	gasPrice, err := c.GetGasPrice(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// Estimate gas usage based on method
+	var gasEstimate uint64
+	switch method {
+	case "splitPosition", "split":
+		gasEstimate = 150000 // Approximate
+	case "mergePositions", "merge":
+		gasEstimate = 120000 // Approximate
+	case "redeemPositions", "redeem":
+		gasEstimate = 100000 // Approximate
+	default:
+		gasEstimate = 100000
+	}
+
+	// Calculate cost: gasPrice * gasEstimate
+	gasCost := new(big.Int).Mul(gasPrice, big.NewInt(int64(gasEstimate)))
+
+	return gasCost, nil
+}
+
+// GetGasSavingsUSD estimates gas savings in USD (approximate)
+func (c *RelayerClient) GetGasSavingsUSD(method string, polPriceUSD float64) (float64, error) {
+	gasCostWei, err := c.EstimateGasSavings(method)
+	if err != nil {
+		return 0, err
+	}
+
+	// Convert Wei to POL (1 POL = 10^18 Wei)
+	gasCostPOL := new(big.Float).Quo(
+		new(big.Float).SetInt(gasCostWei),
+		big.NewFloat(1e18),
+	)
+
+	gasCostPOLFloat, _ := gasCostPOL.Float64()
+	gasCostUSD := gasCostPOLFloat * polPriceUSD
+
+	return gasCostUSD, nil
 }
 
 // FormatBalance formats a balance value with proper decimals

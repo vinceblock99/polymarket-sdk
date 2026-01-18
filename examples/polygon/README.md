@@ -1,6 +1,6 @@
-# Polygon 链上操作 - MergePositionGasless 实盘测试
+# Polygon 链上操作 - MergePositionGaslessWithTokens 实盘测试
 
-本示例演示如何使用 Polymarket SDK 执行完整的双边买入 + MergePositionGasless 操作。
+本示例演示如何使用 Polymarket SDK 执行完整的双边买入 + MergePositionGaslessWithTokens 操作。
 
 ## 功能说明
 
@@ -11,7 +11,7 @@
 3. **查询余额** - 检查 USDC 和 POL 余额
 4. **选择市场** - 自动选择一个活跃的二元市场
 5. **双边买入** - 同时买入 YES 和 NO tokens
-6. **执行 Merge** - 使用 MergePositionGasless 将 YES + NO 合并回 USDC
+6. **执行 Merge** - 使用 MergePositionGaslessWithTokens 将 YES + NO 合并回 USDC
 7. **验证结果** - 检查余额变化和交易哈希
 8. **清理订单** - 取消任何未成交的订单
 
@@ -112,7 +112,7 @@ NO Token 余额: 1.0 (+1.0)
 
 可以 Merge 的数量: 1.0
 
-=== 执行 MergePositionGasless ===
+=== 执行 MergePositionGaslessWithTokens ===
 Merge 数量: 1.0
 Condition ID: 0x1234567890abcdef...
 
@@ -133,7 +133,7 @@ USDC 余额: 9.5 (-1.0)
 
 === 测试总结 ===
 ✓ 双边买入成功
-✓ MergePositionGasless 执行成功
+✓ MergePositionGaslessWithTokens 执行成功
 ✓ Gasless 模式无需支付 gas 费
 ✓ 交易哈希: https://polygonscan.com/tx/0xabcdef123456...
 
@@ -153,7 +153,7 @@ USDC 余额: 9.5 (-1.0)
 
 ### Merge 操作说明
 
-MergePositionGasless 将等量的 YES 和 NO tokens 合并回 USDC：
+MergePositionGaslessWithTokens 将等量的 YES 和 NO tokens 合并回 USDC：
 
 ```
 输入: 1.0 YES + 1.0 NO
@@ -207,8 +207,8 @@ yesResp, _ := sdk.Trading.CreateOrder(ctx, yesOrder)
 noResp, _ := sdk.Trading.CreateOrder(ctx, noOrder)
 
 // 5. 执行 Merge
-gaslessClient := sdk.Polygon.(*polygon.GaslessClient)
-response, _ := gaslessClient.MergePositionGasless(conditionID, amount)
+gaslessClient := sdk.Polygon.(*polygon.RelayerClient)
+response, _ := gaslessClient.MergePositionGaslessWithTokens(conditionID, amount)
 ```
 
 ### 市场选择条件
