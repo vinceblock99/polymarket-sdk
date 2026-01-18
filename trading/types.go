@@ -34,7 +34,7 @@ type Client interface {
 	CancelAllOrders(ctx context.Context) error
 
 	// 交易相关
-	GetTrades(ctx context.Context, params *TradesQueryParams) ([]*Trade, error)
+	GetTrades(ctx context.Context, params *TradesQueryParams, limit int) ([]*Trade, error)
 	GetTradesByMarket(ctx context.Context, marketID string, limit int) ([]*Trade, error)
 	GetTradesByAsset(ctx context.Context, assetID string, limit int) ([]*Trade, error)
 	GetTradesByTimeRange(ctx context.Context, after, before string, limit int) ([]*Trade, error)

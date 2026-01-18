@@ -132,7 +132,7 @@ func main() {
 
 	// 7.5 查询历史交易记录
 	fmt.Println("=== 查询历史交易记录 ===")
-	trades, err := sdk.Trading.GetRecentTrades(ctx, 3)
+	trades, err := sdk.Trading.GetTrades(ctx, nil, 3)
 	if err != nil {
 		log.Printf("查询历史交易失败: %v\n", err)
 	} else {

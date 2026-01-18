@@ -47,12 +47,18 @@ type TradesQueryParams struct {
 }
 
 // TradesResponse 交易查询响应（分页）
-type TradesResponse []Trade
+type TradesResponse struct {
+	Data []*Trade `json:"data"` // 交易记录数组
+}
 
 // GetTrades 获取交易历史
 func (c *TradingClient) GetTrades(ctx context.Context, params *TradesQueryParams, limit int) ([]*Trade, error) {
 	if err := c.ensureCredentials(ctx); err != nil {
 		return nil, fmt.Errorf("failed to ensure credentials: %w", err)
+	}
+
+	if limit <= 0 {
+		limit = 10
 	}
 
 	if params == nil {
@@ -71,7 +77,7 @@ func (c *TradingClient) GetTrades(ctx context.Context, params *TradesQueryParams
 		return nil, fmt.Errorf("failed to get trades: %w", err)
 	}
 
-	return result.Data, nil
+	return result.Data[:common.MinInt(limit, len(result.Data))], nil
 }
 
 // GetTradesByMarket 获取指定市场的交易
