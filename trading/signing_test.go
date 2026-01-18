@@ -21,6 +21,7 @@ func TestNewOrderSigner(t *testing.T) {
 
 	orderSigner := NewOrderSigner(
 		signer,
+		1,
 		137,
 		"0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
 		"0xC5d563A36AE78145C45a50134d48A1215220f80a",
@@ -36,6 +37,7 @@ func TestOrderSignerCreateSignedOrder(t *testing.T) {
 	signer, _ := auth.NewL1Signer(testPrivateKey, 137)
 	orderSigner := NewOrderSigner(
 		signer,
+		1,
 		137,
 		"0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
 		"0xC5d563A36AE78145C45a50134d48A1215220f80a",
@@ -86,6 +88,7 @@ func TestOrderSignerCreateSignedOrderSellSide(t *testing.T) {
 	signer, _ := auth.NewL1Signer(testPrivateKey, 137)
 	orderSigner := NewOrderSigner(
 		signer,
+		1,
 		137,
 		"0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
 		"0xC5d563A36AE78145C45a50134d48A1215220f80a",
@@ -116,6 +119,7 @@ func TestOrderSignerCreateSignedOrderNegRisk(t *testing.T) {
 	signer, _ := auth.NewL1Signer(testPrivateKey, 137)
 	orderSigner := NewOrderSigner(
 		signer,
+		1,
 		137,
 		"0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
 		"0xC5d563A36AE78145C45a50134d48A1215220f80a",
@@ -145,6 +149,7 @@ func TestOrderSignerCreateSignedOrderWithExpiration(t *testing.T) {
 	signer, _ := auth.NewL1Signer(testPrivateKey, 137)
 	orderSigner := NewOrderSigner(
 		signer,
+		1,
 		137,
 		"0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
 		"0xC5d563A36AE78145C45a50134d48A1215220f80a",
@@ -175,6 +180,7 @@ func TestOrderSignerCreateSignedOrderWithNonce(t *testing.T) {
 	signer, _ := auth.NewL1Signer(testPrivateKey, 137)
 	orderSigner := NewOrderSigner(
 		signer,
+		1,
 		137,
 		"0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
 		"0xC5d563A36AE78145C45a50134d48A1215220f80a",
@@ -203,6 +209,7 @@ func TestOrderSignerCreateSignedOrderInvalidNonce(t *testing.T) {
 	signer, _ := auth.NewL1Signer(testPrivateKey, 137)
 	orderSigner := NewOrderSigner(
 		signer,
+		1,
 		137,
 		"0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
 		"0xC5d563A36AE78145C45a50134d48A1215220f80a",
@@ -229,6 +236,7 @@ func TestOrderSignerGetExchangeAddress(t *testing.T) {
 	negRiskExchange := "0xC5d563A36AE78145C45a50134d48A1215220f80a"
 	orderSigner := NewOrderSigner(
 		signer,
+		1,
 		137,
 		exchangeAddr,
 		negRiskExchange,
@@ -248,6 +256,7 @@ func TestOrderSignerGetNegRiskAdapter(t *testing.T) {
 	negRiskAdapter := "0xd91E80cF2E7be2e162c6513ceD06f1dD0dA35296"
 	orderSigner := NewOrderSigner(
 		signer,
+		1,
 		137,
 		"0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
 		"0xC5d563A36AE78145C45a50134d48A1215220f80a",
@@ -263,6 +272,7 @@ func TestOrderSignerGetSignerAddress(t *testing.T) {
 	signer, _ := auth.NewL1Signer(testPrivateKey, 137)
 	orderSigner := NewOrderSigner(
 		signer,
+		1,
 		137,
 		"0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
 		"0xC5d563A36AE78145C45a50134d48A1215220f80a",
@@ -291,6 +301,7 @@ func TestCalculateAmountsBuy(t *testing.T) {
 	signer, _ := auth.NewL1Signer(testPrivateKey, 137)
 	orderSigner := NewOrderSigner(
 		signer,
+		1,
 		137,
 		"0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
 		"0xC5d563A36AE78145C45a50134d48A1215220f80a",
@@ -325,6 +336,7 @@ func TestCalculateAmountsSell(t *testing.T) {
 	signer, _ := auth.NewL1Signer(testPrivateKey, 137)
 	orderSigner := NewOrderSigner(
 		signer,
+		1,
 		137,
 		"0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
 		"0xC5d563A36AE78145C45a50134d48A1215220f80a",
@@ -359,6 +371,7 @@ func TestOrderSignerDeterministicWithSameNonceAndSalt(t *testing.T) {
 	signer, _ := auth.NewL1Signer(testPrivateKey, 137)
 	orderSigner := NewOrderSigner(
 		signer,
+		1,
 		137,
 		"0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
 		"0xC5d563A36AE78145C45a50134d48A1215220f80a",

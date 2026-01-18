@@ -159,8 +159,6 @@ type CreateOrderRequest struct {
 	IsNegRisk bool `json:"-"`
 	// TickSize 用于价格/数量舍入（内部使用）
 	TickSize decimal.Decimal `json:"-"`
-	// SignatureType 指定签名类型（内部使用）
-	SignatureType auth.SignatureType `json:"-"`
 }
 
 // SignedOrder 已签名订单

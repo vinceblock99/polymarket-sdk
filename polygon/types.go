@@ -57,7 +57,7 @@ type Config struct {
 	SafeMultisendAddress    common.Address
 
 	// SignatureType (0=EOA, 1=Proxy, 2=Safe)
-	SignatureType int
+	//SignatureType int
 
 	// Chain ID (default: 137 for Polygon)
 	ChainID int64
@@ -80,8 +80,8 @@ func DefaultConfig() *Config {
 		ProxyInitCodeHash:       "d21df8dc65880a8606f09fe0ce3df9b8869287ab0b058be05aa9e8af6330a00b",
 		SafeInitCodeHash:        "2bce2127ff07fb632d16c8347c4ebf501f4841168bed00d9e6ef715ddb6fcecf",
 		SafeMultisendAddress:    common.HexToAddress("0xA238CBeb142c10Ef7Ad8442C6D1f9E89e07e7761"),
-		SignatureType:           1,
-		ChainID:                 137,
+		//SignatureType:           1,
+		ChainID: 137,
 	}
 }
 

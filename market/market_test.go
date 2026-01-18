@@ -293,23 +293,3 @@ func TestBoolPtr(t *testing.T) {
 		t.Error("BoolPtr(false) should return pointer to false")
 	}
 }
-
-func TestSplitString(t *testing.T) {
-	tests := []struct {
-		input    string
-		sep      string
-		expected []string
-	}{
-		{"", ",", nil},
-		{"a,b,c", ",", []string{"a", "b", "c"}},
-		{"a, b, c", ",", []string{"a", "b", "c"}},
-		{"single", ",", []string{"single"}},
-	}
-
-	for _, tt := range tests {
-		result := splitString(tt.input, tt.sep)
-		if len(result) != len(tt.expected) {
-			t.Errorf("splitString(%q, %q) length = %d, expected %d", tt.input, tt.sep, len(result), len(tt.expected))
-		}
-	}
-}

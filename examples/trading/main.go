@@ -13,7 +13,6 @@ import (
 	"github.com/shopspring/decimal"
 
 	polymarket "github.com/polymarket/go-sdk"
-	"github.com/polymarket/go-sdk/auth"
 	"github.com/polymarket/go-sdk/internal/config"
 	"github.com/polymarket/go-sdk/trading"
 )
@@ -28,7 +27,7 @@ func main() {
 	// 2. 创建 SDK (使用 EOA 私钥)
 	// 注意: Trading 模块的鉴权凭证(L2 API Key) 将由 L1 私钥自动衍生或创建，
 	sdkConfig := polymarket.DefaultConfig()
-	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, &cfg.Builder)
+	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
 	if err != nil {
 		log.Fatalf("创建 SDK 失败: %v", err)
 	}
@@ -201,18 +200,17 @@ func main() {
 	fmt.Printf("Fee Rate (bps): %d\n", feeRate)
 
 	orderReq := &trading.CreateOrderRequest{
-		TokenID:       yesTokenID,
-		Side:          trading.OrderSideBuy,
-		Price:         testPrice,
-		Size:          decimal.NewFromInt(10),
-		Type:          trading.OrderTypeGTC, // PostOnly 必须配合 GTC/GTD
-		FeeRateBps:    feeRate,
-		Nonce:         "0",
-		Funder:        cfg.ProxyWallet.Address,
-		PostOnly:      true, // 开启 PostOnly 防止 taker 成交
-		IsNegRisk:     negRisk,
-		TickSize:      tickSize.TickSize,
-		SignatureType: auth.SignatureType(cfg.EOA.SignatureType),
+		TokenID:    yesTokenID,
+		Side:       trading.OrderSideBuy,
+		Price:      testPrice,
+		Size:       decimal.NewFromInt(10),
+		Type:       trading.OrderTypeGTC, // PostOnly 必须配合 GTC/GTD
+		FeeRateBps: feeRate,
+		Nonce:      "0",
+		Funder:     cfg.ProxyWallet.Address,
+		PostOnly:   true, // 开启 PostOnly 防止 taker 成交
+		IsNegRisk:  negRisk,
+		TickSize:   tickSize.TickSize,
 	}
 
 	fmt.Printf("准备创建订单:\n")

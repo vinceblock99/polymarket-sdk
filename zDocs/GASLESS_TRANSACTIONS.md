@@ -10,6 +10,8 @@ Gasless 的本质是：**用户签名，Relayer 跑腿，Proxy Wallet 执行**�
 2.  **Relayer (Builder)**: 接收签名，验证 Builder API Key，然后将交易发送到区块链并**支付 Gas**。
 3.  **Proxy Wallet**: 接收链上交易，验证用户的签名无误后，执行操作 X (如 Split/Merge)。
 
+> **关键更新**: SDK 使用独立的 `BuilderSigner` (`auth/builder_signer.go`) 来生成符合 Relayer 要求的签名头 (`POLY_BUILDER_*`)，确保鉴权通过。
+
 ## 1.1 ProxyWallet / SafeWallet / NegRisk（简要）
 
 - **ProxyWallet vs SafeWallet**：是**钱包类型**，由 `signature_type` 决定（1=Proxy，2=Safe），影响签名与执行路径。
@@ -24,7 +26,7 @@ Gasless 的本质是：**用户签名，Relayer 跑腿，Proxy Wallet 执行**�
 
 ### 核心功能
 
-*   **Split (铸造)**: Proxy Wallet 将持有的 USDC 拆分为条件代币。
+*   **Split (铸造)**: Proxy Wallet 将持有的 USDC 拆分为条件代币 (YES + NO)。
 *   **Merge (销毁)**: Proxy Wallet 将持有的条件代币合并回 USDC。
 *   **Redeem (赎回)**: 市场结算后，Proxy Wallet 将获胜代币兑换回 USDC。
 
@@ -32,25 +34,40 @@ Gasless 的本质是：**用户签名，Relayer 跑腿，Proxy Wallet 执行**�
 
 SDK 封装了与 Relayer 交互的复杂性。你只需要配置 **Builder API Key**。
 
-| 操作 | Gasless 方法 | 说明 |
+| 操作 | 普通市场方法 | NegRisk 市场方法 |
 | :--- | :--- | :--- |
-| **Split** | `SplitPositionGasless` | 拆分 Proxy Wallet 里的 USDC |
-| **Merge** | `MergePositionGaslessWithTokens` | 合并 Proxy Wallet 里的 Token |
-| **Redeem** | `RedeemPositionGasless` | 赎回 Proxy Wallet 里的 Token |
+| **Split** | `SplitPositionGasless` | `SplitPositionGaslessNegRisk` |
+| **Merge** | `MergePositionGaslessWithTokens` | `MergePositionGaslessWithTokensNegRisk` |
+| **Redeem** | `RedeemPositionGasless` | `RedeemPositionGaslessNegRisk` |
 
-**使用示例**:
+### 快速开始
+
+#### 初始化
 
 ```go
-// 必须配置 Builder Credentials
 config := polygon.DefaultConfig()
+// 必须配置 Builder Credentials
 config.BuilderAPIKey = "..." 
+config.BuilderSecret = "..."
 // ...
 
+// 创建客户端 (自动使用 BuilderSigner)
 client, _ := polygon.NewRelayerClient(privateKey, config)
+```
 
-// 执行 Split (无需 POL)
-// 实际上是命令 Proxy Wallet 去执行 Split
+#### 调用示例
+
+```go
+// 1. Split (USDC -> Tokens)
 resp, err := client.SplitPositionGasless(conditionID, amount)
+
+// 2. Merge (Tokens -> USDC)
+// 需指定 Token ID
+resp, err := client.MergePositionGaslessWithTokens(conditionID, amount, yesID, noID)
+
+// 3. Redeem (Winning Tokens -> USDC)
+// 自动赎回 YES 和 NO
+resp, err := client.RedeemPositionGasless(conditionID)
 ```
 
 ## 3. 订单操作 (Order)
@@ -58,12 +75,12 @@ resp, err := client.SplitPositionGasless(conditionID, amount)
 订单操作（下单/撤单）主要发生在链下撮合引擎 (CLOB)。
 
 *   **挂单/撤单**: 纯链下签名消息，**天然无 Gas**。
-*   **成交**: 当订单被撮合时，Polymarket 的交易所合约会执行结算。Gas 费由交易所或对手方承担（对于 Taker 或者是系统），用户无需支付。
+*   **成交**: 撮合后由交易所合约执行结算，Gas 费由交易所或对手方承担。
 
-因此，`sdk.Trading` 模块的所有操作默认就是“Gasless”的，不需要额外的 Relayer 配置（只需要 Trading API Key）。
+因此，`sdk.Trading` 模块的操作不需要 Builder Key，只需要 Trading API Key。
 
 ## 4. 总结
 
 *   **Proxy Wallet** 是你的资产金库。
-*   **Builder/Relayer** 是帮你付 Gas 开启金库大门的钥匙。
+*   **Builder/Relayer** 是帮你付 Gas 开启金库大门的钥匙（使用 `BuilderSigner`）。
 *   **Gasless SDK** 帮你把这把钥匙用起来。

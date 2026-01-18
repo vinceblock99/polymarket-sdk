@@ -45,7 +45,7 @@ SDK 使用两套完全独立的凭证系统，分别对应不同的业务场景�
 | **对应模块** | `sdk.Trading` | `sdk.Polygon` |
 | **获取方式** | **自动衍生** (由 L1 私钥生成) | **手动获取** (Polymarket 网站设置) |
 | **服务端点** | `clob.polymarket.com` | `relayer-v2.polymarket.com` |
-| **配置要求** | 无需配置 (SDK 自动管理) | 需填入 `config.json` |
+| **鉴权实现** | `L2Signer` (标准 API 签名) | `BuilderSigner` (独立 HMAC 签名) |
 
 ### 2.2 详细说明
 
@@ -62,6 +62,7 @@ SDK 使用两套完全独立的凭证系统，分别对应不同的业务场景�
 *   **凭证**: Builder API Key/Secret/Passphrase。
 *   **作用**: 授权使用 Polymarket 的 Relayer 服务（即“跑腿服务”）。
 *   **机制**: 只有提供了有效的 Builder Key，Relayer 才会接受您的 Gasless 请求并代付 Gas。
+*   **实现**: SDK 内部使用 `@polymarket-sdk/auth/builder_signer.go` 生成包含 `POLY_BUILDER_API_KEY` 等专用 Header 的请求。
 *   **地址**: Builder 绑定的地址即为您的 Proxy Wallet 地址。
 *   **适用**: Split/Merge/Redeem 等涉及链上状态变更的操作。
 
@@ -109,7 +110,7 @@ config, _ := config.LoadConfig()
 sdk, _ := polymarket.NewSDK(sdkConfig, config.EOA.PrivateKey)
 
 // 3. 执行 Gasless Split (USDC -> YES/NO)
-// 流程: EOA 签名 -> 发送给 Relayer (验证 Builder Key) -> Relayer 上链 -> Proxy Wallet 执行
+// 流程: EOA 签名 -> 发送给 Relayer (使用 BuilderSigner 鉴权) -> Relayer 上链 -> Proxy Wallet 执行
 sdk.Polygon.SplitPositionGasless(ctx, conditionID, amount)
 ```
 

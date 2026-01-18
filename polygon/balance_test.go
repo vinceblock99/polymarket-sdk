@@ -215,7 +215,7 @@ func TestEstimateGasSavings(t *testing.T) {
 	// In a real test, you'd use a mock RPC or skip this test
 	t.Skip("Skipping gas savings test - requires live RPC connection")
 
-	client, err := NewRelayerClient(testPrivateKey, config)
+	client, err := NewRelayerClient(testPrivateKey, 1, config)
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -248,7 +248,7 @@ func TestGetGasSavingsUSD(t *testing.T) {
 
 	t.Skip("Skipping USD savings test - requires live RPC connection")
 
-	client, err := NewRelayerClient(testPrivateKey, config)
+	client, err := NewRelayerClient(testPrivateKey, 1, config)
 	require.NoError(t, err)
 
 	polPrice := 0.50 // $0.50 per POL

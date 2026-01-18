@@ -16,7 +16,7 @@ import (
 
 const (
 	// TODO: set the market slug you want to redeem
-	MarketSlug = "btc-updown-15m-1767882600"
+	MarketSlug = "btc-updown-15m-1768761000"
 )
 
 func main() {
@@ -47,7 +47,7 @@ func main() {
 	fmt.Printf("  Builder passphrase length: %d\n", len(cfg.Builder.Passphrase))
 
 	sdkConfig := polymarket.DefaultConfig()
-	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, &cfg.Builder)
+	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
 	if err != nil {
 		log.Fatalf("failed to create SDK: %v", err)
 	}

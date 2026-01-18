@@ -31,6 +31,7 @@ type RelayerClient struct {
 	config        *Config
 	client        *ethclient.Client
 	privateKey    *ecdsa.PrivateKey
+	signatureType auth.SignatureType
 	address       common.Address
 	chainID       *big.Int
 	httpClient    *http.Client
@@ -43,6 +44,7 @@ const (
 	relayerStateMined     = "STATE_MINED"
 	relayerStateConfirmed = "STATE_CONFIRMED"
 	relayerStateFailed    = "STATE_FAILED"
+	relayerStateInvalid   = "STATE_INVALID"
 )
 
 type relayPayload struct {
@@ -61,6 +63,7 @@ type relayerTransaction struct {
 	TransactionID   string `json:"transactionID"`
 	State           string `json:"state"`
 	TransactionHash string `json:"transactionHash"`
+	ErrorMessage    string `json:"errorMessage"`
 }
 
 type proxyCall struct {
@@ -83,7 +86,7 @@ const (
 )
 
 // NewRelayerClient creates a new Relayer-backed Polygon client
-func NewRelayerClient(privateKey string, config *Config) (*RelayerClient, error) {
+func NewRelayerClient(privateKey string, signatureType auth.SignatureType, config *Config) (*RelayerClient, error) {
 	if config == nil {
 		config = DefaultConfig()
 	}
@@ -131,9 +134,7 @@ func NewRelayerClient(privateKey string, config *Config) (*RelayerClient, error)
 	if config.BuilderAddress == "" || config.BuilderAPIKey == "" || config.BuilderSecret == "" || config.BuilderPassphrase == "" {
 		return nil, fmt.Errorf("builder credentials are required for gasless relayer access")
 	}
-	if config.SignatureType == 0 {
-		config.SignatureType = 1 // default to Proxy
-	}
+
 	builderSigner := auth.NewBuilderSigner(&auth.Credentials{
 		APIKey:     config.BuilderAPIKey,
 		Secret:     config.BuilderSecret,
@@ -141,7 +142,8 @@ func NewRelayerClient(privateKey string, config *Config) (*RelayerClient, error)
 	})
 
 	proxyWallet := common.HexToAddress(config.BuilderAddress)
-	if config.SignatureType == 2 {
+	isSafe := signatureType == auth.SignatureTypePolyGnosisSafe
+	if isSafe {
 		safeAddr, err := deriveSafeWallet(address, config.SafeProxyFactoryAddress, config.SafeInitCodeHash)
 		if err != nil {
 			return nil, err
@@ -149,16 +151,49 @@ func NewRelayerClient(privateKey string, config *Config) (*RelayerClient, error)
 		proxyWallet = safeAddr
 	}
 
-	return &RelayerClient{
+	relayerClient := &RelayerClient{
 		config:        config,
 		client:        client,
 		privateKey:    key,
+		signatureType: signatureType,
 		address:       address,
 		chainID:       chainID,
 		httpClient:    &http.Client{},
 		proxyWallet:   proxyWallet,
 		builderSigner: builderSigner,
-	}, nil
+	}
+
+	if isSafe {
+		if err := relayerClient.ensureSafeDeployed(); err != nil {
+			return nil, err
+		}
+	}
+
+	return relayerClient, nil
+}
+
+func (c *RelayerClient) ensureSafeDeployed() error {
+	deployed, err := c.isProxyWalletDeployed(c.proxyWallet.Hex())
+	if err != nil {
+		return err
+	}
+	if deployed {
+		return nil
+	}
+
+	txID, err := c.deployProxyWallet()
+	if err != nil {
+		if strings.Contains(err.Error(), "already deployed") {
+			return nil
+		}
+		return err
+	}
+	if txID == "" {
+		return nil
+	}
+
+	_, err = c.pollRelayerTransaction(txID, 100, 2*time.Second)
+	return err
 }
 
 // executeGaslessTransaction executes a gasless transaction through Polymarket Relayer
@@ -166,7 +201,7 @@ func (c *RelayerClient) executeGaslessTransaction(to common.Address, data []byte
 	// Build relay transaction
 	var relayRequest *RelaySubmitRequest
 	var err error
-	if c.config.SignatureType == 2 {
+	if c.signatureType == auth.SignatureTypePolyGnosisSafe {
 		relayRequest, err = c.buildSafeRelayTransaction(to, data, metadata)
 	} else {
 		relayRequest, err = c.buildProxyRelayTransaction(to, data, metadata)
@@ -367,7 +402,7 @@ func (c *RelayerClient) buildSafeRelayTransaction(to common.Address, data []byte
 	sigParams := map[string]interface{}{
 		"gasPrice":       "0",
 		"operation":      strconv.Itoa(int(aggregateTx.Operation)),
-		"safeTxGas":      "0",
+		"safeTxnGas":     "0",
 		"baseGas":        "0",
 		"gasToken":       common.Address{}.Hex(),
 		"refundReceiver": common.Address{}.Hex(),
@@ -427,55 +462,57 @@ func (c *RelayerClient) createSafeMultisendTransaction(txns []safeCall) (*safeCa
 }
 
 func (c *RelayerClient) createSafeStructHash(safeAddr common.Address, tx *safeCall, nonce string) (common.Hash, error) {
-	chainID := math.HexOrDecimal256(*c.chainID)
-	domain := apitypes.TypedDataDomain{
-		ChainId:           &chainID,
-		VerifyingContract: safeAddr.Hex(),
-	}
-
-	types := apitypes.Types{
-		"EIP712Domain": []apitypes.Type{
-			{Name: "chainId", Type: "uint256"},
-			{Name: "verifyingContract", Type: "address"},
-		},
-		"SafeTx": []apitypes.Type{
-			{Name: "to", Type: "address"},
-			{Name: "value", Type: "uint256"},
-			{Name: "data", Type: "bytes"},
-			{Name: "operation", Type: "uint8"},
-			{Name: "safeTxGas", Type: "uint256"},
-			{Name: "baseGas", Type: "uint256"},
-			{Name: "gasPrice", Type: "uint256"},
-			{Name: "gasToken", Type: "address"},
-			{Name: "refundReceiver", Type: "address"},
-			{Name: "nonce", Type: "uint256"},
-		},
-	}
-
-	message := apitypes.TypedDataMessage{
-		"to":             tx.To.Hex(),
-		"value":          tx.Value.String(),
-		"data":           hexutil.Encode(tx.Data),
-		"operation":      tx.Operation,
-		"safeTxGas":      "0",
-		"baseGas":        "0",
-		"gasPrice":       "0",
-		"gasToken":       common.Address{}.Hex(),
-		"refundReceiver": common.Address{}.Hex(),
-		"nonce":          nonce,
-	}
-
-	typed := apitypes.TypedData{
-		Types:       types,
-		PrimaryType: "SafeTx",
-		Domain:      domain,
-		Message:     message,
-	}
-	_, hash, err := apitypes.TypedDataAndHash(typed)
+	// Prefer the on-chain Safe getTransactionHash for exact compatibility with Safe contracts.
+	// This avoids subtle mismatches in EIP-712 encoding across libraries.
+	hash, err := c.getSafeTransactionHash(safeAddr, tx, nonce)
 	if err != nil {
 		return common.Hash{}, err
 	}
-	return common.HexToHash(hash), nil
+	return hash, nil
+}
+
+func (c *RelayerClient) getSafeTransactionHash(safeAddr common.Address, tx *safeCall, nonce string) (common.Hash, error) {
+	nonceInt, ok := new(big.Int).SetString(nonce, 10)
+	if !ok {
+		return common.Hash{}, fmt.Errorf("invalid safe nonce: %s", nonce)
+	}
+
+	safeABI := `[{"inputs":[{"name":"to","type":"address"},{"name":"value","type":"uint256"},{"name":"data","type":"bytes"},{"name":"operation","type":"uint8"},{"name":"safeTxGas","type":"uint256"},{"name":"baseGas","type":"uint256"},{"name":"gasPrice","type":"uint256"},{"name":"gasToken","type":"address"},{"name":"refundReceiver","type":"address"},{"name":"_nonce","type":"uint256"}],"name":"getTransactionHash","outputs":[{"name":"","type":"bytes32"}],"stateMutability":"view","type":"function"}]`
+	parsed, err := abi.JSON(strings.NewReader(safeABI))
+	if err != nil {
+		return common.Hash{}, err
+	}
+
+	callData, err := parsed.Pack(
+		"getTransactionHash",
+		tx.To,
+		tx.Value,
+		tx.Data,
+		uint8(tx.Operation),
+		big.NewInt(0),
+		big.NewInt(0),
+		big.NewInt(0),
+		common.Address{},
+		common.Address{},
+		nonceInt,
+	)
+	if err != nil {
+		return common.Hash{}, err
+	}
+
+	result, err := c.client.CallContract(context.Background(), ethereum.CallMsg{
+		To:   &safeAddr,
+		Data: callData,
+	}, nil)
+	if err != nil {
+		return common.Hash{}, fmt.Errorf("failed to call Safe getTransactionHash: %w", err)
+	}
+
+	var hash [32]byte
+	if err := parsed.UnpackIntoInterface(&hash, "getTransactionHash", result); err != nil {
+		return common.Hash{}, err
+	}
+	return common.BytesToHash(hash[:]), nil
 }
 
 func packSafeSignature(sigHex string) (string, error) {
@@ -665,8 +702,8 @@ func (c *RelayerClient) pollRelayerTransaction(transactionID string, maxPolls in
 		if err != nil {
 			return nil, err
 		}
-		if tx.State == relayerStateFailed {
-			return tx, fmt.Errorf("relayer transaction failed: %s", tx.TransactionID)
+		if tx.State == relayerStateFailed || tx.State == relayerStateInvalid {
+			return tx, fmt.Errorf("relayer transaction failed: %s (state: %s, error: %s)", tx.TransactionID, tx.State, tx.ErrorMessage)
 		}
 		if tx.State == relayerStateMined || tx.State == relayerStateConfirmed {
 			return tx, nil
@@ -697,4 +734,144 @@ func (c *RelayerClient) getRelayerTransaction(transactionID string) (*relayerTra
 		return nil, fmt.Errorf("relayer transaction not found: %s", transactionID)
 	}
 	return &result[0], nil
+}
+
+type getDeployedResponse struct {
+	Deployed bool `json:"deployed"`
+}
+
+const safeFactoryName = "Polymarket Contract Proxy Factory"
+
+// IsProxyWalletDeployed checks if the proxy wallet is deployed on the Relayer
+func (c *RelayerClient) isProxyWalletDeployed(proxyAddress string) (bool, error) {
+	url := fmt.Sprintf("%s/deployed?address=%s", c.config.RelayerURL, proxyAddress)
+	resp, err := c.httpClient.Get(url)
+	if err == nil {
+		defer resp.Body.Close()
+
+		if resp.StatusCode == http.StatusOK {
+			var result getDeployedResponse
+			if err := json.NewDecoder(resp.Body).Decode(&result); err == nil {
+				return result.Deployed, nil
+			}
+		}
+	}
+
+	// Fallback to RPC if relayer endpoint is unavailable or returns unexpected response.
+	addr := common.HexToAddress(proxyAddress)
+	code, rpcErr := c.client.CodeAt(context.Background(), addr, nil)
+	if rpcErr != nil {
+		if err != nil {
+			return false, fmt.Errorf("failed to check proxy wallet deployment (relayer: %v, rpc: %w)", err, rpcErr)
+		}
+		if resp != nil {
+			body, _ := io.ReadAll(resp.Body)
+			return false, fmt.Errorf("failed to check proxy wallet deployment (relayer status %d: %s, rpc: %w)", resp.StatusCode, string(body), rpcErr)
+		}
+		return false, fmt.Errorf("failed to check proxy wallet deployment via rpc: %w", rpcErr)
+	}
+	return len(code) > 0, nil
+}
+
+// DeployProxyWallet deploys the proxy wallet (Safe, signature_type=2) via Relayer
+func (c *RelayerClient) deployProxyWallet() (string, error) {
+	if c.signatureType != auth.SignatureTypePolyGnosisSafe {
+		return "", nil
+	}
+
+	isDeployed, err := c.isProxyWalletDeployed(c.proxyWallet.Hex())
+	if err != nil {
+		return "", err
+	}
+	if isDeployed {
+		return "", fmt.Errorf("proxy wallet already deployed")
+	}
+
+	safeFactory := c.config.SafeProxyFactoryAddress
+	paymentToken := common.HexToAddress("0x0000000000000000000000000000000000000000")
+	payment := big.NewInt(0)
+	paymentReceiver := common.HexToAddress("0x0000000000000000000000000000000000000000")
+
+	chainID := math.HexOrDecimal256(*c.chainID)
+	domain := apitypes.TypedDataDomain{
+		Name:              safeFactoryName,
+		ChainId:           &chainID,
+		VerifyingContract: safeFactory.Hex(),
+	}
+
+	types := apitypes.Types{
+		"EIP712Domain": []apitypes.Type{
+			{Name: "name", Type: "string"},
+			{Name: "chainId", Type: "uint256"},
+			{Name: "verifyingContract", Type: "address"},
+		},
+		"CreateProxy": []apitypes.Type{
+			{Name: "paymentToken", Type: "address"},
+			{Name: "payment", Type: "uint256"},
+			{Name: "paymentReceiver", Type: "address"},
+		},
+	}
+
+	message := apitypes.TypedDataMessage{
+		"paymentToken":    paymentToken.Hex(),
+		"payment":         hexutil.EncodeBig(payment),
+		"paymentReceiver": paymentReceiver.Hex(),
+	}
+
+	typedData := apitypes.TypedData{
+		Types:       types,
+		PrimaryType: "CreateProxy",
+		Domain:      domain,
+		Message:     message,
+	}
+
+	domainSeparator, err := typedData.HashStruct("EIP712Domain", typedData.Domain.Map())
+	if err != nil {
+		return "", fmt.Errorf("failed to hash domain: %w", err)
+	}
+	typedDataHash, err := typedData.HashStruct(typedData.PrimaryType, typedData.Message)
+	if err != nil {
+		return "", fmt.Errorf("failed to hash message: %w", err)
+	}
+	rawData := []byte(fmt.Sprintf("\x19\x01%s%s", string(domainSeparator), string(typedDataHash)))
+	hash := crypto.Keccak256(rawData)
+
+	signatureBytes, err := crypto.Sign(hash, c.privateKey)
+	if err != nil {
+		return "", fmt.Errorf("failed to sign deploy request: %w", err)
+	}
+	if signatureBytes[64] < 27 {
+		signatureBytes[64] += 27
+	}
+	signature := "0x" + hex.EncodeToString(signatureBytes)
+
+	sigParams := map[string]interface{}{
+		"paymentToken":    paymentToken.Hex(),
+		"payment":         "0",
+		"paymentReceiver": paymentReceiver.Hex(),
+	}
+
+	// Deploy transactions for Safe are of type SAFE_CREATE (which Relayer usually handles via /submit)
+	// OR if using the specialized /deploy endpoint (not yet fully standard in this SDK, but we check if it exists)
+	// The user log showed a 404 on checking deployment, which uses /wallet/deployed.
+	// If the user wants to deploy, they might need to use the RelayClient.deploy() approach from the TS SDK.
+	// The TS SDK uses POST /submit with Type SAFE-CREATE.
+	// We are constructing that here.
+
+	req := &RelaySubmitRequest{
+		From:            c.address.Hex(),
+		To:              safeFactory.Hex(),
+		ProxyWallet:     c.proxyWallet.Hex(),
+		Data:            "0x",
+		Signature:       signature,
+		SignatureParams: sigParams,
+		Type:            "SAFE-CREATE",
+	}
+
+	resp, err := c.submitToRelay(req)
+	if err != nil {
+		return "", err
+	}
+
+	return resp.TransactionID, nil
 }

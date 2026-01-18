@@ -68,7 +68,7 @@ func TestNewRelayerClient(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			client, err := NewRelayerClient(testPrivateKey, tt.config)
+			client, err := NewRelayerClient(testPrivateKey, 1, tt.config)
 
 			if tt.wantErr {
 				assert.Error(t, err)
@@ -150,7 +150,7 @@ func TestGetRelayPayload(t *testing.T) {
 			config := testBuilderConfig()
 			config.RelayerURL = server.URL
 
-			client, err := NewRelayerClient(testPrivateKey, config)
+			client, err := NewRelayerClient(testPrivateKey, 1, config)
 			require.NoError(t, err)
 
 			// Test payload retrieval
@@ -183,7 +183,7 @@ func TestBuildProxyRelayTransaction(t *testing.T) {
 	config := testBuilderConfig()
 	config.RelayerURL = server.URL
 
-	client, err := NewRelayerClient(testPrivateKey, config)
+	client, err := NewRelayerClient(testPrivateKey, 1, config)
 	require.NoError(t, err)
 
 	// Test data
@@ -267,7 +267,7 @@ func TestSubmitToRelay(t *testing.T) {
 			config := testBuilderConfig()
 			config.RelayerURL = server.URL
 
-			client, err := NewRelayerClient(testPrivateKey, config)
+			client, err := NewRelayerClient(testPrivateKey, 1, config)
 			require.NoError(t, err)
 
 			// Test submission
@@ -298,7 +298,7 @@ func TestSplitPositionGaslessValidation(t *testing.T) {
 	config := testBuilderConfig()
 
 	// Create a client (will fail to connect, but that's OK for validation tests)
-	client, _ := NewRelayerClient(testPrivateKey, config)
+	client, _ := NewRelayerClient(testPrivateKey, 1, config)
 
 	tests := []struct {
 		name        string
@@ -352,7 +352,7 @@ func TestCreateProxyStruct(t *testing.T) {
 	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	config := testBuilderConfig()
 
-	client, err := NewRelayerClient(testPrivateKey, config)
+	client, err := NewRelayerClient(testPrivateKey, 1, config)
 	require.NoError(t, err)
 
 	// Test struct creation
@@ -387,7 +387,7 @@ func BenchmarkBuildProxyRelayTransaction(b *testing.B) {
 	config := testBuilderConfig()
 	config.RelayerURL = server.URL
 
-	client, _ := NewRelayerClient(testPrivateKey, config)
+	client, _ := NewRelayerClient(testPrivateKey, 1, config)
 
 	toAddress := common.HexToAddress("0x4D97DCd97eC945f40cF65F87097ACe5EA0476045")
 	testData := []byte{0x01, 0x02, 0x03, 0x04}
@@ -410,7 +410,7 @@ func BenchmarkGetRelayPayload(b *testing.B) {
 	config := testBuilderConfig()
 	config.RelayerURL = server.URL
 
-	client, _ := NewRelayerClient(testPrivateKey, config)
+	client, _ := NewRelayerClient(testPrivateKey, 1, config)
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

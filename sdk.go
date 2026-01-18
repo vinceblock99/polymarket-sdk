@@ -28,7 +28,7 @@ type SDK struct {
 }
 
 // NewSDK 创建完整 SDK 实例（需要私钥）
-func NewSDK(config *Config, privateKey string, builder *config.BuilderConfig) (*SDK, error) {
+func NewSDK(config *Config, privateKey string, signatureType int, builder *config.BuilderConfig) (*SDK, error) {
 	if config == nil {
 		config = DefaultConfig()
 	}
@@ -74,6 +74,7 @@ func NewSDK(config *Config, privateKey string, builder *config.BuilderConfig) (*
 		NegRiskExchangeAddress: config.NegRiskCTFExchangeAddress,
 		NegRiskAdapterAddress:  config.NegRiskAdapterAddress,
 		CollateralAddress:      config.CollateralAddress,
+		SignatureType:          auth.SignatureType(signatureType),
 	}
 	tradingClient, err := trading.NewTradingClient(tradingConfig, privateKey)
 	if err != nil {
@@ -97,7 +98,7 @@ func NewSDK(config *Config, privateKey string, builder *config.BuilderConfig) (*
 		polygonConfig.BuilderSecret = builder.Secret
 		polygonConfig.BuilderPassphrase = builder.Passphrase
 
-		polygonClient, err = polygon.NewRelayerClient(privateKey, polygonConfig)
+		polygonClient, err = polygon.NewRelayerClient(privateKey, auth.SignatureType(signatureType), polygonConfig)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create Gasless Polygon client: %w", err)
 		}
@@ -151,8 +152,8 @@ func NewPublicSDK(config *Config) *SDK {
 }
 
 // NewTradingSDK 创建带交易功能的 SDK（需要私钥和凭证）
-func NewTradingSDK(config *Config, privateKey string, creds *auth.Credentials) (*SDK, error) {
-	sdk, err := NewSDK(config, privateKey, nil)
+func NewTradingSDK(config *Config, privateKey string, signatureType int, creds *auth.Credentials) (*SDK, error) {
+	sdk, err := NewSDK(config, privateKey, signatureType, nil)
 	if err != nil {
 		return nil, err
 	}

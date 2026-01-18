@@ -13,7 +13,6 @@ import (
 	"github.com/shopspring/decimal"
 
 	polymarket "github.com/polymarket/go-sdk"
-	"github.com/polymarket/go-sdk/auth"
 	"github.com/polymarket/go-sdk/internal/config"
 	"github.com/polymarket/go-sdk/market"
 	"github.com/polymarket/go-sdk/polygon"
@@ -22,7 +21,7 @@ import (
 
 const (
 	// Bitcoin Up or Down 15m 配置
-	BaseSlug    = "btc-updown-15m-1768747500"
+	BaseSlug    = "btc-updown-15m-1768760100"
 	StepSeconds = int64(900) // 15 分钟 = 900 秒
 )
 
@@ -44,11 +43,16 @@ func main() {
 	// 2. 创建 SDK
 	fmt.Println("=== 初始化 SDK ===")
 	sdkConfig := polymarket.DefaultConfig()
-	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, &cfg.Builder)
+	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
 	if err != nil {
 		log.Fatalf("创建 SDK 失败: %v", err)
 	}
 	defer sdk.Close()
+
+	relayerClient, ok := sdk.Polygon.(*polygon.RelayerClient)
+	if !ok {
+		log.Fatal("Polygon client is not RelayerClient")
+	}
 
 	fmt.Printf("钱包地址: %s\n", sdk.GetAddress())
 
@@ -119,6 +123,8 @@ func main() {
 
 	fmt.Printf("\n市场问题: %s\n", selectedMarket.Question)
 	fmt.Printf("Condition ID: %s\n", selectedMarket.ConditionID)
+	fmt.Printf("市场 Slug ID: %s\n", selectedMarket.Slug)
+
 	if selectedMarket.Liquidity != "" {
 		fmt.Printf("流动性: %s USDC\n", selectedMarket.Liquidity)
 	} else if selectedMarket.LiquidityNum > 0 {
@@ -216,24 +222,19 @@ func main() {
 		noBuyPrice = maxPrice
 	}
 
-	// 配置 Proxy Wallet（如果有的话）
-	funder := cfg.ProxyWallet.Address
-	signatureType := auth.SignatureType(cfg.EOA.SignatureType)
-
 	// === 步骤 1: 买入 YES 并等待成交 ===
 	fmt.Println("\n--- 步骤 1: 买入 YES ---")
 	yesOrder := &trading.CreateOrderRequest{
-		TokenID:       yesTokenID,
-		Side:          trading.OrderSideBuy,
-		Price:         yesBuyPrice,
-		Size:          tradeSize,
-		Type:          trading.OrderTypeGTC,
-		FeeRateBps:    yesFeeRate,
-		Nonce:         "0",
-		IsNegRisk:     yesNegRisk,
-		TickSize:      yesTickSize.TickSize,
-		Funder:        funder,
-		SignatureType: signatureType,
+		TokenID:    yesTokenID,
+		Side:       trading.OrderSideBuy,
+		Price:      yesBuyPrice,
+		Size:       tradeSize,
+		Type:       trading.OrderTypeGTC,
+		FeeRateBps: yesFeeRate,
+		Nonce:      "0",
+		IsNegRisk:  yesNegRisk,
+		TickSize:   yesTickSize.TickSize,
+		Funder:     cfg.ProxyWallet.Address,
 	}
 
 	fmt.Printf("YES 买单: %s @ %s\n", tradeSize.String(), yesBuyPrice.String())
@@ -271,17 +272,16 @@ func main() {
 	}
 
 	noOrder := &trading.CreateOrderRequest{
-		TokenID:       noTokenID,
-		Side:          trading.OrderSideBuy,
-		Price:         noBuyPrice,
-		Size:          tradeSize,
-		Type:          trading.OrderTypeGTC,
-		FeeRateBps:    noFeeRate,
-		Nonce:         "0",
-		IsNegRisk:     noNegRisk,
-		TickSize:      noTickSize.TickSize,
-		Funder:        funder,
-		SignatureType: signatureType,
+		TokenID:    noTokenID,
+		Side:       trading.OrderSideBuy,
+		Price:      noBuyPrice,
+		Size:       tradeSize,
+		Type:       trading.OrderTypeGTC,
+		FeeRateBps: noFeeRate,
+		Nonce:      "0",
+		IsNegRisk:  noNegRisk,
+		TickSize:   noTickSize.TickSize,
+		Funder:     cfg.ProxyWallet.Address,
 	}
 
 	fmt.Printf("NO 买单: %s @ %s\n", tradeSize.String(), noBuyPrice.String())
@@ -342,7 +342,7 @@ func main() {
 	fmt.Printf("Merge 数量: %s\n", formatBalance(mergeAmount, 6))
 	fmt.Printf("Condition ID: %s\n", conditionID.Hex())
 
-	relayerClient, ok := sdk.Polygon.(*polygon.RelayerClient)
+	relayerClient, ok = sdk.Polygon.(*polygon.RelayerClient)
 	if !ok {
 		log.Fatal("Polygon 客户端不是 Gasless 模式")
 	}
@@ -362,7 +362,6 @@ func main() {
 	fmt.Printf("\n✓ Merge 成功!\n")
 	fmt.Printf("  交易哈希: %s\n", response.TxHash.Hex())
 	fmt.Printf("  Gas 使用: %d (由 Polymarket 支付)\n", response.GasUsed)
-	fmt.Printf("  区块高度: %d\n", response.BlockNumber)
 	fmt.Printf("  执行时间: %.2f 秒\n", duration.Seconds())
 
 	// 11. 验证 Merge 结果
