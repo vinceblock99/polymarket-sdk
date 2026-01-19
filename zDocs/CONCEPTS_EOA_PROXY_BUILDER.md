@@ -62,6 +62,17 @@ graph LR
     style Proxy fill:#fff9c4,stroke:#fbc02d
     style Builder fill:#e8f5e9,stroke:#2e7d32
 ```
+### Daily Relayer Txn Limit - 每日中继器 TXN 限制	
+* **Unverified 未验证**: 100/day	
+* **Verified 已验证**: 1,500/day	
+* **Partner 合伙人**: Unlimited
+
+### How to upgrade:
+* [Builder Tiers](https://docs.polymarket.com/developers/builders/builder-tiers)
+* 请提供您的 Builder API 密钥、使用场景、预期量及相关信息（app、docs、X profile）与我们联系。
+* **Contact 联系方式**: builder@polymarket.com
+
+* 
 
 ## 4. 常见误区修正
 
