@@ -99,4 +99,4 @@ Passphrase: mypassphrase
 
 ## 相关文档
 
-- [认证体系详解](../../zDocs/AUTH_AND_METHODS.md) - **必读：理解两种 API Key 的区别**
+- [认证体系详解](../../../zDocs/AUTH_AND_METHODS.md) - **必读：理解两种 API Key 的区别**

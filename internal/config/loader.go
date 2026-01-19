@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 )
 
-// Config 定义配置结构
-type Config struct {
+// AccountConfig 定义配置结构
+type AccountConfig struct {
 	EOA         EOAConfig         `json:"eoa"`
 	ProxyWallet ProxyWalletConfig `json:"proxy_wallet"`
 	Builder     BuilderConfig     `json:"builder"`
@@ -33,8 +33,8 @@ type BuilderConfig struct {
 
 // LoadConfig 加载配置文件
 // 默认从 confidential/config.json 加载，也可传入自定义路径
-func LoadConfig(path ...string) (*Config, error) {
-	configPath := "confidential/config.json"
+func LoadConfig(path ...string) (*AccountConfig, error) {
+	configPath := "./apps/confidential/config.json"
 	if len(path) > 0 {
 		configPath = path[0]
 	}
@@ -65,7 +65,7 @@ func LoadConfig(path ...string) (*Config, error) {
 		return nil, fmt.Errorf("failed to read config file: %w", err)
 	}
 
-	var cfg Config
+	var cfg AccountConfig
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse config file: %w", err)
 	}

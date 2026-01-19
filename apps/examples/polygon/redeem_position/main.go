@@ -38,7 +38,7 @@ func main() {
 		log.Fatal("builder credentials are required in confidential/config.json")
 	}
 
-	fmt.Println("Config check:")
+	fmt.Println("AccountConfig check:")
 	fmt.Printf("  EOA address: %s\n", cfg.EOA.Address)
 	fmt.Printf("  Proxy wallet: %s\n", cfg.ProxyWallet.Address)
 	fmt.Printf("  Builder address: %s\n", cfg.Builder.Address)
