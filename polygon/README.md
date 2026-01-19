@@ -26,372 +26,142 @@ Polygon 模块提供直接与 Polygon 链上 CTF Exchange 智能合约交互的�
    - USDC (ERC-20)
    - 条件代币 (ERC-1155)
 
-### Gasless 模式 ⭐
+### 交易模式与 Gasless ⭐
 
-- **无需 POL**: 只需要 USDC 即可操作
-- **零 Gas 费**: Polymarket Builder 代付 gas
-- **节省成本**: 每笔交易节省 $0.01 - $0.05
-- **高频友好**: 适合做市和套利策略
+本模块核心优势是支持 **Gasless (免 Gas)** 交易。
+
+- **原理**：用户签名 → Relayer 代付 Gas 上链 → Proxy Wallet 执行。
+- **费用**：Gas 费由 Polymarket 承担，用户只需持有 USDC。
+- **钱包类型**（配置 `signature_type`）：
+    - `1` = **Proxy Wallet** (Magic/Email 用户，默认)
+    - `2` = **Safe Wallet** (MetaMask/Gnosis Safe 用户)
+- **市场类型**：
+    - **普通市场**：直接调用 Split/Merge/Redeem。
+    - **NegRisk 市场**：调用带 `*NegRisk` 后缀的方法（底层走 `NegRiskAdapter` 合约）。
+
+> **结论**：钱包类型与 NegRisk 是两个独立维度，可任意组合。
 
 ## 快速开始
 
 ### 安装
 
-```go
+```bash
 go get github.com/polymarket/go-sdk
 ```
 
-### 基本使用
+### 初始化 (Gasless 模式)
 
 ```go
 package main
 
 import (
-    "context"
-    "log"
     "math/big"
-
-    "github.com/polymarket/go-sdk"
+    "github.com/polymarket/go-sdk/polygon"
     "github.com/ethereum/go-ethereum/common"
 )
 
 func main() {
-    privateKey := "your-private-key"
-
-    // 创建 SDK (默认启用 Gasless)
-    sdk, err := polymarket.NewSDK(nil, privateKey)
-    if err != nil {
-        log.Fatal(err)
+    // 1. 配置 Builder API Key (必须)
+    config := polygon.DefaultConfig()
+    config.BuilderConfig = &polygon.BuilderConfig{
+        Address:    "0xProxyWalletAddress...", // 通常是你的 Proxy Wallet 地址
+        APIKey:     "your-builder-api-key",
+        Secret:     "your-builder-secret",
+        Passphrase: "your-builder-passphrase",
     }
-    defer sdk.Close()
 
-    ctx := context.Background()
-
-    // 查询 USDC 余额
-    address := common.HexToAddress(sdk.GetAddress())
-    balance, _ := sdk.Polygon.GetUSDCBalance(address)
-    log.Printf("USDC 余额: %s", formatUSDC(balance))
-
-    // Split: 1 USDC → 1 YES + 1 NO
-    conditionID := common.HexToHash("0x...")
-    amount := big.NewInt(1000000) // 1.0 USDC (6 decimals)
-
-    receipt, err := sdk.Polygon.SplitPosition(conditionID, amount)
-    if err != nil {
-        log.Fatal(err)
-    }
-    log.Printf("Split 成功: %s", receipt.TxHash.Hex())
+    // 2. 创建 Relayer 客户端
+    // privateKey: 你的 EOA 私钥 (用于签名)
+    client, err := polygon.NewRelayerClient("your-private-key-hex", config)
+    if err != nil { panic(err) }
+    
+    // ... 开始操作
 }
 ```
 
 ## API 参考
 
-### Client Interface
+### 1. Split Position (USDC → Tokens)
+
+将 USDC 拆分为等量的 YES 和 NO 代币。
 
 ```go
-type Client interface {
-    // Split/Merge/Redeem
-    SplitPosition(conditionID common.Hash, amount *big.Int) (*types.Receipt, error)
-    MergePosition(conditionID common.Hash, amount *big.Int) (*types.Receipt, error)
-    RedeemPosition(conditionID common.Hash, indexSets []*big.Int) (*types.Receipt, error)
-
-    // Gasless 模式
-    SplitPositionGasless(conditionID common.Hash, amount *big.Int) (*GaslessResponse, error)
-    MergePositionGasless(conditionID common.Hash, amount *big.Int) (*GaslessResponse, error)
-
-    // 余额查询
-    GetPOLBalance() (*big.Int, error)
-    GetUSDCBalance(address common.Address) (*big.Int, error)
-    GetTokenBalance(tokenID *big.Int, address common.Address) (*big.Int, error)
-
-    // Approval
-    ApproveUSDC(spender common.Address, amount *big.Int) (*types.Receipt, error)
-    GetUSDCAllowance(owner, spender common.Address) (*big.Int, error)
-}
-```
-
-### 创建客户端
-
-#### 方式 1: 使用 SDK (推荐)
-
-```go
-// 默认启用 Gasless
-sdk, _ := polymarket.NewSDK(nil, privateKey)
-sdk.Polygon.SplitPosition(...)
-
-// 禁用 Gasless
-config := polymarket.DefaultConfig()
-config.UseGasless = false
-sdk, _ := polymarket.NewSDK(config, privateKey)
-```
-
-#### 方式 2: 直接创建
-
-```go
-import "github.com/polymarket/go-sdk/polygon"
-
-// Gasless 客户端
-config := polygon.DefaultConfig()
-client, _ := polygon.NewGaslessClient(privateKey, config)
-
-// 标准客户端
-client, _ := polygon.NewStandardClient(privateKey, config)
-```
-
-## 使用示例
-
-### 1. Split Position (做市策略)
-
-```go
-// 分割 100 USDC 为条件代币
-conditionID := common.HexToHash("0x...")
-amount := big.NewInt(100000000) // 100 USDC
-
-// Gasless 模式 (推荐)
-gaslessClient := sdk.Polygon.(*polygon.GaslessClient)
-response, err := gaslessClient.SplitPositionGasless(conditionID, amount)
-
-fmt.Println("结果:")
-fmt.Println("  -100 USDC")
-fmt.Println("  +100 YES tokens")
-fmt.Println("  +100 NO tokens")
-fmt.Printf("  Gas: $0 (Polymarket 支付)\n")
-```
-
-### 2. Merge Position (套利平仓)
-
-```go
-// 合并 50 YES + 50 NO → 50 USDC
-amount := big.NewInt(50000000)
-
-response, err := gaslessClient.MergePositionGasless(conditionID, amount)
-
-fmt.Println("结果:")
-fmt.Println("  -50 YES tokens")
-fmt.Println("  -50 NO tokens")
-fmt.Println("  +50 USDC")
-```
-
-### 3. Redeem Position (结算赎回)
-
-```go
-// 市场结算后赎回获胜代币
-amount := big.NewInt(5000000) // 5 tokens
-
-// 计算预期收益
-// 计算赎回金额（扣除 0.8% 手续费）
-netAmount := new(big.Int).Mul(amount, big.NewInt(992))
-netAmount.Div(netAmount, big.NewInt(1000))
-fee := new(big.Int).Mul(amount, big.NewInt(8))
-fee.Div(fee, big.NewInt(1000))
-
-fmt.Printf("理论收益: %s USDC\n", formatUSDC(amount))       // 5.00
-fmt.Printf("手续费:   %s USDC\n", formatUSDC(fee))         // 0.04 (0.8%)
-fmt.Printf("实际收到: %s USDC\n", formatUSDC(netAmount))    // 4.96
-
-// 赎回 YES tokens (indexSet = 1)
-receipt, err := sdk.Polygon.RedeemPosition(
-    conditionID,
-    []*big.Int{big.NewInt(1)}, // YES = 1, NO = 2
+// 普通市场
+resp, err := client.SplitPositionGasless(
+    conditionID, // 市场的 ConditionID (bytes32)
+    amount,      // 拆分金额 (wei), e.g. 1 USDC = 1000000
 )
+
+// NegRisk 市场
+resp, err := client.SplitPositionGaslessNegRisk(conditionID, amount)
+```
+
+### 2. Merge Position (Tokens → USDC)
+
+将等量的 YES 和 NO 代币合并回 USDC。
+**注意**：需要传入明确的 Token ID（可从 `Market` 对象获取）。
+
+```go
+// 普通市场
+resp, err := client.MergePositionGaslessWithTokens(
+    conditionID,
+    amount,
+    yesTokenID, // YES Token ID (big.Int)
+    noTokenID,  // NO Token ID (big.Int)
+)
+
+// NegRisk 市场
+resp, err := client.MergePositionGaslessWithTokensNegRisk(
+    conditionID, amount, yesTokenID, noTokenID,
+)
+```
+
+### 3. Redeem Position (Winning Tokens → USDC)
+
+市场决议后，赎回获胜的代币。
+**注意**：默认同时赎回 YES 和 NO（以此覆盖所有可能获胜的 Outcome）。
+
+```go
+// 普通市场 (自动赎回所有 Outcome)
+resp, err := client.RedeemPositionGasless(conditionID)
+
+// NegRisk 市场 (需指定每个 Token 的赎回数量)
+// amounts 对应 outcome index 顺序
+resp, err := client.RedeemPositionGaslessNegRisk(conditionID, amounts)
 ```
 
 ### 4. 余额查询
 
 ```go
-address := common.HexToAddress(sdk.GetAddress())
+// 查询 USDC
+bal, _ := client.GetUSDCBalance(proxyAddress)
 
-// POL 余额
-polBalance, _ := sdk.Polygon.GetPOLBalance()
-fmt.Printf("POL: %s\n", formatPOL(polBalance))
+// 查询特定 Token (YES/NO)
+bal, _ := client.GetTokenBalance(tokenID, proxyAddress)
 
-// USDC 余额
-usdcBalance, _ := sdk.Polygon.GetUSDCBalance(address)
-fmt.Printf("USDC: %s\n", formatUSDC(usdcBalance))
-
-// 条件代币余额
-tokenID := big.NewInt(123456)
-tokenBalance, _ := sdk.Polygon.GetTokenBalance(tokenID, address)
-fmt.Printf("Token: %s\n", formatBalance(tokenBalance, 6))
-
-// 批量查询
-balances, _ := client.GetAllBalances([]*big.Int{
-    big.NewInt(123456),
-    big.NewInt(789012),
-})
+// 查询 POL (Matic)
+bal, _ := client.GetPOLBalance()
 ```
 
-## 量化策略示例
+## 配置说明
 
-### 套利策略
+`polygon.Config` 关键字段：
 
-```go
-// 检测价格偏离
-yesPrice := 0.60  // 60¢
-noPrice  := 0.50  // 50¢
-total := yesPrice + noPrice  // 1.10 > 1.00 ✓ 套利机会
+| 字段 | 说明 | 默认值 |
+| :--- | :--- | :--- |
+| `RPCEndpoint` | Polygon RPC 节点 | `https://polygon-rpc.com` |
+| `ChainID` | 链 ID | `137` (Mainnet) |
+| `SignatureType` | 钱包类型 (`0`=EOA, `1`=Proxy, `2`=Safe) | `1` |
+| `BuilderConfig` | Relayer 认证信息 | `nil` (必须手动配置) |
+| `NegRiskAdapterAddress` | NegRisk 适配器合约地址 | (内置主网地址) |
 
-// 1. Split USDC
-amount := big.NewInt(1000000000) // 1000 USDC
-sdk.Polygon.SplitPosition(conditionID, amount)
+## 常见问题
 
-// 2. 卖出双边
-sdk.Trading.CreateOrder(..., yesPrice)  // 卖出 1000 YES @ 60¢ = 600
-sdk.Trading.CreateOrder(..., noPrice)   // 卖出 1000 NO @ 50¢ = 500
+1.  **ConditionID 从哪来？**
+    从 `sdk.Market` 对象中获取 `ConditionID` 字段。不同市场的 ConditionID 是唯一的。
 
-// 利润: 600 + 500 - 1000 = 100 USDC (10%)
-```
+2.  **TokenID 从哪来？**
+    从 `sdk.Market` 对象中获取 `TokenID` (CLOB Token ID) 或使用 `GetYesNoTokenIDs()` 方法。
 
-### 做市策略
-
-```go
-// 创建双边流动性
-amount := big.NewInt(10000000000) // 10,000 USDC
-
-// 1. Split
-sdk.Polygon.SplitPosition(conditionID, amount)
-
-// 2. 挂双边卖单
-sdk.Trading.CreateOrder(..., YES, 0.55)  // 卖 YES @ 55¢
-sdk.Trading.CreateOrder(..., NO, 0.47)   // 卖 NO @ 47¢
-
-// 收入: 0.55 + 0.47 = 1.02 (2% spread)
-```
-
-### 对冲策略
-
-```go
-// 持有 1000 YES @ 成本 40¢
-// 当前价格: YES 70¢
-
-// 对冲: Split USDC 获得 NO
-amount := big.NewInt(1000000000)
-sdk.Polygon.SplitPosition(conditionID, amount)
-
-// 现在持有: 1000 YES + 1000 NO
-// 可随时 Merge 回 1000 USDC
-// 锁定利润: 1000 - 400 = 600 USDC
-```
-
-## Gas 成本对比
-
-| 操作 | 标准模式 | Gasless 模式 | 节省 |
-|------|---------|-------------|------|
-| Split | ~$0.02 | $0.00 | 100% |
-| Merge | ~$0.02 | $0.00 | 100% |
-| Redeem | ~$0.01 | $0.00 | 100% |
-
-**高频策略节省估算**:
-- 100 笔/天 × $0.02 = $2.00/天
-- 30 天 = **$60/月**
-- 年节省: **$720**
-
-## 重要说明
-
-### ⚠️ 当前实现状态
-
-**本模块是原型实现**，包含以下限制：
-
-1. **ABI 编码**: 使用简化的 ABI 编码，实际生产环境需要：
-   ```bash
-   # 生成正确的合约绑定
-   abigen --abi CTFExchange.abi --pkg contracts --type CTFExchange --out ctf_exchange.go
-   ```
-
-2. **Token ID 计算**: `getOutcomeTokenIDs()` 使用占位符逻辑，需要实现：
-   ```go
-   // 正确的 Solidity keccak256 + encodePacked
-   collectionId = keccak256(abi.encodePacked(parentCollectionId, conditionId))
-   tokenId = uint256(keccak256(abi.encodePacked(collectionId, indexSet)))
-   ```
-
-3. **测试**: 需要在测试网或主网进行实际交易测试
-
-### 🔧 生产环境准备
-
-1. **生成合约绑定**:
-   ```bash
-   cd contracts
-   abigen --abi CTFExchange.abi --pkg contracts --type CTFExchange --out ctf_exchange.go
-   abigen --abi ERC20.abi --pkg contracts --type ERC20 --out erc20.go
-   abigen --abi ConditionalTokens.abi --pkg contracts --type ConditionalTokens --out conditional_tokens.go
-   ```
-
-2. **更新实现**: 替换手动 ABI 编码为生成的绑定
-
-3. **测试**: 在 Polygon Mumbai 测试网测试所有功能
-
-## 配置
-
-### 默认配置
-
-```go
-config := &polygon.Config{
-    RPCEndpoint:             "https://polygon-rpc.com",
-    CTFExchangeAddress:      "0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
-    CollateralAddress:       "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174", // USDC
-    ConditionalTokenAddress: "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
-    RelayerURL:              "https://relayer-v2.polymarket.com",        // Gasless Relayer
-    SignServerURL:           "https://builder-signing-server.vercel.app/sign", // Builder签名服务器
-    ChainID:                 137, // Polygon Mainnet
-}
-```
-
-### 自定义 RPC
-
-```go
-config := polygon.DefaultConfig()
-config.RPCEndpoint = "https://your-rpc-endpoint.com"
-config.GasPrice = big.NewInt(50000000000) // 50 Gwei
-
-client, _ := polygon.NewStandardClient(privateKey, config)
-```
-
-## 测试
-
-```bash
-# 运行所有测试
-go test ./polygon/... -v
-
-# 运行特定测试
-go test ./polygon/... -run TestSplitPosition -v
-
-# 测试覆盖率
-go test ./polygon/... -cover
-```
-
-## 相关文档
-
-- [GASLESS_TRANSACTIONS.md](../zDocs/GASLESS_TRANSACTIONS.md) - **Gasless 交易完整指南** ⭐
-- [TRANSACTION_ANALYSIS.md](../zDocs/TRANSACTION_ANALYSIS.md) - 实际交易链上执行分析
-- [QUANTITATIVE_TRADING_ANALYSIS.md](../zDocs/QUANTITATIVE_TRADING_ANALYSIS.md) - Web3 功能在量化策略中的重要性
-- [AUTH_AND_METHODS.md](../zDocs/AUTH_AND_METHODS.md) - 认证架构详解
-
-## 测试覆盖
-
-本模块包含完整的测试套件，覆盖：
-
-- ✅ **Gasless 功能测试** - Nonce 获取、签名、提交流程
-- ✅ **输入验证测试** - 参数验证、边界条件
-- ✅ **错误处理测试** - 网络错误、无效响应
-- ✅ **配置测试** - 默认配置、自定义配置
-- ✅ **性能基准测试** - 关键操作的性能基准
-
-运行测试：
-```bash
-# 所有测试
-go test -v ./polygon/...
-
-# Gasless 专项测试
-go test -v -run "Gasless" ./polygon/...
-
-# 性能基准测试
-go test -bench=. ./polygon/...
-
-# 测试覆盖率
-go test -cover ./polygon/...
-```
-
-## License
-
-MIT
+3.  **为什么需要 Builder Key？**
+    Gasless 交易通过 Relayer 发送，Builder Key 是使用 Relayer 服务的凭证。可在 Polymarket 官网设置页面申请。

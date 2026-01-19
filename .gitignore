@@ -95,4 +95,4 @@ cpu.prof
 mem.prof
 
 # private
-/confidential
+/confidential/config.json

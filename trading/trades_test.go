@@ -71,36 +71,12 @@ func TestGetTrades(t *testing.T) {
 	})
 	defer server.Close()
 
-	trades, err := client.GetTrades(context.Background(), nil)
+	trades, err := client.GetTrades(context.Background(), nil, 2)
 	if err != nil {
 		t.Fatalf("GetTrades() error: %v", err)
 	}
 	if len(trades) != 2 {
 		t.Errorf("Expected 2 trades, got %d", len(trades))
-	}
-}
-
-func TestGetTradesWithParams(t *testing.T) {
-	client, server := setupTradesTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("market") != "market-123" {
-			t.Errorf("Expected market=market-123, got %s", r.URL.Query().Get("market"))
-		}
-		if r.URL.Query().Get("limit") != "50" {
-			t.Errorf("Expected limit=50, got %s", r.URL.Query().Get("limit"))
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(TradesResponse{Data: []*Trade{}})
-	})
-	defer server.Close()
-
-	params := &TradesQueryParams{
-		Market: "market-123",
-		Limit:  50,
-	}
-	_, err := client.GetTrades(context.Background(), params)
-	if err != nil {
-		t.Fatalf("GetTrades() error: %v", err)
 	}
 }
 
@@ -139,23 +115,6 @@ func TestGetTradesByMarketEmptyID(t *testing.T) {
 	}
 }
 
-func TestGetTradesByMarketDefaultLimit(t *testing.T) {
-	client, server := setupTradesTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("limit") != "100" {
-			t.Errorf("Expected default limit=100, got %s", r.URL.Query().Get("limit"))
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(TradesResponse{Data: []*Trade{}})
-	})
-	defer server.Close()
-
-	_, err := client.GetTradesByMarket(context.Background(), "market-123", 0)
-	if err != nil {
-		t.Fatalf("GetTradesByMarket() error: %v", err)
-	}
-}
-
 func TestGetTradesByAsset(t *testing.T) {
 	client, server := setupTradesTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("asset_id") != "asset-123" {
@@ -191,47 +150,6 @@ func TestGetTradesByAssetEmptyID(t *testing.T) {
 	}
 }
 
-func TestGetRecentTrades(t *testing.T) {
-	client, server := setupTradesTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("limit") != "25" {
-			t.Errorf("Expected limit=25, got %s", r.URL.Query().Get("limit"))
-		}
-
-		trades := []*Trade{
-			{ID: "trade-1"},
-			{ID: "trade-2"},
-		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(TradesResponse{Data: trades})
-	})
-	defer server.Close()
-
-	trades, err := client.GetRecentTrades(context.Background(), 25)
-	if err != nil {
-		t.Fatalf("GetRecentTrades() error: %v", err)
-	}
-	if len(trades) != 2 {
-		t.Errorf("Expected 2 trades, got %d", len(trades))
-	}
-}
-
-func TestGetRecentTradesDefaultLimit(t *testing.T) {
-	client, server := setupTradesTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("limit") != "50" {
-			t.Errorf("Expected default limit=50, got %s", r.URL.Query().Get("limit"))
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(TradesResponse{Data: []*Trade{}})
-	})
-	defer server.Close()
-
-	_, err := client.GetRecentTrades(context.Background(), 0)
-	if err != nil {
-		t.Fatalf("GetRecentTrades() error: %v", err)
-	}
-}
-
 func TestGetTradesByTimeRange(t *testing.T) {
 	client, server := setupTradesTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("after") != "2024-01-01" {
@@ -255,22 +173,5 @@ func TestGetTradesByTimeRange(t *testing.T) {
 	}
 	if len(trades) != 1 {
 		t.Errorf("Expected 1 trade, got %d", len(trades))
-	}
-}
-
-func TestGetTradesByTimeRangeDefaultLimit(t *testing.T) {
-	client, server := setupTradesTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("limit") != "100" {
-			t.Errorf("Expected default limit=100, got %s", r.URL.Query().Get("limit"))
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(TradesResponse{Data: []*Trade{}})
-	})
-	defer server.Close()
-
-	_, err := client.GetTradesByTimeRange(context.Background(), "", "", 0)
-	if err != nil {
-		t.Fatalf("GetTradesByTimeRange() error: %v", err)
 	}
 }

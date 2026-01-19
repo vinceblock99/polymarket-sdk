@@ -89,6 +89,61 @@ func TestMarketGetClobTokenIDs(t *testing.T) {
 	}
 }
 
+func TestMarketGetYesNoTokenIDs(t *testing.T) {
+	tests := []struct {
+		name         string
+		clobTokenIds string
+		expectErr    bool
+		yes          string
+		no           string
+	}{
+		{
+			name:         "valid ids",
+			clobTokenIds: `["123","456"]`,
+			expectErr:    false,
+			yes:          "123",
+			no:           "456",
+		},
+		{
+			name:         "not enough ids",
+			clobTokenIds: `["123"]`,
+			expectErr:    true,
+		},
+		{
+			name:         "invalid yes",
+			clobTokenIds: `["abc","456"]`,
+			expectErr:    true,
+		},
+		{
+			name:         "invalid no",
+			clobTokenIds: `["123","xyz"]`,
+			expectErr:    true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := &Market{ClobTokenIds: tt.clobTokenIds}
+			yes, no, err := m.GetYesNoTokenIDs()
+			if tt.expectErr {
+				if err == nil {
+					t.Fatalf("expected error but got none")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if yes.String() != tt.yes {
+				t.Fatalf("yes token id mismatch: got %s, want %s", yes.String(), tt.yes)
+			}
+			if no.String() != tt.no {
+				t.Fatalf("no token id mismatch: got %s, want %s", no.String(), tt.no)
+			}
+		})
+	}
+}
+
 func TestMarketGetEndDate(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -236,25 +291,5 @@ func TestBoolPtr(t *testing.T) {
 	falsePtr := BoolPtr(false)
 	if falsePtr == nil || *falsePtr != false {
 		t.Error("BoolPtr(false) should return pointer to false")
-	}
-}
-
-func TestSplitString(t *testing.T) {
-	tests := []struct {
-		input    string
-		sep      string
-		expected []string
-	}{
-		{"", ",", nil},
-		{"a,b,c", ",", []string{"a", "b", "c"}},
-		{"a, b, c", ",", []string{"a", "b", "c"}},
-		{"single", ",", []string{"single"}},
-	}
-
-	for _, tt := range tests {
-		result := splitString(tt.input, tt.sep)
-		if len(result) != len(tt.expected) {
-			t.Errorf("splitString(%q, %q) length = %d, expected %d", tt.input, tt.sep, len(result), len(tt.expected))
-		}
 	}
 }

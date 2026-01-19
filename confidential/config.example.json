@@ -1,0 +1,19 @@
+{
+  "eoa": {
+    "address": "0x...",
+    "private_key": "YOUR_PRIVATE_KEY",
+    "signature_type": 2,
+    "_comment": "signature_type: 0=EOA(不通过Proxy), 1=Magic/Email, 2=Browser Wallet(MetaMask等)"
+  },
+  "proxy_wallet": {
+    "address": "0x...",
+    "_comment": "通常与 builder.address 相同"
+  },
+  "builder": {
+    "address": "0x...",
+    "api_key": "从 polymarket.com/settings?tab=builder 获取",
+    "secret": "从 polymarket.com/settings?tab=builder 获取",
+    "passphrase": "从 polymarket.com/settings?tab=builder 获取",
+    "_comment": "Builder API Key 仅用于 Polygon Gasless 操作（Split/Merge/Redeem），不用于 Trading"
+  }
+}

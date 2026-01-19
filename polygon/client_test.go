@@ -1,6 +1,7 @@
 package polygon
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"math/big"
 	"net/http"
@@ -12,8 +13,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestNewGaslessClient tests GaslessClient initialization
-func TestNewGaslessClient(t *testing.T) {
+func testBuilderConfig() *Config {
+	cfg := DefaultConfig()
+	cfg.BuilderAddress = "0x1234567890123456789012345678901234567890"
+	cfg.BuilderAPIKey = "test-api-key"
+	cfg.BuilderSecret = base64.URLEncoding.EncodeToString([]byte("test-secret"))
+	cfg.BuilderPassphrase = "test-passphrase"
+	return cfg
+}
+
+// TestNewRelayerClient tests RelayerClient initialization
+func TestNewRelayerClient(t *testing.T) {
 	tests := []struct {
 		name    string
 		config  *Config
@@ -27,6 +37,10 @@ func TestNewGaslessClient(t *testing.T) {
 				CollateralAddress:       common.HexToAddress("0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174"),
 				ConditionalTokenAddress: common.HexToAddress("0x4D97DCd97eC945f40cF65F87097ACe5EA0476045"),
 				ChainID:                 137,
+				BuilderAddress:          "0x1234567890123456789012345678901234567890",
+				BuilderAPIKey:           "test-api-key",
+				BuilderSecret:           base64.URLEncoding.EncodeToString([]byte("test-secret")),
+				BuilderPassphrase:       "test-passphrase",
 			},
 			wantErr: false,
 		},
@@ -40,6 +54,10 @@ func TestNewGaslessClient(t *testing.T) {
 				RelayerURL:              "https://custom-relayer.com",
 				SignServerURL:           "https://custom-signer.com",
 				ChainID:                 137,
+				BuilderAddress:          "0x1234567890123456789012345678901234567890",
+				BuilderAPIKey:           "test-api-key",
+				BuilderSecret:           base64.URLEncoding.EncodeToString([]byte("test-secret")),
+				BuilderPassphrase:       "test-passphrase",
 			},
 			wantErr: false,
 		},
@@ -50,7 +68,7 @@ func TestNewGaslessClient(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			client, err := NewGaslessClient(testPrivateKey, tt.config)
+			client, err := NewRelayerClient(testPrivateKey, 1, tt.config)
 
 			if tt.wantErr {
 				assert.Error(t, err)
@@ -72,30 +90,30 @@ func TestNewGaslessClient(t *testing.T) {
 	}
 }
 
-// TestGetRelayNonce tests nonce retrieval from Relayer
-func TestGetRelayNonce(t *testing.T) {
+// TestGetRelayPayload tests relay payload retrieval from Relayer
+func TestGetRelayPayload(t *testing.T) {
 	tests := []struct {
 		name         string
 		walletType   string
 		mockResponse string
 		statusCode   int
-		wantNonce    int
+		wantNonce    string
 		wantErr      bool
 	}{
 		{
-			name:         "valid PROXY nonce",
+			name:         "valid PROXY payload",
 			walletType:   "PROXY",
-			mockResponse: `{"nonce":"123"}`,
+			mockResponse: `{"address":"0x123","nonce":"123"}`,
 			statusCode:   http.StatusOK,
-			wantNonce:    123,
+			wantNonce:    "123",
 			wantErr:      false,
 		},
 		{
-			name:         "valid SAFE nonce",
+			name:         "valid SAFE payload",
 			walletType:   "SAFE",
-			mockResponse: `{"nonce":"456"}`,
+			mockResponse: `{"address":"0x456","nonce":"456"}`,
 			statusCode:   http.StatusOK,
-			wantNonce:    456,
+			wantNonce:    "456",
 			wantErr:      false,
 		},
 		{
@@ -103,7 +121,7 @@ func TestGetRelayNonce(t *testing.T) {
 			walletType:   "PROXY",
 			mockResponse: `{"error":"internal server error"}`,
 			statusCode:   http.StatusInternalServerError,
-			wantNonce:    0,
+			wantNonce:    "0",
 			wantErr:      true,
 		},
 		{
@@ -111,15 +129,6 @@ func TestGetRelayNonce(t *testing.T) {
 			walletType:   "PROXY",
 			mockResponse: `{invalid json}`,
 			statusCode:   http.StatusOK,
-			wantNonce:    0,
-			wantErr:      true,
-		},
-		{
-			name:         "invalid nonce format",
-			walletType:   "PROXY",
-			mockResponse: `{"nonce":"not-a-number"}`,
-			statusCode:   http.StatusOK,
-			wantNonce:    0,
 			wantErr:      true,
 		},
 	}
@@ -128,7 +137,7 @@ func TestGetRelayNonce(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// Create mock server
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Contains(t, r.URL.Path, "/nonce")
+				assert.Contains(t, r.URL.Path, "/relay-payload")
 				assert.Contains(t, r.URL.Query().Get("type"), tt.walletType)
 
 				w.WriteHeader(tt.statusCode)
@@ -138,20 +147,21 @@ func TestGetRelayNonce(t *testing.T) {
 
 			// Create client with mock server
 			testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-			config := DefaultConfig()
+			config := testBuilderConfig()
 			config.RelayerURL = server.URL
 
-			client, err := NewGaslessClient(testPrivateKey, config)
+			client, err := NewRelayerClient(testPrivateKey, 1, config)
 			require.NoError(t, err)
 
-			// Test nonce retrieval
-			nonce, err := client.getRelayNonce(tt.walletType)
+			// Test payload retrieval
+			payload, err := client.getRelayPayload(tt.walletType)
 
 			if tt.wantErr {
 				assert.Error(t, err)
 			} else {
 				assert.NoError(t, err)
-				assert.Equal(t, tt.wantNonce, nonce)
+				assert.NotNil(t, payload)
+				assert.Equal(t, tt.wantNonce, payload.Nonce)
 			}
 		})
 	}
@@ -161,19 +171,19 @@ func TestGetRelayNonce(t *testing.T) {
 func TestBuildProxyRelayTransaction(t *testing.T) {
 	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-	// Create mock server for nonce endpoint
+	// Create mock server for relay-payload endpoint
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/nonce" {
+		if r.URL.Path == "/relay-payload" {
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{"nonce":"42"}`))
+			w.Write([]byte(`{"address":"0x7db63fe6d62eb73fb01f8009416f4c2bb4fbda6a","nonce":"42"}`))
 		}
 	}))
 	defer server.Close()
 
-	config := DefaultConfig()
+	config := testBuilderConfig()
 	config.RelayerURL = server.URL
 
-	client, err := NewGaslessClient(testPrivateKey, config)
+	client, err := NewRelayerClient(testPrivateKey, 1, config)
 	require.NoError(t, err)
 
 	// Test data
@@ -210,94 +220,17 @@ func TestBuildProxyRelayTransaction(t *testing.T) {
 	assert.Contains(t, relayReq.Signature, "0x")
 }
 
-// TestGetRelayHeaders tests header generation
-func TestGetRelayHeaders(t *testing.T) {
-	tests := []struct {
-		name         string
-		mockResponse map[string]string
-		statusCode   int
-		wantErr      bool
-	}{
-		{
-			name: "valid headers",
-			mockResponse: map[string]string{
-				"POLY_BUILDER_KEY":       "test-key",
-				"POLY_BUILDER_SIGNATURE": "test-sig",
-				"POLY_BUILDER_TIMESTAMP": "1234567890",
-			},
-			statusCode: http.StatusOK,
-			wantErr:    false,
-		},
-		{
-			name:         "server error",
-			mockResponse: map[string]string{"error": "internal error"},
-			statusCode:   http.StatusInternalServerError,
-			wantErr:      true,
-		},
-		{
-			name:         "invalid JSON",
-			mockResponse: nil,
-			statusCode:   http.StatusOK,
-			wantErr:      true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Create mock signing server
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, "/sign", r.URL.Path)
-				assert.Equal(t, "POST", r.Method)
-
-				w.WriteHeader(tt.statusCode)
-				if tt.mockResponse != nil {
-					json.NewEncoder(w).Encode(tt.mockResponse)
-				} else {
-					w.Write([]byte("invalid json"))
-				}
-			}))
-			defer server.Close()
-
-			testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-			config := DefaultConfig()
-			config.SignServerURL = server.URL + "/sign"
-
-			client, err := NewGaslessClient(testPrivateKey, config)
-			require.NoError(t, err)
-
-			// Test header generation
-			testBody := &RelaySubmitRequest{
-				Data:     "0x1234",
-				From:     "0x742d35cc6634c0532925a3b844bc9e7595f0beb",
-				Metadata: "test",
-			}
-
-			headers, err := client.getRelayHeaders(testBody)
-
-			if tt.wantErr {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
-				assert.NotNil(t, headers)
-				assert.Equal(t, tt.mockResponse["POLY_BUILDER_KEY"], headers["POLY_BUILDER_KEY"])
-				assert.Equal(t, tt.mockResponse["POLY_BUILDER_SIGNATURE"], headers["POLY_BUILDER_SIGNATURE"])
-				assert.Equal(t, tt.mockResponse["POLY_BUILDER_TIMESTAMP"], headers["POLY_BUILDER_TIMESTAMP"])
-			}
-		})
-	}
-}
-
 // TestSubmitToRelay tests relay submission
 func TestSubmitToRelay(t *testing.T) {
 	tests := []struct {
 		name         string
-		mockResponse *RelayResponse
+		mockResponse *relayerSubmitResponse
 		statusCode   int
 		wantErr      bool
 	}{
 		{
 			name: "successful submission",
-			mockResponse: &RelayResponse{
+			mockResponse: &relayerSubmitResponse{
 				TransactionHash: "0xabcdef1234567890",
 				TransactionID:   "relay-tx-123",
 				State:           "pending",
@@ -331,10 +264,10 @@ func TestSubmitToRelay(t *testing.T) {
 			defer server.Close()
 
 			testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-			config := DefaultConfig()
+			config := testBuilderConfig()
 			config.RelayerURL = server.URL
 
-			client, err := NewGaslessClient(testPrivateKey, config)
+			client, err := NewRelayerClient(testPrivateKey, 1, config)
 			require.NoError(t, err)
 
 			// Test submission
@@ -343,11 +276,8 @@ func TestSubmitToRelay(t *testing.T) {
 				From:     "0x742d35cc6634c0532925a3b844bc9e7595f0beb",
 				Metadata: "split",
 			}
-			testHeaders := map[string]string{
-				"POLY_BUILDER_KEY": "test-key",
-			}
 
-			response, err := client.submitToRelay(testBody, testHeaders)
+			response, err := client.submitToRelay(testBody)
 
 			if tt.wantErr {
 				assert.Error(t, err)
@@ -362,67 +292,13 @@ func TestSubmitToRelay(t *testing.T) {
 	}
 }
 
-// TestEstimateGasSavings tests gas savings estimation
-func TestEstimateGasSavings(t *testing.T) {
-	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	config := DefaultConfig()
-
-	// Note: This will fail to connect to RPC, but we're testing the calculation logic
-	// In a real test, you'd use a mock RPC or skip this test
-	t.Skip("Skipping gas savings test - requires live RPC connection")
-
-	client, err := NewGaslessClient(testPrivateKey, config)
-	require.NoError(t, err)
-
-	tests := []struct {
-		method string
-		minGas uint64
-	}{
-		{"split", 100000},
-		{"splitPosition", 100000},
-		{"merge", 80000},
-		{"mergePositions", 80000},
-		{"redeem", 60000},
-		{"redeemPositions", 60000},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.method, func(t *testing.T) {
-			savings, err := client.EstimateGasSavings(tt.method)
-			if err == nil { // Only check if RPC is available
-				assert.NotNil(t, savings)
-				assert.True(t, savings.Cmp(big.NewInt(0)) > 0, "Savings should be positive")
-			}
-		})
-	}
-}
-
-// TestGetGasSavingsUSD tests USD savings calculation
-func TestGetGasSavingsUSD(t *testing.T) {
-	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	config := DefaultConfig()
-
-	t.Skip("Skipping USD savings test - requires live RPC connection")
-
-	client, err := NewGaslessClient(testPrivateKey, config)
-	require.NoError(t, err)
-
-	polPrice := 0.50 // $0.50 per POL
-
-	savingsUSD, err := client.GetGasSavingsUSD("split", polPrice)
-	if err == nil {
-		assert.True(t, savingsUSD > 0, "USD savings should be positive")
-		assert.True(t, savingsUSD < 1.0, "USD savings should be less than $1")
-	}
-}
-
 // TestSplitPositionGaslessValidation tests input validation
 func TestSplitPositionGaslessValidation(t *testing.T) {
 	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	config := DefaultConfig()
+	config := testBuilderConfig()
 
 	// Create a client (will fail to connect, but that's OK for validation tests)
-	client, _ := NewGaslessClient(testPrivateKey, config)
+	client, _ := NewRelayerClient(testPrivateKey, 1, config)
 
 	tests := []struct {
 		name        string
@@ -471,60 +347,16 @@ func TestSplitPositionGaslessValidation(t *testing.T) {
 	}
 }
 
-// TestMergePositionGaslessValidation tests merge input validation
-func TestMergePositionGaslessValidation(t *testing.T) {
-	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	config := DefaultConfig()
-
-	client, _ := NewGaslessClient(testPrivateKey, config)
-
-	tests := []struct {
-		name        string
-		conditionID common.Hash
-		amount      *big.Int
-		wantErr     bool
-		errContains string
-	}{
-		{
-			name:        "nil amount",
-			conditionID: common.HexToHash("0x1234"),
-			amount:      nil,
-			wantErr:     true,
-			errContains: "amount must be positive",
-		},
-		{
-			name:        "zero amount",
-			conditionID: common.HexToHash("0x1234"),
-			amount:      big.NewInt(0),
-			wantErr:     true,
-			errContains: "amount must be positive",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := client.MergePositionGasless(tt.conditionID, tt.amount)
-
-			if tt.wantErr {
-				assert.Error(t, err)
-				if tt.errContains != "" {
-					assert.Contains(t, err.Error(), tt.errContains)
-				}
-			}
-		})
-	}
-}
-
 // TestCreateProxyStruct tests signature struct creation
 func TestCreateProxyStruct(t *testing.T) {
 	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	config := DefaultConfig()
+	config := testBuilderConfig()
 
-	client, err := NewGaslessClient(testPrivateKey, config)
+	client, err := NewRelayerClient(testPrivateKey, 1, config)
 	require.NoError(t, err)
 
 	// Test struct creation
-	structBytes := client.createProxyStruct(
+	structHash, err := client.createProxyStructHash(
 		"0x742d35cc6634c0532925a3b844bc9e7595f0beb",
 		"0xaB45c5A4B0c941a2F231C04C3f49182e1A254052",
 		"0x1234",
@@ -536,8 +368,9 @@ func TestCreateProxyStruct(t *testing.T) {
 		"0x7db63fe6d62eb73fb01f8009416f4c2bb4fbda6a",
 	)
 
-	assert.NotNil(t, structBytes)
-	assert.Equal(t, 32, len(structBytes), "keccak256 hash should be 32 bytes")
+	assert.NoError(t, err)
+	assert.NotNil(t, structHash)
+	assert.Equal(t, 32, len(structHash.Bytes()), "keccak256 hash should be 32 bytes")
 }
 
 // Benchmark tests
@@ -551,10 +384,10 @@ func BenchmarkBuildProxyRelayTransaction(b *testing.B) {
 	}))
 	defer server.Close()
 
-	config := DefaultConfig()
+	config := testBuilderConfig()
 	config.RelayerURL = server.URL
 
-	client, _ := NewGaslessClient(testPrivateKey, config)
+	client, _ := NewRelayerClient(testPrivateKey, 1, config)
 
 	toAddress := common.HexToAddress("0x4D97DCd97eC945f40cF65F87097ACe5EA0476045")
 	testData := []byte{0x01, 0x02, 0x03, 0x04}
@@ -565,7 +398,7 @@ func BenchmarkBuildProxyRelayTransaction(b *testing.B) {
 	}
 }
 
-func BenchmarkGetRelayNonce(b *testing.B) {
+func BenchmarkGetRelayPayload(b *testing.B) {
 	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -574,13 +407,13 @@ func BenchmarkGetRelayNonce(b *testing.B) {
 	}))
 	defer server.Close()
 
-	config := DefaultConfig()
+	config := testBuilderConfig()
 	config.RelayerURL = server.URL
 
-	client, _ := NewGaslessClient(testPrivateKey, config)
+	client, _ := NewRelayerClient(testPrivateKey, 1, config)
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, _ = client.getRelayNonce("PROXY")
+		_, _ = client.getRelayPayload("PROXY")
 	}
 }

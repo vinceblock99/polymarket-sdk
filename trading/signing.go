@@ -14,6 +14,7 @@ import (
 // OrderSigner 订单签名器
 type OrderSigner struct {
 	signer          *auth.L1Signer
+	signatureType   auth.SignatureType
 	chainID         int
 	exchangeAddr    string // 标准市场交易合约
 	negRiskExchange string // NegRisk 市场交易合约
@@ -21,10 +22,11 @@ type OrderSigner struct {
 }
 
 // NewOrderSigner 创建订单签名器
-func NewOrderSigner(signer *auth.L1Signer, chainID int, exchangeAddr, negRiskExchange, negRiskAdapter string) *OrderSigner {
+func NewOrderSigner(signer *auth.L1Signer, signatureType auth.SignatureType, chainID int, exchangeAddr, negRiskExchange, negRiskAdapter string) *OrderSigner {
 	return &OrderSigner{
 		signer:          signer,
 		chainID:         chainID,
+		signatureType:   signatureType,
 		exchangeAddr:    exchangeAddr,
 		negRiskExchange: negRiskExchange,
 		negRiskAdapter:  negRiskAdapter,
@@ -77,11 +79,6 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 		makerAddr = ethcommon.HexToAddress(req.Funder).Hex()
 	}
 
-	signatureType := auth.SignatureTypeEOA
-	if req.SignatureType != nil {
-		signatureType = *req.SignatureType
-	}
-
 	// 选择正确的交易合约
 	exchangeAddr := s.exchangeAddr
 	if req.IsNegRisk {
@@ -101,7 +98,7 @@ func (s *OrderSigner) CreateSignedOrder(req *CreateOrderRequest) (*SignedOrder, 
 		Nonce:         nonce.String(),
 		FeeRateBps:    fmt.Sprintf("%d", req.FeeRateBps),
 		Side:          req.Side.ToInt(),
-		SignatureType: int(signatureType),
+		SignatureType: int(s.signatureType),
 		IsNegRisk:     req.IsNegRisk,
 	}
 
