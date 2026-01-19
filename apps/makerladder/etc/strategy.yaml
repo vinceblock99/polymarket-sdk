@@ -1,0 +1,38 @@
+# ===========================================
+# Strategy config (mock example)
+# ===========================================
+
+market:
+  market_id: "0xMARKET_ID"
+  up_token_id: "UP_TOKEN_ID"
+  down_token_id: "DOWN_TOKEN_ID"
+  condition_id: "0xCONDITION_ID"
+  neg_risk: false
+
+grid:
+  ladder_levels:
+    - price: 0.30
+      size: 10
+    - price: 0.25
+      size: 20
+    - price: 0.20
+      size: 30
+    - price: 0.10
+      size: 100
+  open_window_duration: "5m"
+  initial_spread: 0.05
+
+hedge:
+  max_total_cost: 0.95
+  hedge_price_decay: "linear"
+  hedge_retry_interval: "60s"
+  max_position_size: 1000
+
+endgame:
+  close_window: "1m"
+  panic_sell_threshold: 0.30
+
+system:
+  poll_interval: "1s"
+  gasless_merge: true
+  log_level: "info"

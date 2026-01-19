@@ -1,0 +1,18 @@
+# ===========================================
+# Account config (mock example)
+# WARNING: Do NOT commit real secrets.
+# ===========================================
+
+# EOA private key (0x hex)
+private_key: "0xYOUR_PRIVATE_KEY"
+
+# signature_type: EOA / PolyProxy / PolyGnosisSafe
+signature_type: "PolyProxy"
+
+# Builder config for gasless transactions
+builder:
+  # Builder.Address == Proxy Wallet Address
+  address: "0xYOUR_PROXY_WALLET_ADDRESS"
+  api_key: "YOUR_BUILDER_API_KEY"
+  secret: "YOUR_BUILDER_SECRET"
+  passphrase: "YOUR_BUILDER_PASSPHRASE"

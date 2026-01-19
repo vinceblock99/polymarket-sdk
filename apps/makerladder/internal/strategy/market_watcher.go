@@ -1,0 +1,118 @@
+package strategy
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+	"time"
+
+	polymarket "github.com/polymarket/go-sdk"
+)
+
+// MarketSnapshot caches market timing and status.
+type MarketSnapshot struct {
+	MarketID        string
+	Start           time.Time
+	End             time.Time
+	AcceptingOrders bool
+	Active          bool
+	UpdatedAt       time.Time
+	Err             error
+}
+
+// MarketWatcher polls market metadata for timing decisions.
+type MarketWatcher struct {
+	sdk          *polymarket.SDK
+	marketID     string
+	pollInterval time.Duration
+
+	mu       sync.RWMutex
+	snapshot MarketSnapshot
+}
+
+func NewMarketWatcher(sdk *polymarket.SDK, marketID string, pollInterval time.Duration) *MarketWatcher {
+	return &MarketWatcher{
+		sdk:          sdk,
+		marketID:     marketID,
+		pollInterval: pollInterval,
+	}
+}
+
+func (w *MarketWatcher) Start(ctx context.Context) {
+	w.refresh(ctx)
+
+	ticker := time.NewTicker(w.pollInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			w.refresh(ctx)
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (w *MarketWatcher) GetSnapshot() MarketSnapshot {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.snapshot
+}
+
+func (w *MarketWatcher) refresh(ctx context.Context) {
+	if w.sdk == nil || w.sdk.Markets == nil {
+		return
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	market, err := w.sdk.Markets.GetMarket(reqCtx, w.marketID)
+	if err != nil {
+		w.updateSnapshot(MarketSnapshot{
+			MarketID:  w.marketID,
+			UpdatedAt: time.Now().UTC(),
+			Err:       err,
+		})
+		slog.Warn("market fetch failed", "market_id", w.marketID, "error", err)
+		return
+	}
+
+	start, startErr := market.GetStartDate()
+	end, endErr := market.GetEndDate()
+	if startErr != nil {
+		slog.Warn("start date missing, defaulting to now", "market_id", w.marketID, "error", startErr)
+		start = time.Now().UTC()
+	}
+	var parseErr error
+	if endErr != nil {
+		parseErr = endErr
+	}
+
+	w.updateSnapshot(MarketSnapshot{
+		MarketID:        w.marketID,
+		Start:           start,
+		End:             end,
+		AcceptingOrders: market.AcceptingOrders,
+		Active:          market.Active,
+		UpdatedAt:       time.Now().UTC(),
+		Err:             parseErr,
+	})
+}
+
+func (w *MarketWatcher) updateSnapshot(snapshot MarketSnapshot) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.snapshot = snapshot
+}
+
+func combineErrors(first, second error) error {
+	if first == nil {
+		return second
+	}
+	if second == nil {
+		return first
+	}
+	return first
+}
