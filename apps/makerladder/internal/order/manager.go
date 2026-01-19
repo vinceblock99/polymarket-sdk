@@ -86,6 +86,22 @@ func (m *Manager) CancelOrders(ctx context.Context, orderIDs []string) error {
 	return nil
 }
 
+// CancelAllOrders cancels all tracked active orders.
+func (m *Manager) CancelAllOrders(ctx context.Context) error {
+	orderIDs := CollectOrderIDs(m.ActiveOrders())
+	if len(orderIDs) == 0 {
+		return nil
+	}
+	return m.CancelOrders(ctx, orderIDs)
+}
+
+// Reset clears all tracked orders (used during market rotation).
+func (m *Manager) Reset() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.orders = make(map[string]*ActiveOrder)
+}
+
 // SyncFromOpenOrders reconciles local active orders with server open orders.
 func (m *Manager) SyncFromOpenOrders(openOrders []*trading.Order) {
 	openSet := make(map[string]*trading.Order, len(openOrders))

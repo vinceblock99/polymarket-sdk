@@ -33,12 +33,12 @@ func NewEndGameHandler(cfg *config.EndGameConfig, marketCfg *config.MarketConfig
 
 func (h *EndGameHandler) Handle(ctx context.Context) error {
 	if err := h.sdk.Trading.CancelAllOrders(ctx); err != nil {
-		slog.Warn("failed to cancel orders", "error", err)
+		slog.Warn("[endgame] failed to cancel orders", "error", err)
 	}
 
 	net := h.position.GetNetPosition()
 	if net == 0 {
-		slog.Info("endgame: balanced")
+		slog.Info("[endgame] balanced")
 		return nil
 	}
 
@@ -49,17 +49,17 @@ func (h *EndGameHandler) Handle(ctx context.Context) error {
 	}
 
 	if h.shouldPanicSell(current) {
-		slog.Warn("endgame: panic sell", "outcome", outcome, "size", size, "price", current)
+		slog.Warn("[endgame] panic sell", "outcome", outcome, "size", size, "price", current)
 		return h.sellPosition(ctx, tokenID, size, current)
 	}
 
 	entry := h.entryPrice(outcome)
 	if current.GreaterThan(entry) {
-		slog.Info("endgame: sell for profit", "outcome", outcome, "size", size, "price", current)
+		slog.Info("[endgame] sell for profit", "outcome", outcome, "size", size, "price", current)
 		return h.sellPosition(ctx, tokenID, size, current)
 	}
 
-	slog.Info("endgame: hold to expiry", "outcome", outcome, "size", size, "entry", entry, "price", current)
+	slog.Info("[endgame] hold to expiry", "outcome", outcome, "size", size, "entry", entry, "price", current)
 	return nil
 }
 

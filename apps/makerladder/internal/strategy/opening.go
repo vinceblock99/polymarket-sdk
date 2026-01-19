@@ -77,7 +77,7 @@ func (m *OpeningManager) PlaceGrid(ctx context.Context) (int, error) {
 	}
 
 	m.startTime = time.Now()
-	slog.Info("opening grid placed", "up_orders", len(upOrders), "down_orders", len(downOrders))
+	slog.Info("[opening] grid placed", "up_orders", len(upOrders), "down_orders", len(downOrders))
 	return len(allOrders), nil
 }
 

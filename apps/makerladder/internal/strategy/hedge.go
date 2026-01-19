@@ -83,11 +83,11 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 
 	if hasHedge {
 		if err := m.cancelHedgeOrders(ctx, hedgeTokenID); err != nil {
-			slog.Warn("failed to cancel hedge orders", "error", err)
+			slog.Warn("[hedge] failed to cancel hedge orders", "error", err)
 		}
 	}
 	if err := m.cancelOppositeGridOrders(ctx, hedgeTokenID); err != nil {
-		slog.Warn("failed to cancel opposite grid orders", "error", err)
+		slog.Warn("[hedge] failed to cancel opposite grid orders", "error", err)
 	}
 
 	if _, err := m.orderMgr.CreateOrdersWithRetry(ctx, orders, order.PurposeHedge, 3); err != nil {
@@ -95,7 +95,7 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 	}
 
 	m.lastHedgeAt = time.Now()
-	slog.Info("hedge orders placed", "outcome", outcome, "size", hedgeSize, "progress", progress)
+	slog.Info("[hedge] orders placed", "outcome", outcome, "size", hedgeSize, "progress", progress)
 	return len(orders), nil
 }
 
@@ -118,7 +118,7 @@ func (m *HedgeManager) hedgeParams(net int64) (tokenID string, outcome string, e
 	}
 
 	if m.cfg.MaxPositionSize > 0 && size > m.cfg.MaxPositionSize {
-		slog.Warn("hedge size capped", "size", size, "max", m.cfg.MaxPositionSize)
+		slog.Warn("[hedge] size capped", "size", size, "max", m.cfg.MaxPositionSize)
 		size = m.cfg.MaxPositionSize
 	}
 

@@ -84,19 +84,45 @@ func (t *Tracker) DownAvg() decimal.Decimal {
 }
 
 // SyncFromBalances updates sizes using on-chain/API balances.
-// Avg prices are reset if size changes to avoid stale cost basis.
+// The average price is preserved as much as possible:
+// - If remote balance > local, we assume new buys at unknown price (preserve existing avg)
+// - If remote balance < local, we assume sells (proportionally reduce, preserve avg)
+// - If remote balance == 0, reset avg to zero
+// - Small differences (within tolerance) are ignored to avoid drift from rounding
 func (t *Tracker) SyncFromBalances(upSize, downSize int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if t.upSize != upSize {
+	const syncTolerance int64 = 1 // Ignore differences <= 1 due to rounding
+
+	// Sync UP position
+	upDiff := upSize - t.upSize
+	if abs(upDiff) > syncTolerance {
+		if upSize == 0 {
+			// Position fully closed
+			t.upAvg = decimal.Zero
+		}
+		// Otherwise preserve average price (new buys or partial sells don't change avg)
 		t.upSize = upSize
-		t.upAvg = decimal.Zero
 	}
-	if t.downSize != downSize {
+
+	// Sync DOWN position
+	downDiff := downSize - t.downSize
+	if abs(downDiff) > syncTolerance {
+		if downSize == 0 {
+			// Position fully closed
+			t.downAvg = decimal.Zero
+		}
+		// Otherwise preserve average price
 		t.downSize = downSize
-		t.downAvg = decimal.Zero
 	}
+}
+
+func abs(n int64) int64 {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 func weightedAvg(oldAvg decimal.Decimal, oldSize int64, price decimal.Decimal, newSize int64) decimal.Decimal {
@@ -126,4 +152,35 @@ func (t *Tracker) reducePosition(side string, size int64) {
 			t.downAvg = decimal.Zero
 		}
 	}
+}
+
+// ReduceBoth reduces both UP and DOWN positions by the given size.
+// Used after a successful merge operation.
+func (t *Tracker) ReduceBoth(size int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	t.upSize -= size
+	if t.upSize <= 0 {
+		t.upSize = 0
+		t.upAvg = decimal.Zero
+	}
+
+	t.downSize -= size
+	if t.downSize <= 0 {
+		t.downSize = 0
+		t.downAvg = decimal.Zero
+	}
+}
+
+// Reset clears all position data.
+// Used when switching to a new market.
+func (t *Tracker) Reset() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	t.upSize = 0
+	t.downSize = 0
+	t.upAvg = decimal.Zero
+	t.downAvg = decimal.Zero
 }

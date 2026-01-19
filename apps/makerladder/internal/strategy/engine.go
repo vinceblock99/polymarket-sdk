@@ -11,6 +11,8 @@ import (
 
 	polymarket "github.com/polymarket/go-sdk"
 	appconfig "github.com/polymarket/go-sdk/apps/makerladder/internal/config"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/lifecycle"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/merge"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	"github.com/shopspring/decimal"
@@ -33,6 +35,8 @@ type Engine struct {
 	opening       *OpeningManager
 	hedge         *HedgeManager
 	endgame       *EndGameHandler
+	mergeMgr      *merge.Manager
+	lifecycleMgr  *lifecycle.Manager
 	orderMgr      *order.Manager
 	position      *position.Tracker
 
@@ -107,6 +111,23 @@ func (e *Engine) Start(ctx context.Context) error {
 	e.hedge = NewHedgeManager(&e.cfg.Strategy.Hedge, &e.cfg.Strategy.Grid, &e.cfg.Strategy.Market, e.orderMgr, e.position, e.sdk, e.hedgeRetry, funder)
 	e.endgame = NewEndGameHandler(&e.cfg.Strategy.EndGame, &e.cfg.Strategy.Market, e.position, e.sdk, funder)
 
+	// Initialize merge manager if gasless merge is enabled and Polygon client is available
+	if e.cfg.Strategy.System.GaslessMerge && e.sdk.Polygon != nil {
+		e.mergeMgr = merge.NewManager(&e.cfg.Strategy.Merge, &e.cfg.Strategy.Market, e.sdk, e.position)
+		e.mergeMgr.Start(e.ctx)
+		slog.Info("[engine] merge manager started", "threshold", e.cfg.Strategy.Merge.MergeThreshold)
+	}
+
+	// Initialize lifecycle manager for market rotation
+	e.lifecycleMgr = lifecycle.NewManager(&e.cfg.Strategy.Lifecycle, &e.cfg.Strategy.Market, e.sdk, e.position)
+
+	// If auto-rotate is enabled and base_slug is set, find current market
+	if e.lifecycleMgr.IsAutoRotateEnabled() && e.cfg.Strategy.Market.BaseSlug != "" {
+		if _, err := e.lifecycleMgr.FindCurrentMarket(e.ctx); err != nil {
+			slog.Warn("[engine] failed to find current market, using config values", "error", err)
+		}
+	}
+
 	e.marketWatcher = NewMarketWatcher(e.sdk, e.cfg.Strategy.Market.MarketID, e.pollInterval)
 	e.wg.Add(1)
 	go func() {
@@ -120,7 +141,7 @@ func (e *Engine) Start(ctx context.Context) error {
 		e.run()
 	}()
 
-	slog.Info("engine started", "market_id", e.cfg.Strategy.Market.MarketID)
+	slog.Info("[engine] started", "market_id", e.cfg.Strategy.Market.MarketID)
 	e.logCollateralBalance()
 	return nil
 }
@@ -129,6 +150,13 @@ func (e *Engine) Stop() error {
 	if e.cancel == nil {
 		return nil
 	}
+
+	// Force flush pending merges before stopping
+	if e.mergeMgr != nil {
+		e.mergeMgr.ForceFlush()
+		e.mergeMgr.Stop()
+	}
+
 	e.cancel()
 	e.wg.Wait()
 
@@ -136,7 +164,7 @@ func (e *Engine) Stop() error {
 		e.sdk.Close()
 	}
 	e.setState(StateStopped)
-	slog.Info("engine stopped")
+	slog.Info("[engine] stopped")
 	e.writeStats("manual_stop")
 	return nil
 }
@@ -174,7 +202,7 @@ func (e *Engine) run() {
 func (e *Engine) checkStateTransition() {
 	snapshot := e.marketWatcher.GetSnapshot()
 	if snapshot.Err != nil {
-		slog.Warn("market snapshot error", "market_id", snapshot.MarketID, "error", snapshot.Err)
+		slog.Warn("[engine] market snapshot error", "market_id", snapshot.MarketID, "error", snapshot.Err)
 		return
 	}
 
@@ -203,15 +231,36 @@ func (e *Engine) checkStateTransition() {
 			shouldTransition = true
 		}
 	case StateRunning:
-		if snapshot.End.Sub(now) <= e.closeWindow {
+		// Check for net exposure -> transition to HEDGING
+		if e.position.GetNetPosition() != 0 {
+			next = StateHedging
+			shouldTransition = true
+		} else if snapshot.End.Sub(now) <= e.closeWindow {
+			next = StateEndGame
+			shouldTransition = true
+		}
+	case StateHedging:
+		// Check if hedging complete -> transition back to RUNNING
+		if e.position.GetNetPosition() == 0 {
+			next = StateRunning
+			shouldTransition = true
+		} else if snapshot.End.Sub(now) <= e.closeWindow {
 			next = StateEndGame
 			shouldTransition = true
 		}
 	case StateEndGame:
 		if now.After(snapshot.End) {
-			next = StateStopped
+			// If auto-rotate is enabled, switch to MarketSwitch state
+			if e.lifecycleMgr != nil && e.lifecycleMgr.IsAutoRotateEnabled() {
+				next = StateMarketSwitch
+			} else {
+				next = StateStopped
+			}
 			shouldTransition = true
 		}
+	case StateMarketSwitch:
+		// Market switch is handled in onStateEnter, which transitions to StateInit
+		// This case handles any stuck situations
 	}
 
 	if shouldTransition && next != current {
@@ -224,13 +273,13 @@ func (e *Engine) transitionTo(next State) {
 	defer e.stateMu.Unlock()
 
 	if !e.state.CanTransitionTo(next) {
-		slog.Warn("invalid state transition", "from", e.state, "to", next)
+		slog.Warn("[engine] invalid state transition", "from", e.state, "to", next)
 		return
 	}
 
 	prev := e.state
 	e.state = next
-	slog.Info("state transition", "from", prev, "to", next)
+	slog.Info("[engine] state transition", "from", prev, "to", next)
 
 	go e.onStateEnter(next)
 }
@@ -242,7 +291,7 @@ func (e *Engine) onStateEnter(state State) {
 		defer cancel()
 		placed, err := e.opening.PlaceGrid(ctx)
 		if err != nil {
-			slog.Error("opening grid failed", "error", err)
+			slog.Error("[engine] opening grid failed", "error", err)
 			e.recordFailure("opening", err)
 			return
 		}
@@ -252,18 +301,81 @@ func (e *Engine) onStateEnter(state State) {
 		ctx, cancel := context.WithTimeout(e.ctx, 30*time.Second)
 		defer cancel()
 		if err := e.endgame.Handle(ctx); err != nil {
-			slog.Error("endgame failed", "error", err)
+			slog.Error("[engine] endgame failed", "error", err)
 			e.recordFailure("endgame", err)
 			return
 		}
 		e.recordSuccess()
+	case StateMarketSwitch:
+		e.handleMarketSwitch()
 	case StateStopped:
 		e.writeStats("market_end")
 	}
 }
 
+func (e *Engine) handleMarketSwitch() {
+	slog.Info("[engine] handling market switch")
+	e.writeStats("market_rotation")
+
+	ctx, cancel := context.WithTimeout(e.ctx, 5*time.Minute)
+	defer cancel()
+
+	// Cancel orders callback
+	cancelOrders := func(ctx context.Context) error {
+		return e.orderMgr.CancelAllOrders(ctx)
+	}
+
+	// Force merge callback
+	forceFlush := func() {
+		if e.mergeMgr != nil {
+			e.mergeMgr.ForceFlush()
+		}
+	}
+
+	// Handle market end (cancel orders, merge, wait for resolution, redeem)
+	if err := e.lifecycleMgr.HandleMarketEnd(ctx, cancelOrders, forceFlush); err != nil {
+		slog.Error("[engine] market end handling failed", "error", err)
+		e.recordFailure("market_switch", err)
+	}
+
+	// Prepare next market
+	if _, err := e.lifecycleMgr.PrepareNextMarket(ctx); err != nil {
+		slog.Error("[engine] failed to prepare next market", "error", err)
+		e.transitionTo(StateStopped)
+		return
+	}
+
+	// Switch to next market
+	nextMarket, err := e.lifecycleMgr.SwitchToNextMarket()
+	if err != nil {
+		slog.Error("[engine] failed to switch to next market", "error", err)
+		e.transitionTo(StateStopped)
+		return
+	}
+
+	// Update dependent components
+	e.marketWatcher.UpdateMarketID(e.cfg.Strategy.Market.MarketID)
+	e.orderMgr.Reset()
+
+	// Reinitialize merge manager with new market config
+	if e.mergeMgr != nil {
+		e.mergeMgr.Stop()
+		e.mergeMgr = merge.NewManager(&e.cfg.Strategy.Merge, &e.cfg.Strategy.Market, e.sdk, e.position)
+		e.mergeMgr.Start(e.ctx)
+	}
+
+	slog.Info("[engine] switched to next market",
+		"market_id", nextMarket.ID,
+		"question", nextMarket.Question,
+	)
+
+	// Transition back to Init state to wait for new market to start
+	e.transitionTo(StateInit)
+}
+
 func (e *Engine) checkAndHedge() {
-	if e.getState() != StateRunning {
+	state := e.getState()
+	if state != StateRunning && state != StateHedging {
 		return
 	}
 	snapshot := e.marketWatcher.GetSnapshot()
@@ -277,7 +389,7 @@ func (e *Engine) checkAndHedge() {
 	defer cancel()
 	placed, err := e.hedge.CheckAndHedge(ctx, remaining, total)
 	if err != nil {
-		slog.Warn("hedge check failed", "error", err)
+		slog.Warn("[engine] hedge check failed", "error", err)
 		e.recordFailure("hedge", err)
 		return
 	}
@@ -296,7 +408,7 @@ func (e *Engine) syncTrades() {
 
 	trades, err := e.sdk.Trading.GetTradesByMarket(reqCtx, e.cfg.Strategy.Market.MarketID, 50)
 	if err != nil {
-		slog.Warn("sync trades failed", "error", err)
+		slog.Warn("[engine] sync trades failed", "error", err)
 		return
 	}
 	if len(trades) == 0 {
@@ -313,6 +425,7 @@ func (e *Engine) syncTrades() {
 		return
 	}
 
+	var mergeableSize int64
 	for i := len(trades) - 1; i >= 0; i-- {
 		trade := trades[i]
 		if trade.ID == seenLatest {
@@ -328,8 +441,24 @@ func (e *Engine) syncTrades() {
 		}
 		e.position.ApplyTrade(outcome, strings.ToUpper(trade.Side), size, price)
 		e.addTradesProcessed(1)
+
+		// Track mergeable size: min of up/down positions
+		upSize := e.position.UpSize()
+		downSize := e.position.DownSize()
+		if upSize > 0 && downSize > 0 {
+			if upSize < downSize {
+				mergeableSize = upSize
+			} else {
+				mergeableSize = downSize
+			}
+		}
 	}
 	e.lastTradeID = newestID
+
+	// Queue merge if we have balanced positions
+	if mergeableSize > 0 && e.mergeMgr != nil {
+		e.mergeMgr.QueueMerge(mergeableSize, false)
+	}
 }
 
 func (e *Engine) logCollateralBalance() {
@@ -340,10 +469,10 @@ func (e *Engine) logCollateralBalance() {
 	defer cancel()
 	balance, err := e.sdk.Trading.GetCollateralBalance(ctx)
 	if err != nil {
-		slog.Warn("collateral balance check failed", "error", err)
+		slog.Warn("[engine] collateral balance check failed", "error", err)
 		return
 	}
-	slog.Info("collateral balance", "balance", balance.Balance.String(), "allowance", balance.Allowance.String())
+	slog.Info("[engine] collateral balance", "balance", balance.Balance.String(), "allowance", balance.Allowance.String())
 }
 
 func (e *Engine) syncOrders() {
@@ -355,7 +484,7 @@ func (e *Engine) syncOrders() {
 
 	orders, err := e.sdk.Trading.GetOpenOrders(reqCtx)
 	if err != nil {
-		slog.Warn("sync orders failed", "error", err)
+		slog.Warn("[engine] sync orders failed", "error", err)
 		return
 	}
 	e.orderMgr.SyncFromOpenOrders(orders)
@@ -370,12 +499,12 @@ func (e *Engine) syncPositions() {
 
 	upBal, err := e.sdk.Trading.GetConditionalBalance(reqCtx, e.cfg.Strategy.Market.UpTokenID)
 	if err != nil {
-		slog.Warn("sync up position failed", "error", err)
+		slog.Warn("[engine] sync up position failed", "error", err)
 		return
 	}
 	downBal, err := e.sdk.Trading.GetConditionalBalance(reqCtx, e.cfg.Strategy.Market.DownTokenID)
 	if err != nil {
-		slog.Warn("sync down position failed", "error", err)
+		slog.Warn("[engine] sync down position failed", "error", err)
 		return
 	}
 
@@ -390,10 +519,10 @@ func (e *Engine) recordFailure(stage string, err error) {
 
 	e.failures++
 	e.lastFailureAt = time.Now().UTC()
-	slog.Warn("strategy failure recorded", "stage", stage, "count", e.failures, "error", err)
+	slog.Warn("[engine] failure recorded", "stage", stage, "count", e.failures, "error", err)
 	if e.failures >= defaultFailureThreshold && !e.paused {
 		e.paused = true
-		slog.Error("circuit breaker triggered, pausing service", "failures", e.failures)
+		slog.Error("[engine] circuit breaker triggered", "failures", e.failures)
 		e.writeStats("circuit_breaker")
 		e.cancel()
 	}

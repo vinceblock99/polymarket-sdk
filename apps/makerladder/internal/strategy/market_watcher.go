@@ -60,6 +60,14 @@ func (w *MarketWatcher) GetSnapshot() MarketSnapshot {
 	return w.snapshot
 }
 
+// UpdateMarketID updates the market ID and triggers a refresh.
+func (w *MarketWatcher) UpdateMarketID(marketID string) {
+	w.mu.Lock()
+	w.marketID = marketID
+	w.snapshot = MarketSnapshot{} // Clear snapshot
+	w.mu.Unlock()
+}
+
 func (w *MarketWatcher) refresh(ctx context.Context) {
 	if w.sdk == nil || w.sdk.Markets == nil {
 		return
@@ -75,14 +83,14 @@ func (w *MarketWatcher) refresh(ctx context.Context) {
 			UpdatedAt: time.Now().UTC(),
 			Err:       err,
 		})
-		slog.Warn("market fetch failed", "market_id", w.marketID, "error", err)
+		slog.Warn("[market_watcher] fetch failed", "market_id", w.marketID, "error", err)
 		return
 	}
 
 	start, startErr := market.GetStartDate()
 	end, endErr := market.GetEndDate()
 	if startErr != nil {
-		slog.Warn("start date missing, defaulting to now", "market_id", w.marketID, "error", startErr)
+		slog.Warn("[market_watcher] start date missing, defaulting to now", "market_id", w.marketID, "error", startErr)
 		start = time.Now().UTC()
 	}
 	var parseErr error

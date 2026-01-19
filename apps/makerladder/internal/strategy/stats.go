@@ -16,6 +16,9 @@ type EngineStats struct {
 	OrdersPlaced      int       `json:"orders_placed"`
 	HedgeOrdersPlaced int       `json:"hedge_orders_placed"`
 	TradesProcessed   int       `json:"trades_processed"`
+	MergeCount        int       `json:"merge_count"`
+	TotalMerged       int64     `json:"total_merged"`
+	MergeProfit       string    `json:"merge_profit"`
 	FailureCount      int       `json:"failure_count"`
 	EndReason         string    `json:"end_reason"`
 }
@@ -32,6 +35,14 @@ func (e *Engine) writeStats(reason string) {
 	e.failMu.Lock()
 	stats.FailureCount = e.failures
 	e.failMu.Unlock()
+
+	// Collect merge statistics
+	if e.mergeMgr != nil {
+		totalMerged, totalProfit, mergeCount := e.mergeMgr.Stats()
+		stats.TotalMerged = totalMerged
+		stats.MergeProfit = totalProfit.String()
+		stats.MergeCount = mergeCount
+	}
 
 	stats.EndedAt = time.Now().UTC()
 	stats.EndReason = reason
