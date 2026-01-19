@@ -656,6 +656,8 @@ func uint256Bytes(value string) []byte {
 	return common.LeftPadBytes(bigVal.Bytes(), 32)
 }
 
+// RELAYER /submit	25 requests / 1 minute
+// 100 transactions/day
 // submitToRelay submits a signed transaction to Polymarket Relayer
 func (c *RelayerClient) submitToRelay(body *RelaySubmitRequest) (*relayerSubmitResponse, error) {
 	bodyJSON, err := json.Marshal(body)
