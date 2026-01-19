@@ -1,40 +1,41 @@
 package config
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"gopkg.in/yaml.v3"
 )
 
 // AccountConfig 定义配置结构
 type AccountConfig struct {
-	EOA         EOAConfig         `json:"eoa"`
-	ProxyWallet ProxyWalletConfig `json:"proxy_wallet"`
-	Builder     BuilderConfig     `json:"builder"`
+	EOA         EOAConfig         `yaml:"eoa"`
+	ProxyWallet ProxyWalletConfig `yaml:"proxy_wallet"`
+	Builder     BuilderConfig     `yaml:"builder"`
 }
 
 type EOAConfig struct {
-	Address       string `json:"address"`
-	PrivateKey    string `json:"private_key"`
-	SignatureType int    `json:"signature_type,omitempty"` // 0=EOA direct(不通过Proxy), 1=Magic/Email, 2=Browser Wallet(MetaMask etc.)
+	Address       string `yaml:"address"`
+	PrivateKey    string `yaml:"private_key"`
+	SignatureType int    `yaml:"signature_type,omitempty"` // 0=EOA direct(不通过Proxy), 1=Magic/Email, 2=Browser Wallet(MetaMask etc.)
 }
 
 type ProxyWalletConfig struct {
-	Address string `json:"address"`
+	Address string `yaml:"address"`
 }
 
 type BuilderConfig struct {
-	Address    string `json:"address"`
-	APIKey     string `json:"api_key"`
-	Secret     string `json:"secret"`
-	Passphrase string `json:"passphrase"`
+	Address    string `yaml:"address"`
+	APIKey     string `yaml:"api_key"`
+	Secret     string `yaml:"secret"`
+	Passphrase string `yaml:"passphrase"`
 }
 
 // LoadConfig 加载配置文件
-// 默认从 confidential/config.json 加载，也可传入自定义路径
+// 默认从 confidential/config.yaml 加载，也可传入自定义路径
 func LoadConfig(path ...string) (*AccountConfig, error) {
-	configPath := "./apps/confidential/config.json"
+	configPath := "./apps/confidential/config.yaml"
 	if len(path) > 0 {
 		configPath = path[0]
 	}
@@ -66,7 +67,7 @@ func LoadConfig(path ...string) (*AccountConfig, error) {
 	}
 
 	var cfg AccountConfig
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse config file: %w", err)
 	}
 
