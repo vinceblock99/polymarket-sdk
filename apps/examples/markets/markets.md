@@ -21,7 +21,7 @@ go run examples/markets/main.go
 7. **获取市场详情** - `GetMarketBySlug`
 8. **获取 NegRisk 市场** - `GetNegRiskMarkets`
 
-完整代码请参考：[main.go](./main.go)
+完整代码请参考：[main.go](main.go)
 
 ## 快速参考
 
@@ -126,5 +126,5 @@ A: 交易需要使用 Trading API，需要 L1 私钥。参考：`examples/tradin
 
 ## 相关资源
 
-- [API Endpoints 参考](../../zDocs/ENDPOINTS.md)
-- [15m 市场自动查找逻辑](../../zDocs/FIND_CURRENT_MARKET.md)
+- [API Endpoints 参考](../../../zDocs/ENDPOINTS.md)
+- [15m 市场自动查找逻辑](../../../zDocs/FIND_CURRENT_MARKET.md)

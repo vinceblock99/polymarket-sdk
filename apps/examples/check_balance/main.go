@@ -27,7 +27,7 @@ func main() {
 
 	// 创建 SDK (配置 Builder 凭证以支持 Gasless 查询与操作)
 	sdkConfig := polymarket.DefaultConfig()
-	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, &cfg.Builder)
+	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
 	if err != nil {
 		log.Fatalf("创建 SDK 失败: %v", err)
 	}
