@@ -172,6 +172,6 @@ go run examples/trading/main.go
 ```
 
 ### 文档资源
-*   [API Endpoints 参考](./zDocs/ENDPOINTS.md) - 官方 API 端点完整列表
-*   [认证鉴权详解 (Auth & Methods)](./zDocs/AUTH_AND_METHODS.md)
-*   [Gasless 交易指南](./zDocs/GASLESS_TRANSACTIONS.md)
+*   [API Endpoints 参考](docs/ENDPOINTS.md) - 官方 API 端点完整列表
+*   [认证鉴权详解 (Auth & Methods)](docs/AUTH_AND_METHODS.md)
+*   [Gasless 交易指南](docs/GASLESS_TRANSACTIONS.md)

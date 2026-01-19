@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/shopspring/decimal"
 
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/internal/config"
-	"github.com/polymarket/go-sdk/trading"
 )
 
 func main() {
@@ -26,7 +26,7 @@ func main() {
 
 	// 2. 创建 SDK (使用 EOA 私钥)
 	// 注意: Trading 模块的鉴权凭证(L2 API Key) 将由 L1 私钥自动衍生或创建，
-	sdkConfig := polymarket.DefaultConfig()
+	sdkConfig := config.DefaultConfig()
 	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
 	if err != nil {
 		log.Fatalf("创建 SDK 失败: %v", err)

@@ -12,7 +12,7 @@ import (
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
-	"github.com/polymarket/go-sdk/trading"
+	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/shopspring/decimal"
 )
 

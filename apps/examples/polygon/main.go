@@ -10,13 +10,13 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/polymarket/go-sdk/internal/market"
+	"github.com/polymarket/go-sdk/internal/polygon"
+	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/shopspring/decimal"
 
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/internal/config"
-	"github.com/polymarket/go-sdk/market"
-	"github.com/polymarket/go-sdk/polygon"
-	"github.com/polymarket/go-sdk/trading"
 )
 
 const (
@@ -42,7 +42,7 @@ func main() {
 
 	// 2. 创建 SDK
 	fmt.Println("=== 初始化 SDK ===")
-	sdkConfig := polymarket.DefaultConfig()
+	sdkConfig := config.DefaultConfig()
 	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
 	if err != nil {
 		log.Fatalf("创建 SDK 失败: %v", err)

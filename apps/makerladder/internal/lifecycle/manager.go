@@ -14,7 +14,7 @@ import (
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
-	"github.com/polymarket/go-sdk/market"
+	"github.com/polymarket/go-sdk/internal/market"
 )
 
 const (

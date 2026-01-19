@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/polymarket/go-sdk/internal/polygon"
 
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/internal/config"
-	"github.com/polymarket/go-sdk/polygon"
 )
 
 const (
@@ -46,7 +46,7 @@ func main() {
 	fmt.Printf("  Builder secret length: %d\n", len(cfg.Builder.Secret))
 	fmt.Printf("  Builder passphrase length: %d\n", len(cfg.Builder.Passphrase))
 
-	sdkConfig := polymarket.DefaultConfig()
+	sdkConfig := config.DefaultConfig()
 	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
 	if err != nil {
 		log.Fatalf("failed to create SDK: %v", err)

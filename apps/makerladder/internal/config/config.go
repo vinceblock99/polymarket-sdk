@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/polymarket/go-sdk/auth"
+	"github.com/polymarket/go-sdk/internal/auth"
 	sdkconfig "github.com/polymarket/go-sdk/internal/config"
 	"gopkg.in/yaml.v3"
 )

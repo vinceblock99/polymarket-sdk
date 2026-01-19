@@ -15,6 +15,7 @@ import (
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/merge"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
+	"github.com/polymarket/go-sdk/internal/config"
 	"github.com/shopspring/decimal"
 )
 
@@ -580,7 +581,7 @@ func (e *Engine) initSDK(ctx context.Context) (*polymarket.SDK, error) {
 	}
 
 	builder := e.cfg.Account.ToBuilderConfig()
-	sdkCfg := polymarket.DefaultConfig()
+	sdkCfg := config.DefaultConfig()
 	if !e.cfg.Strategy.System.GaslessMerge || builder == nil {
 		sdkCfg.DisablePolygon = true
 	}

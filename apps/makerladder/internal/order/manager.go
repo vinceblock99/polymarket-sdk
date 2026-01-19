@@ -6,7 +6,7 @@ import (
 	"time"
 
 	polymarket "github.com/polymarket/go-sdk"
-	"github.com/polymarket/go-sdk/trading"
+	"github.com/polymarket/go-sdk/internal/trading"
 )
 
 // Manager handles order submission and tracking.

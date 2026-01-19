@@ -9,7 +9,7 @@ import (
 	"time"
 
 	polymarket "github.com/polymarket/go-sdk"
-	"github.com/polymarket/go-sdk/market"
+	"github.com/polymarket/go-sdk/internal/market"
 )
 
 const (

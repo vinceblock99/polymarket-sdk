@@ -6,8 +6,7 @@ import (
 	"log"
 	"time"
 
-	polymarket "github.com/polymarket/go-sdk"
-	"github.com/polymarket/go-sdk/auth"
+	"github.com/polymarket/go-sdk/internal/auth"
 	"github.com/polymarket/go-sdk/internal/config"
 )
 
@@ -32,7 +31,7 @@ func main() {
 	fmt.Printf("私钥 (前10位): %s...\n\n", cfg.EOA.PrivateKey[:10])
 
 	// 2. 创建 L1 签名器
-	l1Signer, err := auth.NewL1Signer(cfg.EOA.PrivateKey, polymarket.ChainID)
+	l1Signer, err := auth.NewL1Signer(cfg.EOA.PrivateKey, config.ChainID)
 	if err != nil {
 		log.Fatalf("❌ 创建 L1 签名器失败: %v", err)
 	}
@@ -53,7 +52,7 @@ func main() {
 
 	// 3. 尝试衍生凭证（推荐方式）
 	fmt.Println("1️⃣ 测试 Derive API Key (nonce=0)")
-	creds, err := l1Signer.DeriveAPICredentials(ctx, polymarket.CLOBEndpoint, 0)
+	creds, err := l1Signer.DeriveAPICredentials(ctx, config.CLOBEndpoint, 0)
 	if err != nil {
 		fmt.Printf("   ❌ 衍生失败: %v\n\n", err)
 		fmt.Println("   说明: Derive 通常用于已注册账户找回凭证")
@@ -61,7 +60,7 @@ func main() {
 
 		// 4. 衍生失败，尝试创建新凭证
 		fmt.Println("2️⃣ 测试 Create API Key")
-		creds, err = l1Signer.CreateAPICredentials(ctx, polymarket.CLOBEndpoint)
+		creds, err = l1Signer.CreateAPICredentials(ctx, config.CLOBEndpoint)
 		if err != nil {
 			fmt.Printf("   ❌ 创建失败: %v\n\n", err)
 

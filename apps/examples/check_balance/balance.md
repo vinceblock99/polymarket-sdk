@@ -107,4 +107,4 @@ proxyBalance, _ := sdk.Polygon.GetUSDCBalance(proxyAddr)
 ```
 
 ## 相关文档
-- [核心概念：EOA、Proxy 与 Builder](../../../zDocs/CONCEPTS_EOA_PROXY_BUILDER.md)
+- [核心概念：EOA、Proxy 与 Builder](../../../docs/CONCEPTS_EOA_PROXY_BUILDER.md)

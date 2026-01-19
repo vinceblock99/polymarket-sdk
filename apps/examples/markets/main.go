@@ -8,6 +8,7 @@ import (
 	"time"
 
 	polymarket "github.com/polymarket/go-sdk"
+	"github.com/polymarket/go-sdk/internal/config"
 )
 
 func main() {
@@ -110,7 +111,7 @@ func main() {
 		firstMarket := activeMarkets[0]
 		fmt.Println("=== WebSocket 订单簿测试 ===")
 		fmt.Printf("市场: %s\n", firstMarket.Question)
-		fmt.Printf("端点: %s\n", polymarket.WSEndpoint)
+		fmt.Printf("端点: %s\n", config.WSEndpoint)
 
 		tokenIDs := firstMarket.GetClobTokenIDs()
 		if len(tokenIDs) > 0 {
