@@ -1,10 +1,10 @@
 package logger
 
 import (
-	"context"
+	"fmt"
+	"log/slog"
+	"os"
 	"sync"
-
-	"github.com/zeromicro/go-zero/core/logx"
 )
 
 var (
@@ -21,8 +21,16 @@ func init() {
 // initDefaultLogger 初始化默认 logger
 func initDefaultLogger() {
 	mu.Do(func() {
-		defaultLogger = &Logger{inner: logx.WithContext(context.Background())}
+		handler := slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+			Level: slog.LevelDebug,
+		})
+		defaultLogger = &Logger{inner: slog.New(handler)}
 	})
+}
+
+// SetLogger 设置自定义 logger
+func SetLogger(logger LoggerInterface) {
+	defaultLogger = logger
 }
 
 // 包级别便捷函数，直接使用 default logger
@@ -69,5 +77,5 @@ func Slowf(format string, args ...interface{}) {
 
 // Warnf 使用 default logger 输出格式化 Warn 日志
 func Warnf(format string, args ...interface{}) {
-	defaultLogger.Errorf(format, args...)
+	defaultLogger.Errorf(fmt.Sprintf(format, args...))
 }

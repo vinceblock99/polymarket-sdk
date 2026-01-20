@@ -2,9 +2,8 @@ package logger
 
 import (
 	"fmt"
+	"log/slog"
 	"strings"
-
-	"github.com/zeromicro/go-zero/core/logx"
 )
 
 // LoggerInterface 定义日志接口
@@ -19,9 +18,9 @@ type LoggerInterface interface {
 	Slowf(format string, args ...interface{})
 }
 
-// Logger 包装了 go-zero 的 logx.Logger，提供更友好的结构化日志格式
+// Logger 包装了标准库的 slog.Logger，提供更友好的结构化日志格式
 type Logger struct {
-	inner logx.Logger
+	inner *slog.Logger
 }
 
 // Debug 输出 Debug 级别日志，自动格式化键值对
@@ -39,7 +38,7 @@ func (l *Logger) Info(msg string, keysAndValues ...interface{}) {
 // Warn 输出 Warn 级别日志，自动格式化键值对
 func (l *Logger) Warn(msg string, keysAndValues ...interface{}) {
 	formattedMsg := formatKeyValuePairs(msg, keysAndValues...)
-	l.inner.Error(formattedMsg) // go-zero 没有 Warn，使用 Error 代替
+	l.inner.Warn(formattedMsg)
 }
 
 // Error 输出 Error 级别日志，自动格式化键值对
@@ -50,22 +49,22 @@ func (l *Logger) Error(msg string, keysAndValues ...interface{}) {
 
 // Debugf 使用格式化字符串输出 Debug 日志（兼容原有代码）
 func (l *Logger) Debugf(format string, args ...interface{}) {
-	l.inner.Debugf(format, args...)
+	l.inner.Debug(fmt.Sprintf(format, args...))
 }
 
 // Infof 使用格式化字符串输出 Info 日志（兼容原有代码）
 func (l *Logger) Infof(format string, args ...interface{}) {
-	l.inner.Infof(format, args...)
+	l.inner.Info(fmt.Sprintf(format, args...))
 }
 
 // Errorf 使用格式化字符串输出 Error 日志（兼容原有代码）
 func (l *Logger) Errorf(format string, args ...interface{}) {
-	l.inner.Errorf(format, args...)
+	l.inner.Error(fmt.Sprintf(format, args...))
 }
 
-// Slowf 使用格式化字符串输出 Slow 日志（兼容原有代码）
+// Slowf 使用格式化字符串输出 Slow 日志（兼容原有代码，映射为 Warn）
 func (l *Logger) Slowf(format string, args ...interface{}) {
-	l.inner.Slowf(format, args...)
+	l.inner.Warn(fmt.Sprintf("[slow] "+format, args...))
 }
 
 // formatKeyValuePairs 将键值对格式化为易读的字符串

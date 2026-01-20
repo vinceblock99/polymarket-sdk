@@ -219,8 +219,26 @@ func (e *Engine) checkStateTransition() {
 	switch current {
 	case StateInit:
 		if !now.Before(snapshot.Start) {
-			next = StateOpening
-			shouldTransition = true
+			// Market has started, check if we're still within the opening window
+			timeSinceStart := now.Sub(snapshot.Start)
+			if timeSinceStart < e.openWindow {
+				// Still within opening window - proceed to place orders
+				next = StateOpening
+				shouldTransition = true
+				slog.Info("[engine] within opening window, proceeding to open",
+					"time_since_start", timeSinceStart,
+					"open_window", e.openWindow,
+				)
+			} else {
+				// Too late for opening - skip this market and wait for next one
+				next = StateWaitingNextMarket
+				shouldTransition = true
+				slog.Warn("[engine] started too late for current market opening, waiting for next market",
+					"time_since_start", timeSinceStart,
+					"open_window", e.openWindow,
+					"market_end", snapshot.End,
+				)
+			}
 		}
 	case StateOpening:
 		if now.Sub(snapshot.Start) >= e.openWindow {
@@ -258,6 +276,19 @@ func (e *Engine) checkStateTransition() {
 				next = StateStopped
 			}
 			shouldTransition = true
+		}
+	case StateWaitingNextMarket:
+		// Waiting for current market to end before starting on next market
+		if now.After(snapshot.End) {
+			if e.lifecycleMgr != nil && e.lifecycleMgr.IsAutoRotateEnabled() {
+				next = StateMarketSwitch
+			} else {
+				next = StateStopped
+			}
+			shouldTransition = true
+			slog.Info("[engine] current market ended, transitioning from waiting state",
+				"next_state", next,
+			)
 		}
 	case StateMarketSwitch:
 		// Market switch is handled in onStateEnter, which transitions to StateInit

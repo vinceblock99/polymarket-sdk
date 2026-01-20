@@ -152,8 +152,8 @@ func NewPublicSDK(cfg *config.Config) *SDK {
 }
 
 // NewTradingSDK 创建带交易功能的 SDK（需要私钥和凭证）
-func NewTradingSDK(config *config.Config, privateKey string, signatureType int, creds *auth.Credentials) (*SDK, error) {
-	sdk, err := NewSDK(config, privateKey, signatureType, nil)
+func NewTradingSDK(cfg *config.Config, privateKey string, signatureType int, creds *auth.Credentials) (*SDK, error) {
+	sdk, err := NewSDK(cfg, privateKey, signatureType, nil)
 	if err != nil {
 		return nil, err
 	}
