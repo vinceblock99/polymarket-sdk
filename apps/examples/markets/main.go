@@ -212,7 +212,7 @@ func printMarketTiming(ctx context.Context, sdk *polymarket.SDK, marketID string
 		return fmt.Errorf("获取市场失败: %w", err)
 	}
 
-	endDate, err := market.GetEndDate()
+	endDate, err := market.GetEndTime()
 	if err != nil {
 		return fmt.Errorf("解析收盘时间失败: %w", err)
 	}
@@ -224,7 +224,7 @@ func printMarketTiming(ctx context.Context, sdk *polymarket.SDK, marketID string
 		}
 	}
 	if startDate.IsZero() {
-		if t, err := market.GetStartDate(); err == nil {
+		if t, err := market.GetStartTime(); err == nil {
 			startDate = t
 		}
 	}

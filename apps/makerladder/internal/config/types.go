@@ -54,10 +54,11 @@ type LadderLevel struct {
 
 // HedgeConfig defines hedge settings.
 type HedgeConfig struct {
-	MaxTotalCost       float64 `yaml:"max_total_cost"`
-	HedgePriceDecay    string  `yaml:"hedge_price_decay"`
-	HedgeRetryInterval string  `yaml:"hedge_retry_interval"`
-	MaxPositionSize    int64   `yaml:"max_position_size"`
+	MaxTotalCost float64 `yaml:"max_total_cost"`
+	// HedgePriceDecay: linear=线性衰减 | exponential=指数衰减 (k=3)
+	HedgePriceDecay    string `yaml:"hedge_price_decay"`
+	HedgeRetryInterval string `yaml:"hedge_retry_interval"`
+	MaxPositionSize    int64  `yaml:"max_position_size"`
 }
 
 // EndGameConfig defines endgame settings.

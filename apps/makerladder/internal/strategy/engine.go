@@ -220,6 +220,13 @@ func (e *Engine) checkStateTransition() {
 		return
 	}
 
+	// Verify snapshot belongs to current market
+	info := e.getMarketInfo()
+	if info != nil && snapshot.MarketID != info.MarketID {
+		slog.Debug("[engine] ignoring stale snapshot", "got", snapshot.MarketID, "expected", info.MarketID)
+		return
+	}
+
 	now := time.Now()
 	current := e.getState()
 	var next State

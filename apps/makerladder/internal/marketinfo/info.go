@@ -24,8 +24,8 @@ func MarketInfoFromMarket(mk *market.Market) (*MarketInfo, error) {
 	if mk == nil {
 		return nil, fmt.Errorf("market is nil")
 	}
-	start, _ := mk.GetStartDate()
-	end, err := mk.GetEndDate()
+	start, _ := mk.GetStartTime()
+	end, err := mk.GetEndTime()
 	if err != nil {
 		return nil, err
 	}

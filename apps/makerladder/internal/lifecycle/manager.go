@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	defaultResolutionTimeout = 10 * time.Minute
+	defaultResolutionTimeout = 3 * time.Minute
 	defaultRedeemRetry       = 3
-	resolutionPollInterval   = 10 * time.Second
+	resolutionPollInterval   = 2 * time.Second
 )
 
 // Manager handles market lifecycle including rotation and redemption.
@@ -70,7 +70,7 @@ func (m *Manager) FindCurrentMarket(ctx context.Context) (*marketinfo.MarketInfo
 		return nil, fmt.Errorf("base market not found: %w", err)
 	}
 
-	baseEnd, err := baseMarket.GetEndDate()
+	baseEnd, err := baseMarket.GetEndTime()
 	if err != nil {
 		return nil, fmt.Errorf("base end date invalid: %w", err)
 	}
@@ -458,7 +458,7 @@ func parseSlugEpoch(slug string) (int64, string, error) {
 
 // getMarketWindow returns the start and end time for a market.
 func getMarketWindow(m *market.Market) (time.Time, time.Time) {
-	endDate, _ := m.GetEndDate()
+	endDate, _ := m.GetEndTime()
 
 	var startDate time.Time
 	if m.EventStartTime != "" {
@@ -467,7 +467,7 @@ func getMarketWindow(m *market.Market) (time.Time, time.Time) {
 		}
 	}
 	if startDate.IsZero() {
-		if t, err := m.GetStartDate(); err == nil {
+		if t, err := m.GetStartTime(); err == nil {
 			startDate = t
 		}
 	}

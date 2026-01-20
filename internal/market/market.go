@@ -251,10 +251,10 @@ func (m *Market) GetYesNoTokenIDs() (yes, no *big.Int, err error) {
 	return yes, no, nil
 }
 
-// GetEndDate 解析结束日期
+// GetEndTime 解析结束日期
 // 优先使用 EndDate (RFC3339 格式，如 "2026-01-15T15:45:00Z")
 // 如果不存在，则使用 EndDateIso (日期格式，如 "2026-01-15")
-func (m *Market) GetEndDate() (time.Time, error) {
+func (m *Market) GetEndTime() (time.Time, error) {
 	if m.EndDate != "" {
 		// 尝试解析 RFC3339 格式
 		if t, err := time.Parse(time.RFC3339, m.EndDate); err == nil {
@@ -278,10 +278,21 @@ func (m *Market) GetEndDate() (time.Time, error) {
 	return time.Time{}, fmt.Errorf("unable to parse end date from EndDate=%q or EndDateIso=%q", m.EndDate, m.EndDateIso)
 }
 
-// GetStartDate 解析开始日期
-// 优先使用 StartDate (RFC3339 格式)
+// GetStartTime 解析开始日期
+// 优先使用 EventStartTime (如果存在且有效)
+// 其次使用 StartDate (RFC3339 格式)，StartDate 解析真实数据后发现有误
 // 如果不存在，则使用 StartDateIso (日期格式)
-func (m *Market) GetStartDate() (time.Time, error) {
+func (m *Market) GetStartTime() (time.Time, error) {
+	// 优先检查 EventStartTime
+	if m.EventStartTime != "" {
+		if t, err := time.Parse(time.RFC3339, m.EventStartTime); err == nil {
+			return t, nil
+		}
+		if t, err := time.Parse("2006-01-02T15:04:05Z07:00", m.EventStartTime); err == nil {
+			return t, nil
+		}
+	}
+
 	if m.StartDate != "" {
 		if t, err := time.Parse(time.RFC3339, m.StartDate); err == nil {
 			return t, nil
@@ -298,7 +309,7 @@ func (m *Market) GetStartDate() (time.Time, error) {
 			return t, nil
 		}
 	}
-	return time.Time{}, fmt.Errorf("unable to parse start date from StartDate=%q or StartDateIso=%q", m.StartDate, m.StartDateIso)
+	return time.Time{}, fmt.Errorf("unable to parse start date from EventStartTime=%q, StartDate=%q or StartDateIso=%q", m.EventStartTime, m.StartDate, m.StartDateIso)
 }
 
 // GetEventStartTime 解析事件开始时间

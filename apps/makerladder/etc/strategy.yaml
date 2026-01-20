@@ -4,7 +4,7 @@
 
 market:
   # 15m market base slug
-  base_slug: "btc-updown-15m-1768747500"
+  base_slug: "btc-updown-15m-1768928400"
   step_seconds: 900
 
 grid:
@@ -14,18 +14,19 @@ grid:
     - price: 0.30
       size: 10
     - price: 0.25
-      size: 10
-    - price: 0.20
-      size: 10
-    - price: 0.15
       size: 15
-    - price: 0.10
+    - price: 0.20
       size: 20
+    - price: 0.15
+      size: 25
+    - price: 0.10
+      size: 30
   open_window_duration: "5m"
   initial_spread: 0.30
 
 hedge:
   max_total_cost: 0.94
+  # linear=线性衰减 | exponential=指数衰减 (k=3)
   hedge_price_decay: "linear"
   hedge_retry_interval: "60s"
   max_position_size: 50

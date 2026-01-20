@@ -174,7 +174,7 @@ func TestMarketGetEndDate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := &Market{EndDate: tt.endDate, EndDateIso: tt.endDateIso}
-			date, err := m.GetEndDate()
+			date, err := m.GetEndTime()
 			if err != nil && !tt.expectZero {
 				t.Errorf("Unexpected error: %v", err)
 			}

@@ -73,24 +73,43 @@ func (w *MarketWatcher) refresh(ctx context.Context) {
 		return
 	}
 
-	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
+	w.mu.RLock()
+	currentID := w.marketID
+	w.mu.RUnlock()
 
-	market, err := w.sdk.Markets.GetMarket(reqCtx, w.marketID)
-	if err != nil {
-		w.updateSnapshot(MarketSnapshot{
-			MarketID:  w.marketID,
-			UpdatedAt: time.Now().UTC(),
-			Err:       err,
-		})
-		slog.Warn("[market_watcher] fetch failed", "market_id", w.marketID, "error", err)
+	if currentID == "" {
 		return
 	}
 
-	start, startErr := market.GetStartDate()
-	end, endErr := market.GetEndDate()
+	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	market, err := w.sdk.Markets.GetMarket(reqCtx, currentID)
+
+	// Double check we are still watching the same market before updating
+	w.mu.RLock()
+	stillWatching := (w.marketID == currentID)
+	w.mu.RUnlock()
+
+	if !stillWatching {
+		return
+	}
+
+	if err != nil {
+		w.updateSnapshot(MarketSnapshot{
+			MarketID:  currentID,
+			UpdatedAt: time.Now().UTC(),
+			Err:       err,
+		})
+		slog.Warn("[market_watcher] fetch failed", "market_id", currentID, "error", err)
+		return
+	}
+
+	start, startErr := market.GetStartTime()
+	end, endErr := market.GetEndTime()
+
 	if startErr != nil {
-		slog.Warn("[market_watcher] start date missing, defaulting to now", "market_id", w.marketID, "error", startErr)
+		slog.Warn("[market_watcher] start date missing, defaulting to now", "market_id", currentID, "error", startErr)
 		start = time.Now().UTC()
 	}
 	var parseErr error
@@ -99,7 +118,7 @@ func (w *MarketWatcher) refresh(ctx context.Context) {
 	}
 
 	w.updateSnapshot(MarketSnapshot{
-		MarketID:        w.marketID,
+		MarketID:        currentID,
 		Start:           start,
 		End:             end,
 		AcceptingOrders: market.AcceptingOrders,

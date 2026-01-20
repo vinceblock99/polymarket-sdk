@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 
 	appconfig "github.com/polymarket/go-sdk/apps/makerladder/internal/config"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/strategy"
@@ -29,7 +31,10 @@ func main() {
 		os.Exit(1)
 	}
 
-	logger := buildLogger(cfg.Strategy.System.LogLevel)
+	logger, cleanup := buildLogger(cfg.Strategy.System.LogLevel)
+	if cleanup != nil {
+		defer cleanup()
+	}
 	slog.SetDefault(logger)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -54,7 +59,25 @@ func main() {
 	}
 }
 
-func buildLogger(level string) *slog.Logger {
+func buildLogger(level string) (*slog.Logger, func()) {
+	// Setup log directory
+	logDir := "logs"
+	if err := os.MkdirAll(logDir, 0755); err != nil {
+		fmt.Fprintf(os.Stderr, "failed to create log directory: %v\n", err)
+	}
+
+	// Open log file
+	logFile := filepath.Join(logDir, "makerladder.log")
+	f, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	var w io.Writer = os.Stdout
+	var cleanup func()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to open log file: %v, logging to stdout only\n", err)
+	} else {
+		w = io.MultiWriter(os.Stdout, f)
+		cleanup = func() { f.Close() }
+	}
+
 	level = strings.ToLower(strings.TrimSpace(level))
 	var logLevel slog.Level
 	switch level {
@@ -68,10 +91,10 @@ func buildLogger(level string) *slog.Logger {
 		logLevel = slog.LevelInfo
 	}
 
-	handler := slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+	handler := slog.NewTextHandler(w, &slog.HandlerOptions{
 		Level:     logLevel,
 		AddSource: false,
 	})
 
-	return slog.New(handler).With("app", "makerladder", "ts", time.Now().UTC().Format(time.RFC3339))
+	return slog.New(handler).With("app", "makerladder"), cleanup
 }

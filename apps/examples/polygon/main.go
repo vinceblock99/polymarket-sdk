@@ -440,7 +440,7 @@ func findCurrentMarketBySlug(ctx context.Context, sdk *polymarket.SDK, baseSlug 
 	if err != nil {
 		return nil, fmt.Errorf("base slug not found: %w", err)
 	}
-	baseEnd, err := base.GetEndDate()
+	baseEnd, err := base.GetEndTime()
 	if err != nil {
 		return nil, fmt.Errorf("base end date invalid: %w", err)
 	}
@@ -494,7 +494,7 @@ func parseSlugEpoch(slug string) (int64, string, error) {
 
 // getMarketWindow 获取市场的开盘和收盘时间
 func getMarketWindow(m *market.Market) (time.Time, time.Time) {
-	endDate, _ := m.GetEndDate()
+	endDate, _ := m.GetEndTime()
 	var startDate time.Time
 	if m.EventStartTime != "" {
 		if t, err := m.GetEventStartTime(); err == nil {
@@ -502,7 +502,7 @@ func getMarketWindow(m *market.Market) (time.Time, time.Time) {
 		}
 	}
 	if startDate.IsZero() {
-		if t, err := m.GetStartDate(); err == nil {
+		if t, err := m.GetStartTime(); err == nil {
 			startDate = t
 		}
 	}
