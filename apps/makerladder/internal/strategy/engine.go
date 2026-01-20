@@ -321,6 +321,15 @@ func (e *Engine) onStateEnter(state State) {
 	case StateOpening:
 		ctx, cancel := context.WithTimeout(e.ctx, 30*time.Second)
 		defer cancel()
+
+		// Redeem any remaining tokens from the previous market first
+		if e.lifecycleMgr != nil {
+			if err := e.lifecycleMgr.RedeemPreviousMarket(ctx); err != nil {
+				slog.Warn("[engine] previous market redeem failed", "error", err)
+				// Continue with opening even if redeem fails
+			}
+		}
+
 		placed, err := e.opening.PlaceGrid(ctx)
 		if err != nil {
 			slog.Error("[engine] opening grid failed", "error", err)

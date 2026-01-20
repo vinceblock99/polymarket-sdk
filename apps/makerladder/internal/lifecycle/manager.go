@@ -34,6 +34,10 @@ type Manager struct {
 	currentSlug   string
 	currentMarket *market.Market
 	nextMarket    *market.Market
+
+	// Previous market info for redeem on next opening
+	prevConditionID string
+	prevNegRisk     bool
 }
 
 // NewManager creates a new lifecycle manager.
@@ -197,6 +201,16 @@ func (m *Manager) SwitchToNextMarket() (*market.Market, error) {
 		return nil, fmt.Errorf("next market not prepared")
 	}
 
+	// Save previous market's condition ID for redeem on next opening
+	if m.currentMarket != nil {
+		m.prevConditionID = m.currentMarket.ConditionID
+		m.prevNegRisk = m.currentMarket.NegRisk
+		slog.Info("[lifecycle] saved previous market for redeem",
+			"condition_id", m.prevConditionID,
+			"neg_risk", m.prevNegRisk,
+		)
+	}
+
 	// Update market config with next market info
 	m.updateMarketConfigLocked(m.nextMarket)
 
@@ -226,6 +240,83 @@ func (m *Manager) GetCurrentMarket() *market.Market {
 // IsAutoRotateEnabled returns whether auto-rotation is enabled.
 func (m *Manager) IsAutoRotateEnabled() bool {
 	return m.cfg != nil && m.cfg.AutoRotate
+}
+
+// GetPreviousConditionID returns the previous market's condition ID.
+func (m *Manager) GetPreviousConditionID() (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.prevConditionID == "" {
+		return "", false
+	}
+	return m.prevConditionID, m.prevNegRisk
+}
+
+// RedeemPreviousMarket redeems any remaining tokens from the previous market.
+func (m *Manager) RedeemPreviousMarket(ctx context.Context) error {
+	m.mu.Lock()
+	conditionID := m.prevConditionID
+	negRisk := m.prevNegRisk
+	m.mu.Unlock()
+
+	if conditionID == "" {
+		slog.Debug("[lifecycle] no previous market to redeem")
+		return nil
+	}
+
+	if m.sdk == nil || m.sdk.Polygon == nil {
+		slog.Warn("[lifecycle] polygon client not available for redeem")
+		return nil
+	}
+
+	slog.Info("[lifecycle] redeeming previous market tokens",
+		"condition_id", conditionID,
+		"neg_risk", negRisk,
+	)
+
+	conditionHash := common.HexToHash(conditionID)
+
+	retryCount := defaultRedeemRetry
+	if m.cfg != nil && m.cfg.RedeemRetry > 0 {
+		retryCount = m.cfg.RedeemRetry
+	}
+
+	var lastErr error
+	for i := 0; i < retryCount; i++ {
+		var err error
+
+		if negRisk {
+			// For neg risk markets, we need to pass amounts
+			// Use max values to redeem all possible tokens
+			amounts := []*big.Int{
+				new(big.Int).SetUint64(1e18), // Large amount to redeem all
+				new(big.Int).SetUint64(1e18),
+			}
+			_, err = m.sdk.Polygon.RedeemPositionGaslessNegRisk(conditionHash, amounts)
+		} else {
+			_, err = m.sdk.Polygon.RedeemPositionGasless(conditionHash)
+		}
+
+		if err == nil {
+			slog.Info("[lifecycle] previous market redeem completed", "condition_id", conditionID)
+			// Clear previous condition ID after successful redeem
+			m.mu.Lock()
+			m.prevConditionID = ""
+			m.prevNegRisk = false
+			m.mu.Unlock()
+			return nil
+		}
+
+		lastErr = err
+		slog.Warn("[lifecycle] previous market redeem attempt failed",
+			"attempt", i+1,
+			"condition_id", conditionID,
+			"error", err,
+		)
+		time.Sleep(time.Duration(i+1) * time.Second)
+	}
+
+	return fmt.Errorf("previous market redeem failed after %d attempts: %w", retryCount, lastErr)
 }
 
 func (m *Manager) updateMarketConfig(mk *market.Market) {

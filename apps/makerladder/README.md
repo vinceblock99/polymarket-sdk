@@ -1,0 +1,259 @@
+# MakerLadder
+
+Polymarket 15分钟市场做市策略，通过在 UP/DOWN 双边铺设网格单，并在出现净敞口时自动对冲。
+
+## 项目架构
+
+```
+apps/makerladder/
+├── main.go                     # 入口，加载配置并启动引擎
+├── etc/
+│   ├── account.yaml            # 账户配置（私钥、签名类型）
+│   └── strategy.yaml           # 策略配置
+└── internal/
+    ├── config/                 # 配置加载与校验
+    │   ├── config.go
+    │   └── types.go
+    ├── strategy/               # 核心策略引擎
+    │   ├── engine.go           # 主循环与状态机
+    │   ├── state.go            # 状态定义与转换
+    │   ├── opening.go          # 开盘铺单
+    │   ├── hedge.go            # 对冲管理
+    │   ├── endgame.go          # 收盘处理
+    │   ├── market_watcher.go   # 市场时间监控
+    │   └── stats.go            # 统计输出
+    ├── order/                  # 订单管理
+    │   ├── manager.go          # 订单跟踪与创建
+    │   ├── ladder.go           # 网格/对冲订单生成
+    │   └── types.go
+    ├── position/               # 仓位跟踪
+    │   └── tracker.go          # 持仓与均价计算
+    ├── merge/                  # 合并操作
+    │   └── manager.go          # 异步批量 merge
+    └── lifecycle/              # 市场轮换
+        └── manager.go          # 自动切换下一个15分钟市场
+```
+
+## 状态机
+
+```
+                                ┌─────────────────────────────────────────────────┐
+                                │                                                 │
+                                v                                                 │
+┌──────────┐   market    ┌───────────┐  open_window   ┌─────────┐  close_window   │
+│          │   started   │           │   expired      │         │   approaching   │
+│   INIT   │ ──────────> │  OPENING  │ ─────────────> │ RUNNING │ ───────────┐    │
+│          │             │           │                │         │            │    │
+└──────────┘             └───────────┘                └─────────┘            │    │
+     │                                                     │ ^               │    │
+     │ too late                                  net != 0  │ │ net == 0      │    │
+     │ for opening                                         v │               │    │
+     │                                                ┌─────────┐            │    │
+     │                                                │         │            │    │
+     v                                                │ HEDGING │ ───────────┤    │
+┌──────────────────┐                                  │         │            │    │
+│                  │                                  └─────────┘            │    │
+│ WAITING_NEXT_MKT │────────────────────────────────────────────────────┐    │    │
+│                  │  market ended                                      │    │    │
+└──────────────────┘                                                    │    v    │
+     ^                                                              ┌─────────┐   │
+     │                                                              │         │   │
+     │                                                              │ ENDGAME │   │
+     │                                                              │         │   │
+     │                                                              └─────────┘   │
+     │                                                                   │        │
+     │  auto_rotate                    ┌───────────────┐  market_ended   │        │
+     │  enabled                        │               │ <───────────────┘        │
+     └──────────────────────────────── │ MARKET_SWITCH │ ─────────────────────────┘
+                                       │               │
+                                       └───────────────┘
+                                              │
+                                              │ auto_rotate disabled
+                                              v
+                                       ┌───────────┐
+                                       │  STOPPED  │
+                                       └───────────┘
+```
+
+## 状态说明
+
+| 状态 | 说明 | 执行操作 |
+|------|------|----------|
+| **INIT** | 等待市场开始 | 不下单，监控市场时间 |
+| **OPENING** | 开盘铺单阶段 | 赎回上一盘残余 token，在 UP/DOWN 双边铺设网格买单 |
+| **RUNNING** | 正常运行 | 监控成交、同步仓位、队列 merge（净仓=0） |
+| **HEDGING** | 对冲阶段 | 下对冲单减少净敞口（净仓≠0） |
+| **ENDGAME** | 收盘阶段 | 撤销所有订单，评估仓位盈亏 |
+| **WAITING_NEXT_MARKET** | 等待下一盘 | 启动太晚，跳过当前市场 |
+| **MARKET_SWITCH** | 市场切换 | 撤单、flush merge、赎回、切换市场 |
+| **STOPPED** | 终止 | 停止所有操作 |
+
+## 对冲算法
+
+当净仓位 ≠ 0 时触发对冲：
+
+### 1. 对冲方向
+- 净仓 > 0（多 UP）→ 买入 DOWN
+- 净仓 < 0（多 DOWN）→ 买入 UP
+
+### 2. 最大对冲价格
+```
+maxPrice = max_total_cost - entryPrice
+```
+- `max_total_cost`: 配置的最大总成本（如 0.98）
+- `entryPrice`: 已持有头寸的均价
+
+### 3. 价格衰减（Progress Decay）
+随时间推移，对冲价格逐渐激进：
+
+```go
+// 线性衰减
+progress = 1 - (remaining / total)
+
+// 指数衰减 (k=3)
+progress = 1 - exp(-k * elapsedRatio)
+```
+
+### 4. 对冲价格计算
+```go
+ratio = levelPrice / highestLevelPrice
+base = maxPrice * ratio
+aggressive = maxPrice * progress
+price = base + aggressive * (1 - ratio)
+```
+
+- `progress=0`: 保守价格（接近 base）
+- `progress=1`: 激进价格（接近 maxPrice）
+
+## 配置说明
+
+### account.yaml
+```yaml
+# 私钥（也可通过 POLYMARKET_PRIVATE_KEY 环境变量设置）
+private_key: "0x..."
+
+# 签名类型: eoa | polyproxy | polygnosissafe
+signature_type: "eoa"
+
+# 可选：Builder 中继配置（用于 gasless 交易）
+builder:
+  address: ""
+  api_key: ""
+  secret: ""
+  passphrase: ""
+```
+
+### strategy.yaml
+```yaml
+market:
+  market_id: "0x..."           # 市场 ID
+  up_token_id: "12345..."      # UP token ID
+  down_token_id: "67890..."    # DOWN token ID
+  condition_id: "0x..."        # 条件 ID
+  neg_risk: false              # 是否为负风险市场
+  base_slug: "btc-updown-15m-1768747500"  # 用于自动轮换
+  step_seconds: 900            # 市场间隔（秒）
+
+grid:
+  # 网格层级（价格降序、数量升序）
+  ladder_levels:
+    - price: 0.45
+      size: 10
+    - price: 0.40
+      size: 20
+    - price: 0.35
+      size: 30
+  open_window_duration: "5m"   # 开盘窗口时长
+  initial_spread: 0.10         # 初始价差要求（UP + DOWN < 1 - spread）
+
+hedge:
+  max_total_cost: 0.98         # 最大总成本（UP + DOWN）
+  hedge_price_decay: "linear"  # 价格衰减模式: linear | exponential
+  hedge_retry_interval: "60s"  # 对冲重试间隔
+  max_position_size: 1000      # 单次对冲最大数量
+
+endgame:
+  close_window: "1m"           # 收盘前进入 ENDGAME 的时间
+  panic_sell_threshold: 0.05   # 恐慌抛售阈值
+
+merge:
+  merge_threshold: 50          # 触发 merge 的最小数量
+  force_merge_before_close: "30s"  # 收盘前强制 merge
+
+lifecycle:
+  auto_rotate: true            # 自动轮换到下一个市场
+  resolution_timeout: "10m"    # 等待市场结算超时
+  redeem_retry: 3              # 赎回重试次数
+
+system:
+  poll_interval: "1s"          # 主循环轮询间隔
+  gasless_merge: true          # 使用 gasless merge
+  log_level: "info"            # 日志级别: debug | info | warn | error
+```
+
+## 启动方式
+
+### 1. 编译
+```bash
+cd apps/makerladder
+go build -o makerladder .
+```
+
+### 2. 配置文件
+```bash
+mkdir -p etc
+# 编辑 etc/account.yaml 和 etc/strategy.yaml
+```
+
+### 3. 运行
+```bash
+# 使用默认配置路径
+./makerladder
+
+# 指定配置路径
+./makerladder -account etc/account.yaml -strategy etc/strategy.yaml
+
+# 通过环境变量设置私钥
+export POLYMARKET_PRIVATE_KEY="0x..."
+./makerladder
+```
+
+### 4. 信号处理
+- `SIGINT` (Ctrl+C): 优雅停止
+- `SIGTERM`: 优雅停止
+
+## 核心流程
+
+### 开盘 (OPENING)
+1. 赎回上一盘残余 token（如果存在）
+2. 检查抵押品余额
+3. 生成 UP/DOWN 双边网格订单
+4. 校验价差安全性 (`UP + DOWN < 1 - spread`)
+5. 提交订单
+
+### 运行 (RUNNING)
+1. 同步订单状态和成交
+2. 更新仓位（持仓数量、均价）
+3. 检测净仓位，触发对冲或队列 merge
+4. 监控市场时间
+
+### 对冲 (HEDGING)
+1. 计算对冲方向和数量
+2. 根据时间进度计算对冲价格
+3. 撤销对向网格单
+4. 提交对冲订单
+5. 净仓位归零后返回 RUNNING
+
+### 收盘 (ENDGAME)
+1. 撤销所有订单
+2. 评估剩余仓位：
+   - 价格 < `panic_sell_threshold`: 恐慌抛售
+   - 价格 > 均价: 获利卖出
+   - 否则: 持有到期
+
+### 市场切换 (MARKET_SWITCH)
+1. 撤销所有订单
+2. 强制 flush 待处理 merge
+3. 等待市场结算
+4. 赎回剩余仓位
+5. 重置状态，切换到下一个市场

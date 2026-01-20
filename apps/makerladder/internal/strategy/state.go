@@ -2,45 +2,6 @@ package strategy
 
 // State represents engine lifecycle state.
 // The state machine controls when and what trading operations are executed.
-//
-// State transitions:
-//
-//	                                ┌─────────────────────────────────────────────────┐
-//	                                │                                                 │
-//	                                v                                                 │
-//	┌──────────┐   market    ┌───────────┐  open_window   ┌─────────┐  close_window   │
-//	│          │   started   │           │   expired      │         │   approaching   │
-//	│   INIT   │ ──────────> │  OPENING  │ ─────────────> │ RUNNING │ ───────────┐    │
-//	│          │             │           │                │         │            │    │
-//	└──────────┘             └───────────┘                └─────────┘            │    │
-//	     │                                                     │ ^               │    │
-//	     │ too late                                  net != 0  │ │ net == 0      │    │
-//	     │ for opening                                         v │               │    │
-//	     │                                                ┌─────────┐            │    │
-//	     │                                                │         │            │    │
-//	     v                                                │ HEDGING │ ───────────┤    │
-//	┌──────────────────┐                                  │         │            │    │
-//	│                  │                                  └─────────┘            │    │
-//	│ WAITING_NEXT_MKT │────────────────────────────────────────────────────┐    │    │
-//	│                  │  next market started                               │    │    │
-//	└──────────────────┘                                                    │    v    │
-//	     ^                                                              ┌─────────┐   │
-//	     │                                                              │         │   │
-//	     │                                                              │ ENDGAME │   │
-//	     │                                                              │         │   │
-//	     │                                                              └─────────┘   │
-//	     │                                                                   │        │
-//	     │  auto_rotate                    ┌───────────────┐  market_ended   │        │
-//	     │  enabled                        │               │ <───────────────┘        │
-//	     └──────────────────────────────── │ MARKET_SWITCH │ ─────────────────────────┘
-//	                                       │               │
-//	                                       └───────────────┘
-//	                                              │
-//	                                              │ auto_rotate disabled
-//	                                              v
-//	                                       ┌───────────┐
-//	                                       │  STOPPED  │
-//	                                       └───────────┘
 type State int
 
 const (
