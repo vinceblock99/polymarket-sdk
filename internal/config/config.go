@@ -38,8 +38,8 @@ const (
 	ConditionalTokensAddress = "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045"
 )
 
-// Config SDK 全局配置
-type Config struct {
+// SdkConfig SDK 全局配置
+type SdkConfig struct {
 	// API 端点配置
 	GammaEndpoint string // Gamma API 端点
 	CLOBEndpoint  string // CLOB API 端点
@@ -75,8 +75,8 @@ type Config struct {
 }
 
 // DefaultConfig 返回默认配置
-func DefaultConfig() *Config {
-	return &Config{
+func DefaultConfig() *SdkConfig {
+	return &SdkConfig{
 		// API 端点
 		GammaEndpoint: GammaEndpoint,
 		CLOBEndpoint:  CLOBEndpoint,
@@ -113,7 +113,7 @@ func DefaultConfig() *Config {
 }
 
 // Validate 验证配置
-func (c *Config) Validate() error {
+func (c *SdkConfig) Validate() error {
 	if c.GammaEndpoint == "" {
 		c.GammaEndpoint = GammaEndpoint
 	}
@@ -169,7 +169,7 @@ func (c *Config) Validate() error {
 }
 
 // Clone 克隆配置
-func (c *Config) Clone() *Config {
+func (c *SdkConfig) Clone() *SdkConfig {
 	clone := *c
 	return &clone
 }

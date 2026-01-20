@@ -11,7 +11,7 @@ import (
 )
 
 func main() {
-	fmt.Println("=== Trading API 凭证测试工具 ===\n")
+	fmt.Println("=== Trading API 凭证测试工具 ===")
 	fmt.Println("⚠️  重要说明:")
 	fmt.Println("   • 本工具测试的是 Trading API Key（L2 凭证）")
 	fmt.Println("   • Trading API Key 由 L1 私钥自动衍生，SDK 自动管理")
@@ -45,7 +45,7 @@ func main() {
 	}
 
 	fmt.Println("正在测试 Trading API 凭证生成...")
-	fmt.Println("这需要与 Polymarket API 通信，可能需要几秒钟...\n")
+	fmt.Println("这需要与 Polymarket API 通信，可能需要几秒钟...")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -56,7 +56,7 @@ func main() {
 	if err != nil {
 		fmt.Printf("   ❌ 衍生失败: %v\n\n", err)
 		fmt.Println("   说明: Derive 通常用于已注册账户找回凭证")
-		fmt.Println("         如果是新账户，这个错误是正常的\n")
+		fmt.Println("         如果是新账户，这个错误是正常的")
 
 		// 4. 衍生失败，尝试创建新凭证
 		fmt.Println("2️⃣ 测试 Create API Key")

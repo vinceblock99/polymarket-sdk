@@ -15,7 +15,7 @@ import (
 
 // SDK Polymarket 统一 SDK
 type SDK struct {
-	sdkConfig *config.Config
+	SdkConfig *config.SdkConfig
 
 	// 公开模块
 	OrderBook *orderbook.Client    // 订单簿 (WebSocket)
@@ -28,7 +28,7 @@ type SDK struct {
 }
 
 // NewSDK 创建完整 SDK 实例（需要私钥）
-func NewSDK(cfg *config.Config, privateKey string, signatureType int, builder *config.BuilderConfig) (*SDK, error) {
+func NewSDK(cfg *config.SdkConfig, privateKey string, signatureType int, builder *config.BuilderConfig) (*SDK, error) {
 	if cfg == nil {
 		cfg = config.DefaultConfig()
 	}
@@ -105,7 +105,7 @@ func NewSDK(cfg *config.Config, privateKey string, signatureType int, builder *c
 	}
 
 	return &SDK{
-		sdkConfig: cfg,
+		SdkConfig: cfg,
 		OrderBook: obSDK,
 		Markets:   marketClient,
 		Trading:   tradingClient,
@@ -115,7 +115,7 @@ func NewSDK(cfg *config.Config, privateKey string, signatureType int, builder *c
 }
 
 // NewPublicSDK 创建仅公开接口的 SDK（无需私钥）
-func NewPublicSDK(cfg *config.Config) *SDK {
+func NewPublicSDK(cfg *config.SdkConfig) *SDK {
 	if cfg == nil {
 		cfg = config.DefaultConfig()
 	}
@@ -145,14 +145,14 @@ func NewPublicSDK(cfg *config.Config) *SDK {
 	marketClient := market.NewMarketClient(marketConfig)
 
 	return &SDK{
-		sdkConfig: cfg,
+		SdkConfig: cfg,
 		OrderBook: obSDK,
 		Markets:   marketClient,
 	}
 }
 
 // NewTradingSDK 创建带交易功能的 SDK（需要私钥和凭证）
-func NewTradingSDK(cfg *config.Config, privateKey string, signatureType int, creds *auth.Credentials) (*SDK, error) {
+func NewTradingSDK(cfg *config.SdkConfig, privateKey string, signatureType int, creds *auth.Credentials) (*SDK, error) {
 	sdk, err := NewSDK(cfg, privateKey, signatureType, nil)
 	if err != nil {
 		return nil, err
@@ -187,8 +187,8 @@ func (s *SDK) GetAddress() string {
 }
 
 // GetConfig 获取配置
-func (s *SDK) GetConfig() *config.Config {
-	return s.sdkConfig
+func (s *SDK) GetConfig() *config.SdkConfig {
+	return s.SdkConfig
 }
 
 // CreateOrDeriveAPICredentials 创建或衍生 API 凭证

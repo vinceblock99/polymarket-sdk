@@ -12,7 +12,7 @@ import (
 )
 
 func main() {
-	fmt.Println("=== USDC 余额对比工具 ===\n")
+	fmt.Println("=== USDC 余额对比工具 ===")
 	fmt.Println("此工具用于展示 Polymarket 体系下的三种不同余额：")
 	fmt.Println("1. CLOB 交易余额 - 交易所认可的可用资金")
 	fmt.Println("2. EOA 链上余额 - 您的钱包私钥直接持有的资金")
