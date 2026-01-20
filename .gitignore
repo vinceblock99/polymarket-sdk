@@ -95,5 +95,4 @@ cpu.prof
 mem.prof
 
 # private
-/apps/confidential/config.yaml
 **/account.yaml
