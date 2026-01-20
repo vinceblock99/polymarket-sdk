@@ -7,14 +7,27 @@
 ```text
 polymarket-sdk/
 ├── sdk.go              # 统一 SDK 入口
-├── config.go           # 全局配置
-├── auth/               # 认证模块 (L1 EIP-712 / L2 HMAC)
-├── market/             # 市场数据模块 (Public API)
-├── orderbook/          # 订单簿模块 (WebSocket)
-├── trading/            # 交易模块 (CLOB API)
-├── polygon/            # 链上操作模块 (USDC/CTF)
-├── common/             # 公共工具与错误定义
-└── examples/           # 使用示例代码
+├── go.mod              # Go 模块定义
+├── go.sum              # 依赖锁定
+├── Makefile            # 构建脚本
+├── internal/           # 内部实现包
+│   ├── auth/           # 认证模块 (L1 EIP-712 / L2 HMAC)
+│   ├── config/         # 配置管理
+│   ├── market/         # 市场数据模块 (Public API)
+│   ├── orderbook/      # 订单簿模块 (WebSocket)
+│   ├── polygon/        # 链上操作模块 (USDC/CTF)
+│   └── trading/        # 交易模块 (CLOB API)
+├── pkg/                # 公共工具包
+│   ├── common/         # 公共常量与端点
+│   ├── errors/         # 错误定义
+│   ├── http/           # HTTP 客户端
+│   ├── logger/         # 日志工具
+│   └── utils/          # 通用工具函数
+├── apps/               # 应用程序
+│   ├── makerladder/    # MakerLadder 做市策略
+│   ├── examples/       # 使用示例代码
+│   └── confidential/   # 机密应用
+└── docs/               # 文档
 ```
 
 ## 架构概览

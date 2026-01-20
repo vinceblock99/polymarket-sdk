@@ -8,8 +8,9 @@ type Config struct {
 
 // AccountConfig holds sensitive account credentials.
 type AccountConfig struct {
-	PrivateKey    string         `yaml:"private_key"`
-	SignatureType string         `yaml:"signature_type"`
+	PrivateKey string `yaml:"private_key"`
+	// SignatureType: 0=EOA (不通过Proxy), 1=Magic/Email, 2=Browser Wallet (MetaMask等)
+	SignatureType int            `yaml:"signature_type"`
 	Builder       *BuilderConfig `yaml:"builder,omitempty"`
 }
 

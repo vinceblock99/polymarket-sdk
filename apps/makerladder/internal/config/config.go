@@ -56,9 +56,6 @@ func (a *AccountConfig) Validate() error {
 	if strings.TrimSpace(a.PrivateKey) == "" {
 		return errors.New("private_key is required")
 	}
-	if strings.TrimSpace(a.SignatureType) == "" {
-		return errors.New("signature_type is required")
-	}
 	_, err := a.SignatureTypeValue()
 	return err
 }
@@ -114,15 +111,15 @@ func (s *StrategyConfig) Validate() error {
 
 // SignatureTypeValue returns the SDK signature type.
 func (a *AccountConfig) SignatureTypeValue() (auth.SignatureType, error) {
-	switch strings.ToLower(strings.TrimSpace(a.SignatureType)) {
-	case "eoa":
+	switch a.SignatureType {
+	case 0:
 		return auth.SignatureTypeEOA, nil
-	case "polyproxy":
+	case 1:
 		return auth.SignatureTypePolyProxy, nil
-	case "polygnosissafe":
+	case 2:
 		return auth.SignatureTypePolyGnosisSafe, nil
 	default:
-		return auth.SignatureTypeEOA, fmt.Errorf("unsupported signature_type: %s", a.SignatureType)
+		return auth.SignatureTypeEOA, fmt.Errorf("unsupported signature_type: %d (must be 0, 1, or 2)", a.SignatureType)
 	}
 }
 
