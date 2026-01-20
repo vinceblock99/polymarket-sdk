@@ -65,17 +65,14 @@ func (a *AccountConfig) Validate() error {
 
 // Validate validates strategy config.
 func (s *StrategyConfig) Validate() error {
-	if strings.TrimSpace(s.Market.MarketID) == "" {
-		return errors.New("market.market_id is required")
+	if strings.TrimSpace(s.Market.BaseSlug) == "" {
+		return errors.New("market.base_slug is required")
 	}
-	if strings.TrimSpace(s.Market.UpTokenID) == "" {
-		return errors.New("market.up_token_id is required")
+	if s.Market.StepSeconds <= 0 {
+		s.Market.StepSeconds = 900
 	}
-	if strings.TrimSpace(s.Market.DownTokenID) == "" {
-		return errors.New("market.down_token_id is required")
-	}
-	if strings.TrimSpace(s.Market.ConditionID) == "" {
-		return errors.New("market.condition_id is required")
+	if s.Market.StepSeconds != 900 {
+		return errors.New("market.step_seconds must be 900 for 15m markets")
 	}
 
 	if len(s.Grid.LadderLevels) == 0 {

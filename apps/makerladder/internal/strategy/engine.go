@@ -12,10 +12,11 @@ import (
 	polymarket "github.com/polymarket/go-sdk"
 	appconfig "github.com/polymarket/go-sdk/apps/makerladder/internal/config"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/lifecycle"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/merge"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
-	"github.com/polymarket/go-sdk/internal/config"
+	sdkconfig "github.com/polymarket/go-sdk/internal/config"
 	"github.com/shopspring/decimal"
 )
 
@@ -63,6 +64,9 @@ type Engine struct {
 
 	statsMu sync.Mutex
 	stats   EngineStats
+
+	marketMu   sync.RWMutex
+	marketInfo *marketinfo.MarketInfo
 }
 
 func NewEngine(cfg *appconfig.Config) (*Engine, error) {
@@ -81,7 +85,6 @@ func NewEngine(cfg *appconfig.Config) (*Engine, error) {
 		hedgeRetry:   hedgeRetry,
 		state:        StateInit,
 		stats: EngineStats{
-			MarketID:  cfg.Strategy.Market.MarketID,
 			StartedAt: time.Now().UTC(),
 		},
 	}, nil
@@ -104,17 +107,21 @@ func (e *Engine) Start(ctx context.Context) error {
 	e.sdk = sdk
 	e.orderMgr = order.NewManager(e.sdk)
 	e.position = position.NewTracker()
+
+	info, err := e.resolveMarketInfo(e.ctx)
+	if err != nil {
+		return err
+	}
+
 	funder := ""
 	if e.cfg.Account.Builder != nil {
 		funder = e.cfg.Account.Builder.Address
 	}
-	e.opening = NewOpeningManager(&e.cfg.Strategy.Grid, &e.cfg.Strategy.Market, e.orderMgr, e.sdk, e.openWindow, funder)
-	e.hedge = NewHedgeManager(&e.cfg.Strategy.Hedge, &e.cfg.Strategy.Grid, &e.cfg.Strategy.Market, e.orderMgr, e.position, e.sdk, e.hedgeRetry, funder)
-	e.endgame = NewEndGameHandler(&e.cfg.Strategy.EndGame, &e.cfg.Strategy.Market, e.position, e.sdk, funder)
+	e.setMarketInfo(info, funder)
 
 	// Initialize merge manager if gasless merge is enabled and Polygon client is available
 	if e.cfg.Strategy.System.GaslessMerge && e.sdk.Polygon != nil {
-		e.mergeMgr = merge.NewManager(&e.cfg.Strategy.Merge, &e.cfg.Strategy.Market, e.sdk, e.position)
+		e.mergeMgr = merge.NewManager(&e.cfg.Strategy.Merge, e.getMarketInfo(), e.sdk, e.position)
 		e.mergeMgr.Start(e.ctx)
 		slog.Info("[engine] merge manager started", "threshold", e.cfg.Strategy.Merge.MergeThreshold)
 	}
@@ -124,12 +131,14 @@ func (e *Engine) Start(ctx context.Context) error {
 
 	// If auto-rotate is enabled and base_slug is set, find current market
 	if e.lifecycleMgr.IsAutoRotateEnabled() && e.cfg.Strategy.Market.BaseSlug != "" {
-		if _, err := e.lifecycleMgr.FindCurrentMarket(e.ctx); err != nil {
+		if info, err := e.lifecycleMgr.FindCurrentMarket(e.ctx); err != nil {
 			slog.Warn("[engine] failed to find current market, using config values", "error", err)
+		} else {
+			e.setMarketInfo(info, funder)
 		}
 	}
 
-	e.marketWatcher = NewMarketWatcher(e.sdk, e.cfg.Strategy.Market.MarketID, e.pollInterval)
+	e.marketWatcher = NewMarketWatcher(e.sdk, e.getMarketInfo().MarketID, e.pollInterval)
 	e.wg.Add(1)
 	go func() {
 		defer e.wg.Done()
@@ -142,7 +151,7 @@ func (e *Engine) Start(ctx context.Context) error {
 		e.run()
 	}()
 
-	slog.Info("[engine] started", "market_id", e.cfg.Strategy.Market.MarketID)
+	slog.Info("[engine] started", "market_id", e.getMarketInfo().MarketID)
 	e.logCollateralBalance()
 	return nil
 }
@@ -387,7 +396,7 @@ func (e *Engine) handleMarketSwitch() {
 	}
 
 	// Switch to next market
-	nextMarket, err := e.lifecycleMgr.SwitchToNextMarket()
+	nextInfo, err := e.lifecycleMgr.SwitchToNextMarket()
 	if err != nil {
 		slog.Error("[engine] failed to switch to next market", "error", err)
 		e.transitionTo(StateStopped)
@@ -395,19 +404,17 @@ func (e *Engine) handleMarketSwitch() {
 	}
 
 	// Update dependent components
-	e.marketWatcher.UpdateMarketID(e.cfg.Strategy.Market.MarketID)
+	funder := ""
+	if e.cfg.Account.Builder != nil {
+		funder = e.cfg.Account.Builder.Address
+	}
+	e.setMarketInfo(nextInfo, funder)
+	e.marketWatcher.UpdateMarketID(e.getMarketInfo().MarketID)
 	e.orderMgr.Reset()
 
-	// Reinitialize merge manager with new market config
-	if e.mergeMgr != nil {
-		e.mergeMgr.Stop()
-		e.mergeMgr = merge.NewManager(&e.cfg.Strategy.Merge, &e.cfg.Strategy.Market, e.sdk, e.position)
-		e.mergeMgr.Start(e.ctx)
-	}
-
 	slog.Info("[engine] switched to next market",
-		"market_id", nextMarket.ID,
-		"question", nextMarket.Question,
+		"market_id", e.getMarketInfo().MarketID,
+		"slug", e.getMarketInfo().Slug,
 	)
 
 	// Transition back to Init state to wait for new market to start
@@ -447,7 +454,7 @@ func (e *Engine) syncTrades() {
 	reqCtx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
 	defer cancel()
 
-	trades, err := e.sdk.Trading.GetTradesByMarket(reqCtx, e.cfg.Strategy.Market.MarketID, 50)
+	trades, err := e.sdk.Trading.GetTradesByMarket(reqCtx, e.getMarketInfo().MarketID, 50)
 	if err != nil {
 		slog.Warn("[engine] sync trades failed", "error", err)
 		return
@@ -538,12 +545,13 @@ func (e *Engine) syncPositions() {
 	reqCtx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
 	defer cancel()
 
-	upBal, err := e.sdk.Trading.GetConditionalBalance(reqCtx, e.cfg.Strategy.Market.UpTokenID)
+	info := e.getMarketInfo()
+	upBal, err := e.sdk.Trading.GetConditionalBalance(reqCtx, info.UpTokenID)
 	if err != nil {
 		slog.Warn("[engine] sync up position failed", "error", err)
 		return
 	}
-	downBal, err := e.sdk.Trading.GetConditionalBalance(reqCtx, e.cfg.Strategy.Market.DownTokenID)
+	downBal, err := e.sdk.Trading.GetConditionalBalance(reqCtx, info.DownTokenID)
 	if err != nil {
 		slog.Warn("[engine] sync down position failed", "error", err)
 		return
@@ -552,6 +560,47 @@ func (e *Engine) syncPositions() {
 	upSize := upBal.Balance.IntPart()
 	downSize := downBal.Balance.IntPart()
 	e.position.SyncFromBalances(upSize, downSize)
+}
+
+func (e *Engine) resolveMarketInfo(ctx context.Context) (*marketinfo.MarketInfo, error) {
+	baseSlug := e.cfg.Strategy.Market.BaseSlug
+	if strings.TrimSpace(baseSlug) == "" {
+		return nil, fmt.Errorf("market.base_slug is required")
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	mk, err := e.sdk.Markets.GetMarketBySlug(reqCtx, baseSlug)
+	if err != nil {
+		return nil, err
+	}
+	return marketinfo.MarketInfoFromMarket(mk)
+}
+
+func (e *Engine) setMarketInfo(info *marketinfo.MarketInfo, funder string) {
+	if info == nil {
+		return
+	}
+	e.marketMu.Lock()
+	e.marketInfo = info
+	e.marketMu.Unlock()
+
+	e.statsMu.Lock()
+	e.stats.MarketID = info.MarketID
+	e.statsMu.Unlock()
+
+	e.opening = NewOpeningManager(&e.cfg.Strategy.Grid, info, e.orderMgr, e.sdk, e.openWindow, funder)
+	e.hedge = NewHedgeManager(&e.cfg.Strategy.Hedge, &e.cfg.Strategy.Grid, info, e.orderMgr, e.position, e.sdk, e.hedgeRetry, funder)
+	e.endgame = NewEndGameHandler(&e.cfg.Strategy.EndGame, info, e.position, e.sdk, funder)
+
+	if e.mergeMgr != nil {
+		e.mergeMgr.UpdateMarketInfo(info)
+	}
+}
+
+func (e *Engine) getMarketInfo() *marketinfo.MarketInfo {
+	e.marketMu.RLock()
+	defer e.marketMu.RUnlock()
+	return e.marketInfo
 }
 
 func (e *Engine) recordFailure(stage string, err error) {
@@ -621,7 +670,7 @@ func (e *Engine) initSDK(ctx context.Context) (*polymarket.SDK, error) {
 	}
 
 	builder := e.cfg.Account.ToBuilderConfig()
-	sdkCfg := config.DefaultConfig()
+	sdkCfg := sdkconfig.DefaultConfig()
 	if !e.cfg.Strategy.System.GaslessMerge || builder == nil {
 		sdkCfg.DisablePolygon = true
 	}

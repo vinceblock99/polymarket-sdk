@@ -10,6 +10,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	"github.com/shopspring/decimal"
 )
@@ -36,10 +37,10 @@ type Result struct {
 
 // Manager handles batch merge operations asynchronously.
 type Manager struct {
-	cfg       *config.MergeConfig
-	marketCfg *config.MarketConfig
-	sdk       *polymarket.SDK
-	position  *position.Tracker
+	cfg      *config.MergeConfig
+	market   *marketinfo.MarketInfo
+	sdk      *polymarket.SDK
+	position *position.Tracker
 
 	// Parsed token IDs (cached from config strings)
 	conditionID common.Hash
@@ -62,7 +63,7 @@ type Manager struct {
 // NewManager creates a new merge manager.
 func NewManager(
 	cfg *config.MergeConfig,
-	marketCfg *config.MarketConfig,
+	market *marketinfo.MarketInfo,
 	sdk *polymarket.SDK,
 	pos *position.Tracker,
 ) *Manager {
@@ -72,13 +73,13 @@ func NewManager(
 	}
 
 	// Parse token IDs from config strings
-	conditionID := common.HexToHash(marketCfg.ConditionID)
-	upTokenID, _ := new(big.Int).SetString(marketCfg.UpTokenID, 10)
-	downTokenID, _ := new(big.Int).SetString(marketCfg.DownTokenID, 10)
+	conditionID := common.HexToHash(market.ConditionID)
+	upTokenID, _ := new(big.Int).SetString(market.UpTokenID, 10)
+	downTokenID, _ := new(big.Int).SetString(market.DownTokenID, 10)
 
 	return &Manager{
 		cfg:         cfg,
-		marketCfg:   marketCfg,
+		market:      market,
 		sdk:         sdk,
 		position:    pos,
 		conditionID: conditionID,
@@ -89,6 +90,19 @@ func NewManager(
 		resultCh:    make(chan Result, maxPendingRequests),
 		closeCh:     make(chan struct{}),
 	}
+}
+
+// UpdateMarketInfo refreshes cached IDs after market switch.
+func (m *Manager) UpdateMarketInfo(market *marketinfo.MarketInfo) {
+	if market == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.market = market
+	m.conditionID = common.HexToHash(market.ConditionID)
+	m.upTokenID, _ = new(big.Int).SetString(market.UpTokenID, 10)
+	m.downTokenID, _ = new(big.Int).SetString(market.DownTokenID, 10)
 }
 
 // Start begins the merge worker goroutine.
@@ -107,18 +121,24 @@ func (m *Manager) Stop() {
 // QueueMerge queues a merge request if threshold is met.
 // Returns true if a merge was queued, false otherwise.
 func (m *Manager) QueueMerge(size int64, force bool) bool {
-	if size <= 0 {
+	if size < 0 {
 		return false
 	}
 
 	m.mu.Lock()
-	m.pendingSize += size
+	if size > 0 {
+		m.pendingSize += size
+	}
 	pending := m.pendingSize
 	threshold := m.cfg.MergeThreshold
 	if threshold <= 0 {
 		threshold = defaultMergeThreshold
 	}
 	m.mu.Unlock()
+
+	if pending <= 0 {
+		return false
+	}
 
 	shouldMerge := force || pending >= threshold
 	if !shouldMerge {
@@ -226,14 +246,14 @@ func (m *Manager) executeMerge(_ context.Context, size int64) Result {
 
 	slog.Info("[merge][executeMerge] starting",
 		"size", size,
-		"condition_id", m.marketCfg.ConditionID,
+		"condition_id", m.market.ConditionID,
 	)
 
 	amount := big.NewInt(size)
 	var txHash string
 	var err error
 
-	if m.marketCfg.NegRisk {
+	if m.market.NegRisk {
 		resp, mergeErr := m.sdk.Polygon.MergePositionGaslessWithTokensNegRisk(
 			m.conditionID,
 			amount,

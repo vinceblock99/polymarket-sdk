@@ -8,6 +8,7 @@ import (
 
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/shopspring/decimal"
@@ -15,20 +16,20 @@ import (
 
 // OpeningManager handles opening grid placement.
 type OpeningManager struct {
-	cfg       *config.GridConfig
-	marketCfg *config.MarketConfig
-	orderMgr  *order.Manager
-	sdk       *polymarket.SDK
-	funder    string
+	cfg      *config.GridConfig
+	market   *marketinfo.MarketInfo
+	orderMgr *order.Manager
+	sdk      *polymarket.SDK
+	funder   string
 
 	startTime  time.Time
 	openWindow time.Duration
 }
 
-func NewOpeningManager(cfg *config.GridConfig, marketCfg *config.MarketConfig, orderMgr *order.Manager, sdk *polymarket.SDK, openWindow time.Duration, funder string) *OpeningManager {
+func NewOpeningManager(cfg *config.GridConfig, market *marketinfo.MarketInfo, orderMgr *order.Manager, sdk *polymarket.SDK, openWindow time.Duration, funder string) *OpeningManager {
 	return &OpeningManager{
 		cfg:        cfg,
-		marketCfg:  marketCfg,
+		market:     market,
 		orderMgr:   orderMgr,
 		sdk:        sdk,
 		openWindow: openWindow,
@@ -56,17 +57,17 @@ func (m *OpeningManager) PlaceGrid(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("insufficient balance: need %s, have %s", required.String(), balance.Balance.String())
 	}
 
-	upOrders := order.GenerateLadderOrders(m.cfg.LadderLevels, trading.OrderSideBuy, m.marketCfg.UpTokenID)
-	downOrders := order.GenerateLadderOrders(m.cfg.LadderLevels, trading.OrderSideBuy, m.marketCfg.DownTokenID)
+	upOrders := order.GenerateLadderOrders(m.cfg.LadderLevels, trading.OrderSideBuy, m.market.UpTokenID)
+	downOrders := order.GenerateLadderOrders(m.cfg.LadderLevels, trading.OrderSideBuy, m.market.DownTokenID)
 
 	if err := m.checkSpreadSafety(upOrders, downOrders); err != nil {
 		return 0, err
 	}
 
-	if err := m.enrichOrderParams(ctx, upOrders, m.marketCfg.UpTokenID); err != nil {
+	if err := m.enrichOrderParams(ctx, upOrders, m.market.UpTokenID); err != nil {
 		return 0, err
 	}
-	if err := m.enrichOrderParams(ctx, downOrders, m.marketCfg.DownTokenID); err != nil {
+	if err := m.enrichOrderParams(ctx, downOrders, m.market.DownTokenID); err != nil {
 		return 0, err
 	}
 

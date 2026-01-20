@@ -13,6 +13,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	"github.com/polymarket/go-sdk/internal/market"
 )
@@ -36,8 +37,10 @@ type Manager struct {
 	nextMarket    *market.Market
 
 	// Previous market info for redeem on next opening
+	currentInfo     *marketinfo.MarketInfo
 	prevConditionID string
 	prevNegRisk     bool
+	prevMarketInfo  *marketinfo.MarketInfo
 }
 
 // NewManager creates a new lifecycle manager.
@@ -57,7 +60,7 @@ func NewManager(
 }
 
 // FindCurrentMarket locates the currently active market based on base slug and step.
-func (m *Manager) FindCurrentMarket(ctx context.Context) (*market.Market, error) {
+func (m *Manager) FindCurrentMarket(ctx context.Context) (*marketinfo.MarketInfo, error) {
 	if m.marketCfg.BaseSlug == "" {
 		return nil, fmt.Errorf("base_slug is required for market rotation")
 	}
@@ -107,8 +110,11 @@ func (m *Manager) FindCurrentMarket(ctx context.Context) (*market.Market, error)
 				m.currentSlug = slug
 				m.mu.Unlock()
 
-				// Update market config with current market info
-				m.updateMarketConfig(mk)
+				info, err := marketinfo.MarketInfoFromMarket(mk)
+				if err != nil {
+					return nil, err
+				}
+				m.currentInfo = info
 
 				slog.Info("[lifecycle] found current market",
 					"slug", slug,
@@ -116,7 +122,7 @@ func (m *Manager) FindCurrentMarket(ctx context.Context) (*market.Market, error)
 					"start", start,
 					"end", end,
 				)
-				return mk, nil
+				return info, nil
 			}
 		}
 	}
@@ -193,7 +199,7 @@ func (m *Manager) HandleMarketEnd(ctx context.Context, cancelOrders func(context
 }
 
 // SwitchToNextMarket switches to the next market and updates config.
-func (m *Manager) SwitchToNextMarket() (*market.Market, error) {
+func (m *Manager) SwitchToNextMarket() (*marketinfo.MarketInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -205,14 +211,12 @@ func (m *Manager) SwitchToNextMarket() (*market.Market, error) {
 	if m.currentMarket != nil {
 		m.prevConditionID = m.currentMarket.ConditionID
 		m.prevNegRisk = m.currentMarket.NegRisk
+		m.prevMarketInfo = m.currentInfo
 		slog.Info("[lifecycle] saved previous market for redeem",
 			"condition_id", m.prevConditionID,
 			"neg_risk", m.prevNegRisk,
 		)
 	}
-
-	// Update market config with next market info
-	m.updateMarketConfigLocked(m.nextMarket)
 
 	// Rotate markets
 	m.currentMarket = m.nextMarket
@@ -227,7 +231,12 @@ func (m *Manager) SwitchToNextMarket() (*market.Market, error) {
 		"slug", m.currentSlug,
 	)
 
-	return m.currentMarket, nil
+	info, err := marketinfo.MarketInfoFromMarket(m.currentMarket)
+	if err != nil {
+		return nil, err
+	}
+	m.currentInfo = info
+	return info, nil
 }
 
 // GetCurrentMarket returns the current market.
@@ -319,29 +328,6 @@ func (m *Manager) RedeemPreviousMarket(ctx context.Context) error {
 	return fmt.Errorf("previous market redeem failed after %d attempts: %w", retryCount, lastErr)
 }
 
-func (m *Manager) updateMarketConfig(mk *market.Market) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.updateMarketConfigLocked(mk)
-}
-
-func (m *Manager) updateMarketConfigLocked(mk *market.Market) {
-	m.marketCfg.MarketID = mk.ID
-	m.marketCfg.ConditionID = mk.ConditionID
-
-	// Get YES/NO token IDs
-	yesID, noID, err := mk.GetYesNoTokenIDs()
-	if err != nil {
-		slog.Warn("[lifecycle] failed to get token IDs", "error", err)
-		return
-	}
-	m.marketCfg.UpTokenID = yesID.String()
-	m.marketCfg.DownTokenID = noID.String()
-
-	// Check NegRisk (NegRisk markets have different contract interactions)
-	m.marketCfg.NegRisk = mk.NegRisk
-}
-
 func (m *Manager) waitForResolution(ctx context.Context) error {
 	timeout := defaultResolutionTimeout
 	if m.cfg != nil && m.cfg.ResolutionTimeout != "" {
@@ -404,12 +390,16 @@ func (m *Manager) redeemResidual(ctx context.Context) error {
 		return nil
 	}
 
+	if m.currentInfo == nil {
+		return fmt.Errorf("current market info missing for redeem")
+	}
+
 	slog.Info("[lifecycle] redeeming residual positions",
 		"up_size", upSize,
 		"down_size", downSize,
 	)
 
-	conditionID := common.HexToHash(m.marketCfg.ConditionID)
+	conditionID := common.HexToHash(m.currentInfo.ConditionID)
 
 	retryCount := defaultRedeemRetry
 	if m.cfg != nil && m.cfg.RedeemRetry > 0 {
@@ -420,7 +410,7 @@ func (m *Manager) redeemResidual(ctx context.Context) error {
 	for i := 0; i < retryCount; i++ {
 		var err error
 
-		if m.marketCfg.NegRisk {
+		if m.currentInfo.NegRisk {
 			amounts := []*big.Int{
 				big.NewInt(upSize),
 				big.NewInt(downSize),

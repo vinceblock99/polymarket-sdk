@@ -10,6 +10,7 @@ import (
 
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	"github.com/polymarket/go-sdk/internal/trading"
@@ -18,13 +19,13 @@ import (
 
 // HedgeManager places and manages hedge orders for net exposure.
 type HedgeManager struct {
-	cfg       *config.HedgeConfig
-	gridCfg   *config.GridConfig
-	marketCfg *config.MarketConfig
-	orderMgr  *order.Manager
-	position  *position.Tracker
-	sdk       *polymarket.SDK
-	funder    string
+	cfg      *config.HedgeConfig
+	gridCfg  *config.GridConfig
+	market   *marketinfo.MarketInfo
+	orderMgr *order.Manager
+	position *position.Tracker
+	sdk      *polymarket.SDK
+	funder   string
 
 	retryInterval time.Duration
 	lastHedgeAt   time.Time
@@ -33,7 +34,7 @@ type HedgeManager struct {
 func NewHedgeManager(
 	cfg *config.HedgeConfig,
 	gridCfg *config.GridConfig,
-	marketCfg *config.MarketConfig,
+	market *marketinfo.MarketInfo,
 	orderMgr *order.Manager,
 	position *position.Tracker,
 	sdk *polymarket.SDK,
@@ -43,7 +44,7 @@ func NewHedgeManager(
 	return &HedgeManager{
 		cfg:           cfg,
 		gridCfg:       gridCfg,
-		marketCfg:     marketCfg,
+		market:        market,
 		orderMgr:      orderMgr,
 		position:      position,
 		sdk:           sdk,
@@ -106,12 +107,12 @@ func (m *HedgeManager) hasActiveHedge() bool {
 
 func (m *HedgeManager) hedgeParams(net int64) (tokenID string, outcome string, entryPrice decimal.Decimal, size int64) {
 	if net > 0 {
-		tokenID = m.marketCfg.DownTokenID
+		tokenID = m.market.DownTokenID
 		outcome = "DOWN"
 		entryPrice = m.position.UpAvg()
 		size = net
 	} else {
-		tokenID = m.marketCfg.UpTokenID
+		tokenID = m.market.UpTokenID
 		outcome = "UP"
 		entryPrice = m.position.DownAvg()
 		size = int64(math.Abs(float64(net)))
@@ -127,10 +128,10 @@ func (m *HedgeManager) hedgeParams(net int64) (tokenID string, outcome string, e
 
 func (m *HedgeManager) cancelOppositeGridOrders(ctx context.Context, hedgeTokenID string) error {
 	var oppositeTokenID string
-	if hedgeTokenID == m.marketCfg.UpTokenID {
-		oppositeTokenID = m.marketCfg.DownTokenID
+	if hedgeTokenID == m.market.UpTokenID {
+		oppositeTokenID = m.market.DownTokenID
 	} else {
-		oppositeTokenID = m.marketCfg.UpTokenID
+		oppositeTokenID = m.market.UpTokenID
 	}
 
 	gridOrders := m.orderMgr.ActiveOrdersByTokenAndPurpose(oppositeTokenID, order.PurposeGrid)

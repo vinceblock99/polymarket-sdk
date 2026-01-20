@@ -50,11 +50,8 @@ type StrategyConfig struct {
 
 // MarketConfig 市场配置
 type MarketConfig struct {
-    MarketID   string `yaml:"market_id"`    // 市场 ID (Gamma API)
-    UpTokenID  string `yaml:"up_token_id"`  // Up 侧 CLOB Token ID
-    DownTokenID string `yaml:"down_token_id"` // Down 侧 CLOB Token ID
-    ConditionID string `yaml:"condition_id"` // 链上 Condition ID (用于 Merge)
-    NegRisk    bool   `yaml:"neg_risk"`     // 是否为 NegRisk 市场
+    BaseSlug   string `yaml:"base_slug"`    // 市场 slug (Gamma API)
+    StepSeconds int64 `yaml:"step_seconds"` // 固定 15m 市场 (900s)
 }
 
 // GridConfig 开盘铺单配置

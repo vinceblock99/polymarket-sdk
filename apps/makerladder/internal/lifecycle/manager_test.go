@@ -238,33 +238,6 @@ func TestGetMarketWindow_NoEndDate(t *testing.T) {
 	assert.True(t, start.IsZero() || end.IsZero())
 }
 
-// TestManager_UpdateMarketConfig tests market config updates
-func TestManager_UpdateMarketConfig(t *testing.T) {
-	cfg := &config.LifecycleConfig{}
-	marketCfg := &config.MarketConfig{
-		MarketID:    "old-market",
-		ConditionID: "old-condition",
-		NegRisk:     false,
-	}
-	manager := NewManager(cfg, marketCfg, nil, position.NewTracker())
-
-	// Create a mock market - GetYesNoTokenIDs will fail without proper clobTokenIds
-	// The function returns early on error, so NegRisk won't be updated
-	testMarket := &market.Market{
-		ID:          "new-market-123",
-		ConditionID: "new-condition-456",
-		NegRisk:     true,
-	}
-
-	manager.updateMarketConfig(testMarket)
-
-	// Market ID and ConditionID should be updated (before GetYesNoTokenIDs call)
-	assert.Equal(t, "new-market-123", marketCfg.MarketID)
-	assert.Equal(t, "new-condition-456", marketCfg.ConditionID)
-	// NegRisk is NOT updated because GetYesNoTokenIDs fails and returns early
-	assert.Equal(t, false, marketCfg.NegRisk)
-}
-
 // TestManager_ConcurrentAccess tests thread safety
 func TestManager_ConcurrentAccess(t *testing.T) {
 	cfg := &config.LifecycleConfig{}

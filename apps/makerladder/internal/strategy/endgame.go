@@ -7,6 +7,7 @@ import (
 
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/shopspring/decimal"
@@ -14,20 +15,20 @@ import (
 
 // EndGameHandler handles endgame liquidation logic.
 type EndGameHandler struct {
-	cfg       *config.EndGameConfig
-	marketCfg *config.MarketConfig
-	position  *position.Tracker
-	sdk       *polymarket.SDK
-	funder    string
+	cfg      *config.EndGameConfig
+	market   *marketinfo.MarketInfo
+	position *position.Tracker
+	sdk      *polymarket.SDK
+	funder   string
 }
 
-func NewEndGameHandler(cfg *config.EndGameConfig, marketCfg *config.MarketConfig, position *position.Tracker, sdk *polymarket.SDK, funder string) *EndGameHandler {
+func NewEndGameHandler(cfg *config.EndGameConfig, market *marketinfo.MarketInfo, position *position.Tracker, sdk *polymarket.SDK, funder string) *EndGameHandler {
 	return &EndGameHandler{
-		cfg:       cfg,
-		marketCfg: marketCfg,
-		position:  position,
-		sdk:       sdk,
-		funder:    funder,
+		cfg:      cfg,
+		market:   market,
+		position: position,
+		sdk:      sdk,
+		funder:   funder,
 	}
 }
 
@@ -114,9 +115,9 @@ func (h *EndGameHandler) getBestBid(ctx context.Context, tokenID string) (decima
 
 func (h *EndGameHandler) netPositionDetails(net int64) (tokenID string, outcome string, size int64) {
 	if net > 0 {
-		return h.marketCfg.UpTokenID, "UP", net
+		return h.market.UpTokenID, "UP", net
 	}
-	return h.marketCfg.DownTokenID, "DOWN", -net
+	return h.market.DownTokenID, "DOWN", -net
 }
 
 func (h *EndGameHandler) entryPrice(outcome string) decimal.Decimal {

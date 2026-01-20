@@ -66,18 +66,10 @@ builder:
 # 市场配置
 # -----------------------------------------
 market:
-  # 市场 ID (从 Gamma API 获取)
-  market_id: "0x1234..."
-
-  # CLOB Token IDs (从市场数据的 clobTokenIds 字段获取)
-  up_token_id: "12345678901234567890"
-  down_token_id: "09876543210987654321"
-
-  # 链上 Condition ID (用于 Merge 操作)
-  condition_id: "0xabcdef..."
-
-  # 是否为 NegRisk 市场
-  neg_risk: false
+  # 仅提供 base_slug 与 step_seconds
+  # 其余信息由 SDK 根据 slug 自动解析
+  base_slug: "btc-updown-15m-1768747500"
+  step_seconds: 900
 
 # -----------------------------------------
 # 开盘铺单配置 (Grid)
@@ -155,15 +147,9 @@ system:
 ### 3.1 Market 配置获取方法
 
 ```bash
-# 1. 从 Gamma API 获取市场列表
+# 仅需要市场 base_slug
 curl "https://gamma-api.polymarket.com/markets?active=true&limit=10"
-
-# 2. 找到目标市场，提取以下字段：
-# - id -> market_id
-# - clobTokenIds[0] -> up_token_id (通常 YES)
-# - clobTokenIds[1] -> down_token_id (通常 NO)
-# - conditionId -> condition_id
-# - negRisk -> neg_risk
+# 找到目标市场，提取 slug
 ```
 
 ### 3.2 Grid 配置说明
@@ -287,14 +273,8 @@ func (c *Config) Validate() error {
     }
 
     // Market
-    if c.Strategy.Market.MarketID == "" {
-        return errors.New("market_id is required")
-    }
-    if c.Strategy.Market.UpTokenID == "" {
-        return errors.New("up_token_id is required")
-    }
-    if c.Strategy.Market.DownTokenID == "" {
-        return errors.New("down_token_id is required")
+    if c.Strategy.Market.BaseSlug == "" {
+        return errors.New("base_slug is required")
     }
 
     // Grid

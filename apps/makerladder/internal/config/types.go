@@ -34,12 +34,6 @@ type StrategyConfig struct {
 
 // MarketConfig defines market identifiers.
 type MarketConfig struct {
-	MarketID    string `yaml:"market_id"`
-	UpTokenID   string `yaml:"up_token_id"`
-	DownTokenID string `yaml:"down_token_id"`
-	ConditionID string `yaml:"condition_id"`
-	NegRisk     bool   `yaml:"neg_risk"`
-
 	BaseSlug    string `yaml:"base_slug,omitempty"`
 	StepSeconds int64  `yaml:"step_seconds,omitempty"`
 }

@@ -146,13 +146,10 @@ builder:
 ### strategy.yaml
 ```yaml
 market:
-  market_id: "0x..."           # 市场 ID
-  up_token_id: "12345..."      # UP token ID
-  down_token_id: "67890..."    # DOWN token ID
-  condition_id: "0x..."        # 条件 ID
-  neg_risk: false              # 是否为负风险市场
-  base_slug: "btc-updown-15m-1768747500"  # 用于自动轮换
-  step_seconds: 900            # 市场间隔（秒）
+  # 仅配置 base_slug 与 step_seconds
+  # 其余信息由 SDK 根据 slug 自动解析
+  base_slug: "btc-updown-15m-1768747500"
+  step_seconds: 900            # 固定 15m 市场
 
 grid:
   # 网格层级（价格降序、数量升序）

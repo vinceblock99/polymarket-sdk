@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
@@ -18,7 +19,7 @@ func createTestManager(threshold int64) *Manager {
 	cfg := &config.MergeConfig{
 		MergeThreshold: threshold,
 	}
-	marketCfg := &config.MarketConfig{
+	marketInfo := &marketinfo.MarketInfo{
 		ConditionID: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
 		UpTokenID:   "12345",
 		DownTokenID: "67890",
@@ -26,7 +27,7 @@ func createTestManager(threshold int64) *Manager {
 	}
 	pos := position.NewTracker()
 
-	return NewManager(cfg, marketCfg, nil, pos)
+	return NewManager(cfg, marketInfo, nil, pos)
 }
 
 // TestNewManager tests manager creation
@@ -45,13 +46,13 @@ func TestNewManager_DefaultThreshold(t *testing.T) {
 	cfg := &config.MergeConfig{
 		MergeThreshold: 0, // Should use default
 	}
-	marketCfg := &config.MarketConfig{
+	marketInfo := &marketinfo.MarketInfo{
 		ConditionID: "0x1234",
 		UpTokenID:   "12345",
 		DownTokenID: "67890",
 	}
 
-	manager := NewManager(cfg, marketCfg, nil, position.NewTracker())
+	manager := NewManager(cfg, marketInfo, nil, position.NewTracker())
 
 	// QueueMerge should use defaultMergeThreshold (50)
 	assert.NotNil(t, manager)
@@ -127,14 +128,11 @@ func TestManager_ForceFlush(t *testing.T) {
 	assert.Equal(t, int64(50), manager.PendingSize())
 
 	// Force flush - it calls QueueMerge(0, true)
-	// Note: ForceFlush calls QueueMerge(0, true) which immediately returns false
-	// because size <= 0. This is a known behavior of the current implementation.
 	flushed := manager.ForceFlush()
 
-	// ForceFlush returns false because QueueMerge(0, true) returns false for size=0
-	// The pending size remains unchanged
-	assert.False(t, flushed)
-	assert.Equal(t, int64(50), manager.PendingSize())
+	// ForceFlush should queue a merge and clear pending size
+	assert.True(t, flushed)
+	assert.Equal(t, int64(0), manager.PendingSize())
 }
 
 // TestManager_ForceFlush_NoPending tests force flush with no pending
