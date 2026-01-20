@@ -86,11 +86,7 @@ func (m *Manager) FindCurrentMarket(ctx context.Context) (*marketinfo.MarketInfo
 	if stepSeconds <= 0 {
 		stepSeconds = 900 // default 15min
 	}
-
-	estimate := int64(0)
-	if stepSeconds > 0 {
-		estimate = (now.Unix() - baseEnd.Unix()) / stepSeconds
-	}
+	estimate := (now.Unix() - baseEnd.Unix()) / stepSeconds
 
 	// Probe around the estimate (±2 for tolerance)
 	offsets := []int64{estimate - 1, estimate, estimate + 1, estimate + 2}
