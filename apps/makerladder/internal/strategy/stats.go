@@ -11,6 +11,7 @@ import (
 // EngineStats captures per-market summary.
 type EngineStats struct {
 	MarketID          string    `json:"market_id"`
+	MarketSlug        string    `json:"market_slug"`
 	StartedAt         time.Time `json:"started_at"`
 	EndedAt           time.Time `json:"ended_at"`
 	OrdersPlaced      int       `json:"orders_placed"`

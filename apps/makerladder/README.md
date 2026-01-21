@@ -261,6 +261,80 @@ export POLYMARKET_PRIVATE_KEY="0x..."
 4. 赎回剩余仓位
 5. 重置状态，切换到下一个市场
 
+## 交易时序流程
+
+### 成交同步与对冲触发
+
+```
+铺单成交 → syncTrades() → position.ApplyTrade() → checkAndHedge() → 下对冲单
+```
+
+#### syncTrades 流程
+
+> **TODO**: 当前每 2 秒轮询一次，后续优化为 WebSocket 订单簿推送
+
+```
+1. 拉取最近成交记录 (limit=50)
+2. 从旧到新遍历，跳过已处理的 (lastSeenID)
+3. 解析并更新仓位 (position.ApplyTrade)
+4. 检查可合并数量，推入 merge 队列
+5. 有新成交时立即触发对冲 (checkAndHedge)
+```
+
+#### 对冲触发时机
+1. **成交触发**: 铺单成交后立即触发（`syncTrades` → `checkAndHedge`）
+2. **定时触发**: 每 `hedge_retry_interval` 检查一次
+
+#### 对冲节流
+- 已有对冲单且未到重试间隔时跳过
+- 避免频繁撤单/下单
+
+### 对冲订单生成
+
+```
+hedgeSize (净仓位) → 计算档位数 → 分配数量 → 生成价格梯度 → 订单列表
+```
+
+#### 约束条件
+- 最小下单量: 5 shares
+- 价格精度: 0.01 (向下取整)
+- 最多档位: 6 档
+
+#### 价格计算
+```
+maxPrice = max_total_cost - entryPrice  // 向下取整到 0.01
+
+// 价格区间随 progress 递增
+progress=0: [maxPrice*0.6, maxPrice*0.8]  // 保守
+progress=1: [maxPrice*0.9, maxPrice*1.0]  // 激进
+```
+
+### 时序图
+
+```mermaid
+sequenceDiagram
+    participant E as Engine
+    participant S as syncTrades
+    participant P as Position
+    participant H as HedgeManager
+    participant M as MergeQueue
+
+    loop 每 2 秒轮询
+        E->>S: syncTrades()
+        S->>S: 拉取成交记录
+        alt 有新成交
+            S->>P: ApplyTrade(outcome, side, size, price)
+            P-->>S: 更新仓位
+            S->>M: Push(mergeableSize)
+            S->>H: checkAndHedge()
+            alt 净仓 ≠ 0
+                H->>H: 计算对冲参数
+                H->>H: 下对冲单
+            end
+        end
+    end
+```
+
 ## 资金配置建议
 
 保守型配置，从 0.35 开始向下铺单。

@@ -72,7 +72,7 @@ func main() {
 		log.Printf("查询 Proxy Wallet USDC 余额失败: %v", err)
 		proxyBalance = big.NewInt(0)
 	} else {
-		fmt.Printf("Proxy Wallet USDC 余额: %s\n", formatBalance(proxyBalance, 6))
+		fmt.Printf("Proxy Wallet USDC 余额: %s\n", decimal.NewFromBigInt(proxyBalance, -6))
 	}
 	fmt.Println()
 
@@ -260,16 +260,4 @@ func main() {
 	}
 
 	fmt.Println("\n测试完成!")
-}
-
-func formatBalance(amount *big.Int, decimals int) string {
-	divisor := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(decimals)), nil)
-	whole := new(big.Int).Div(amount, divisor)
-	remainder := new(big.Int).Mod(amount, divisor)
-
-	if remainder.Sign() == 0 {
-		return whole.String()
-	}
-
-	return fmt.Sprintf("%s.%0*d", whole.String(), decimals, remainder)
 }

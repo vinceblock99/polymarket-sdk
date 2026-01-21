@@ -454,10 +454,21 @@ func (e *Engine) checkAndHedge() {
 	}
 }
 
+// syncTrades 同步成交记录并更新仓位
+//
+// 流程:
+//  1. 拉取最近50条成交记录
+//  2. 从旧到新遍历，跳过已处理的成交
+//  3. 更新仓位 (position.ApplyTrade)
+//  4. 计算可合并数量 (min(upSize, downSize))
+//  5. 触发 merge 队列
+//  6. 有新成交时立即触发对冲检查
 func (e *Engine) syncTrades() {
 	if e.sdk == nil {
 		return
 	}
+
+	// 1. 拉取成交记录
 	reqCtx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
 	defer cancel()
 
@@ -470,49 +481,73 @@ func (e *Engine) syncTrades() {
 		return
 	}
 
-	e.tradeMu.Lock()
-	defer e.tradeMu.Unlock()
-
-	newestID := trades[0].ID
-	seenLatest := e.lastTradeID
-	if seenLatest == "" {
-		e.lastTradeID = newestID
-		return
-	}
-
+	var newTradesCount int
 	var mergeableSize int64
-	for i := len(trades) - 1; i >= 0; i-- {
-		trade := trades[i]
-		if trade.ID == seenLatest {
-			continue
-		}
-		size, price, ok := parseTradeNumbers(trade.Size, trade.Price)
-		if !ok {
-			continue
-		}
-		outcome := normalizeOutcome(trade.Outcome)
-		if outcome == "" {
-			continue
-		}
-		e.position.ApplyTrade(outcome, strings.ToUpper(trade.Side), size, price)
-		e.addTradesProcessed(1)
 
-		// Track mergeable size: min of up/down positions
-		upSize := e.position.UpSize()
-		downSize := e.position.DownSize()
-		if upSize > 0 && downSize > 0 {
-			if upSize < downSize {
-				mergeableSize = upSize
-			} else {
-				mergeableSize = downSize
+	// 2-4. 处理成交记录 (加锁保护)
+	func() {
+		e.tradeMu.Lock()
+		defer e.tradeMu.Unlock()
+
+		// trades[0] 是最新的，记录为 newestID
+		newestID := trades[0].ID
+		seenLatest := e.lastTradeID
+
+		// 首次同步，仅记录位置，不处理历史成交
+		if seenLatest == "" {
+			e.lastTradeID = newestID
+			return
+		}
+
+		// 从旧到新遍历 (trades 按时间倒序，所以从末尾开始)
+		for i := len(trades) - 1; i >= 0; i-- {
+			trade := trades[i]
+
+			// 跳过已处理的成交
+			if trade.ID == seenLatest {
+				continue
+			}
+
+			// 解析成交数据
+			size, price, ok := parseTradeNumbers(trade.Size, trade.Price)
+			if !ok {
+				continue
+			}
+			outcome := normalizeOutcome(trade.Outcome) // UP 或 DOWN
+			if outcome == "" {
+				continue
+			}
+
+			// 更新仓位: BUY 增加持仓，SELL 减少持仓
+			e.position.ApplyTrade(outcome, strings.ToUpper(trade.Side), size, price)
+			e.addTradesProcessed(1)
+			newTradesCount++
+
+			// 计算可合并数量 = min(upSize, downSize)
+			upSize := e.position.UpSize()
+			downSize := e.position.DownSize()
+			if upSize > 0 && downSize > 0 {
+				if upSize < downSize {
+					mergeableSize = upSize
+				} else {
+					mergeableSize = downSize
+				}
 			}
 		}
-	}
-	e.lastTradeID = newestID
 
-	// Queue merge if we have balanced positions
+		// 更新已处理位置
+		e.lastTradeID = newestID
+	}()
+
+	// 5. 有配平仓位时加入 merge 队列
 	if mergeableSize > 0 && e.mergeMgr != nil {
 		e.mergeMgr.QueueMerge(mergeableSize, false)
+	}
+
+	// 6. 有新成交时立即触发对冲检查
+	if newTradesCount > 0 {
+		slog.Debug("[engine] new trades detected, triggering hedge check", "count", newTradesCount)
+		e.checkAndHedge()
 	}
 }
 
@@ -593,6 +628,7 @@ func (e *Engine) setMarketInfo(info *marketinfo.MarketInfo, funder string) {
 
 	e.statsMu.Lock()
 	e.stats.MarketID = info.MarketID
+	e.stats.MarketSlug = info.Slug
 	e.statsMu.Unlock()
 
 	e.opening = NewOpeningManager(&e.cfg.Strategy.Grid, info, e.orderMgr, e.sdk, e.openWindow, funder)

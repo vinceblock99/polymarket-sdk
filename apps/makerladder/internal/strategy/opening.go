@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
@@ -20,20 +21,27 @@ type OpeningManager struct {
 	market   *marketinfo.MarketInfo
 	orderMgr *order.Manager
 	sdk      *polymarket.SDK
-	funder   string
+	// builder.address as funder and proxyAddress
+	funder       string
+	proxyAddress common.Address
 
 	startTime  time.Time
 	openWindow time.Duration
 }
 
 func NewOpeningManager(cfg *config.GridConfig, market *marketinfo.MarketInfo, orderMgr *order.Manager, sdk *polymarket.SDK, openWindow time.Duration, funder string) *OpeningManager {
+	var proxyAddr common.Address
+	if funder != "" {
+		proxyAddr = common.HexToAddress(funder)
+	}
 	return &OpeningManager{
-		cfg:        cfg,
-		market:     market,
-		orderMgr:   orderMgr,
-		sdk:        sdk,
-		openWindow: openWindow,
-		funder:     funder,
+		cfg:          cfg,
+		market:       market,
+		orderMgr:     orderMgr,
+		sdk:          sdk,
+		funder:       funder,
+		proxyAddress: proxyAddr,
+		openWindow:   openWindow,
 	}
 }
 
@@ -49,12 +57,22 @@ func (m *OpeningManager) PlaceGrid(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	balance, err := m.sdk.Trading.GetCollateralBalance(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("get collateral balance: %w", err)
+
+	// Check Proxy Wallet USDC balance (orders are placed through Proxy Wallet)
+	if m.proxyAddress == (common.Address{}) {
+		return 0, fmt.Errorf("proxy wallet address is not configured (builder.address required)")
 	}
-	if balance.Balance.LessThan(required) {
-		return 0, fmt.Errorf("insufficient balance: need %s, have %s", required.String(), balance.Balance.String())
+	if m.sdk.Polygon == nil {
+		return 0, fmt.Errorf("polygon client is not available for balance check")
+	}
+	balanceWei, err := m.sdk.Polygon.GetUSDCBalance(m.proxyAddress)
+	if err != nil {
+		return 0, fmt.Errorf("get proxy wallet balance: %w", err)
+	}
+	// USDC has 6 decimals, convert to decimal for comparison
+	balance := decimal.NewFromBigInt(balanceWei, -6)
+	if balance.LessThan(required) {
+		return 0, fmt.Errorf("insufficient balance: need %s, have %s USDC", required.String(), balance.String())
 	}
 
 	upOrders := order.GenerateLadderOrders(m.cfg.LadderLevels, trading.OrderSideBuy, m.market.UpTokenID)
