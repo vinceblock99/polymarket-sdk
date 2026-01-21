@@ -126,7 +126,7 @@ func (e *Engine) Start(ctx context.Context) error {
 
 	// Initialize merge manager if gasless merge is enabled and Polygon client is available
 	if e.cfg.Strategy.System.GaslessMerge && e.sdk.Polygon != nil {
-		e.mergeMgr = merge.NewManager(&e.cfg.Strategy.Merge, e.getMarketInfo(), e.sdk, e.position)
+		e.mergeMgr = merge.NewManager(&e.cfg.Strategy.Merge, e.getMarketInfo(), e.sdk, e.position, e.proxyAddr)
 		e.mergeMgr.Start(e.ctx)
 		slog.Info("[engine] merge manager started", "threshold", e.cfg.Strategy.Merge.MergeThreshold)
 	}

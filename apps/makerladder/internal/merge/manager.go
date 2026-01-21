@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	defaultMergeThreshold = 50
+	defaultMergeThreshold = 30
 	maxPendingRequests    = 100
+	minMergeInterval      = 5 * time.Second // 最小 merge 间隔，避免触发 rate limit
 )
 
 // Request represents a merge request sent to the worker.
@@ -37,22 +38,24 @@ type Result struct {
 
 // Manager handles batch merge operations asynchronously.
 type Manager struct {
-	cfg      *config.MergeConfig
-	market   *marketinfo.MarketInfo
-	sdk      *polymarket.SDK
-	position *position.Tracker
+	cfg       *config.MergeConfig
+	market    *marketinfo.MarketInfo
+	sdk       *polymarket.SDK
+	position  *position.Tracker
+	proxyAddr common.Address
 
 	// Parsed token IDs (cached from config strings)
 	conditionID common.Hash
 	upTokenID   *big.Int
 	downTokenID *big.Int
 
-	mu          sync.Mutex
-	pendingSize int64
-	lastMergeAt time.Time
-	totalMerged int64
-	totalProfit decimal.Decimal
-	mergeCount  int
+	mu             sync.Mutex
+	mergeThreshold int64
+	pendingSize    int64
+	lastMergeAt    time.Time
+	totalMerged    int64
+	totalProfit    decimal.Decimal
+	mergeCount     int
 
 	requestCh chan Request
 	resultCh  chan Result
@@ -66,6 +69,7 @@ func NewManager(
 	market *marketinfo.MarketInfo,
 	sdk *polymarket.SDK,
 	pos *position.Tracker,
+	proxyAddr common.Address,
 ) *Manager {
 	threshold := cfg.MergeThreshold
 	if threshold <= 0 {
@@ -78,17 +82,19 @@ func NewManager(
 	downTokenID, _ := new(big.Int).SetString(market.DownTokenID, 10)
 
 	return &Manager{
-		cfg:         cfg,
-		market:      market,
-		sdk:         sdk,
-		position:    pos,
-		conditionID: conditionID,
-		upTokenID:   upTokenID,
-		downTokenID: downTokenID,
-		totalProfit: decimal.Zero,
-		requestCh:   make(chan Request, maxPendingRequests),
-		resultCh:    make(chan Result, maxPendingRequests),
-		closeCh:     make(chan struct{}),
+		cfg:            cfg,
+		market:         market,
+		sdk:            sdk,
+		position:       pos,
+		proxyAddr:      proxyAddr,
+		conditionID:    conditionID,
+		upTokenID:      upTokenID,
+		downTokenID:    downTokenID,
+		mergeThreshold: threshold,
+		totalProfit:    decimal.Zero,
+		requestCh:      make(chan Request, maxPendingRequests),
+		resultCh:       make(chan Result, maxPendingRequests),
+		closeCh:        make(chan struct{}),
 	}
 }
 
@@ -130,10 +136,7 @@ func (m *Manager) QueueMerge(size int64, force bool) bool {
 		m.pendingSize += size
 	}
 	pending := m.pendingSize
-	threshold := m.cfg.MergeThreshold
-	if threshold <= 0 {
-		threshold = defaultMergeThreshold
-	}
+	threshold := m.mergeThreshold
 	m.mu.Unlock()
 
 	if pending <= 0 {
@@ -244,14 +247,55 @@ func (m *Manager) executeMerge(_ context.Context, size int64) Result {
 		}
 	}
 
+	// 检查实际 token 余额，确保有足够的 token 来 merge
+	upBal, err := m.sdk.Polygon.GetTokenBalance(m.upTokenID, m.proxyAddr)
+	if err != nil {
+		slog.Warn("[merge][executeMerge] failed to get UP balance", "error", err)
+		return Result{Size: size, Timestamp: time.Now(), Err: err}
+	}
+	downBal, err := m.sdk.Polygon.GetTokenBalance(m.downTokenID, m.proxyAddr)
+	if err != nil {
+		slog.Warn("[merge][executeMerge] failed to get DOWN balance", "error", err)
+		return Result{Size: size, Timestamp: time.Now(), Err: err}
+	}
+
+	// Token decimal=6，转换为实际数量
+	upSize := decimal.NewFromBigInt(upBal, -6).IntPart()
+	downSize := decimal.NewFromBigInt(downBal, -6).IntPart()
+
+	// 计算实际可 merge 的数量 = min(upSize, downSize, requestedSize)
+	actualSize := size
+	if upSize < actualSize {
+		actualSize = upSize
+	}
+	if downSize < actualSize {
+		actualSize = downSize
+	}
+
+	// 如果实际可 merge 数量为 0，跳过
+	if actualSize <= 0 {
+		slog.Debug("[merge][executeMerge] skipped, no tokens to merge",
+			"requested", size,
+			"up_balance", upSize,
+			"down_balance", downSize,
+		)
+		return Result{
+			Size:      0,
+			Timestamp: time.Now(),
+			Err:       nil, // 不是错误，只是没有可 merge 的
+		}
+	}
+
 	slog.Info("[merge][executeMerge] starting",
-		"size", size,
+		"requested_size", size,
+		"actual_size", actualSize,
+		"up_balance", upSize,
+		"down_balance", downSize,
 		"condition_id", m.market.ConditionID,
 	)
 
-	amount := big.NewInt(size)
+	amount := big.NewInt(actualSize * 1e6) // 转换回链上精度
 	var txHash string
-	var err error
 
 	if m.market.NegRisk {
 		resp, mergeErr := m.sdk.Polygon.MergePositionGaslessWithTokensNegRisk(
@@ -281,41 +325,45 @@ func (m *Manager) executeMerge(_ context.Context, size int64) Result {
 
 	if err != nil {
 		slog.Error("[merge][executeMerge] failed",
-			"size", size,
+			"size", actualSize,
 			"error", err,
 		)
 		return Result{
-			Size:      size,
+			Size:      actualSize,
 			Timestamp: time.Now(),
 			Err:       err,
 		}
 	}
 
-	profit := m.calcProfit(size)
+	profit := m.calcProfit(actualSize)
 
 	slog.Info("[merge][executeMerge] completed",
 		"tx_hash", txHash,
-		"size", size,
+		"size", actualSize,
 		"profit", profit.String(),
 	)
 
 	return Result{
 		TxHash:    txHash,
-		Size:      size,
+		Size:      actualSize,
 		Profit:    profit,
 		Timestamp: time.Now(),
 	}
 }
 
 func (m *Manager) handleResult(result Result) {
+	// 失败时不再将 size 加回 pendingSize，避免死循环
+	// 下次成交时会重新计算可 merge 的数量
 	if result.Err != nil {
-		m.mu.Lock()
-		m.pendingSize += result.Size
-		m.mu.Unlock()
-		slog.Warn("[merge][handleResult] merge failed, size returned to pending",
+		slog.Warn("[merge][handleResult] merge failed, discarding",
 			"size", result.Size,
 			"error", result.Err,
 		)
+		return
+	}
+
+	// size=0 表示没有可 merge 的 token，不需要更新统计
+	if result.Size <= 0 {
 		return
 	}
 

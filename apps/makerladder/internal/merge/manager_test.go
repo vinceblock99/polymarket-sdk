@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
@@ -27,7 +28,7 @@ func createTestManager(threshold int64) *Manager {
 	}
 	pos := position.NewTracker()
 
-	return NewManager(cfg, marketInfo, nil, pos)
+	return NewManager(cfg, marketInfo, nil, pos, common.Address{})
 }
 
 // TestNewManager tests manager creation
@@ -52,7 +53,7 @@ func TestNewManager_DefaultThreshold(t *testing.T) {
 		DownTokenID: "67890",
 	}
 
-	manager := NewManager(cfg, marketInfo, nil, position.NewTracker())
+	manager := NewManager(cfg, marketInfo, nil, position.NewTracker(), common.Address{})
 
 	// QueueMerge should use defaultMergeThreshold (50)
 	assert.NotNil(t, manager)
@@ -317,6 +318,7 @@ func TestManager_HandleResult_Success(t *testing.T) {
 }
 
 // TestManager_HandleResult_Error tests error result handling
+// After fix: failed merge size is NOT added back to pendingSize to prevent infinite retry loop
 func TestManager_HandleResult_Error(t *testing.T) {
 	manager := createTestManager(50)
 
@@ -331,8 +333,8 @@ func TestManager_HandleResult_Error(t *testing.T) {
 
 	manager.handleResult(result)
 
-	// Size should be returned to pending
-	assert.Equal(t, initialPending+20, manager.PendingSize())
+	// After fix: failed size is NOT returned to pending (prevents infinite loop)
+	assert.Equal(t, initialPending, manager.PendingSize())
 
 	// Stats should not change
 	totalMerged, _, mergeCount := manager.Stats()
