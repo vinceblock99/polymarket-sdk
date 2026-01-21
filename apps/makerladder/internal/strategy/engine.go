@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
 	polymarket "github.com/polymarket/go-sdk"
 	appconfig "github.com/polymarket/go-sdk/apps/makerladder/internal/config"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/lifecycle"
@@ -152,7 +153,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	}()
 
 	slog.Info("[engine] started", "market_id", e.getMarketInfo().MarketID)
-	e.logCollateralBalance()
+	e.logProxyWalletBalance()
 	return nil
 }
 
@@ -558,18 +559,24 @@ func (e *Engine) syncTrades() {
 	}
 }
 
-func (e *Engine) logCollateralBalance() {
-	if e.sdk == nil {
+func (e *Engine) logProxyWalletBalance() {
+	if e.sdk == nil || e.sdk.Polygon == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
-	defer cancel()
-	balance, err := e.sdk.Trading.GetCollateralBalance(ctx)
+	if e.cfg.Account.Builder == nil || e.cfg.Account.Builder.Address == "" {
+		slog.Warn("[engine] proxy wallet address not configured")
+		return
+	}
+
+	proxyAddr := common.HexToAddress(e.cfg.Account.Builder.Address)
+	balanceWei, err := e.sdk.Polygon.GetUSDCBalance(proxyAddr)
 	if err != nil {
-		slog.Warn("[engine] collateral balance check failed", "error", err)
+		slog.Warn("[engine] proxy wallet balance check failed", "error", err)
 		return
 	}
-	slog.Info("[engine] collateral balance", "balance", balance.Balance.String(), "allowance", balance.Allowance.String())
+	// USDC has 6 decimals
+	balance := decimal.NewFromBigInt(balanceWei, -6)
+	slog.Info("[engine] proxy wallet balance", "address", proxyAddr.Hex(), "usdc", balance.String())
 }
 
 func (e *Engine) syncOrders() {

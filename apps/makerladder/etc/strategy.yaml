@@ -4,7 +4,7 @@
 
 market:
   # 15m market base slug
-  base_slug: "btc-updown-15m-1769001300"
+  base_slug: "btc-updown-15m-1769005800"
   step_seconds: 900
 
 grid:
