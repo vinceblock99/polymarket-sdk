@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/big"
 	"strings"
 	"sync"
 	"time"
@@ -32,8 +33,9 @@ const (
 
 // Engine runs the makerladder strategy core loop.
 type Engine struct {
-	cfg *appconfig.Config
-	sdk *polymarket.SDK
+	cfg       *appconfig.Config
+	sdk       *polymarket.SDK
+	proxyAddr common.Address
 
 	marketWatcher *MarketWatcher
 	opening       *OpeningManager
@@ -81,6 +83,7 @@ func NewEngine(cfg *appconfig.Config) (*Engine, error) {
 
 	return &Engine{
 		cfg:          cfg,
+		proxyAddr:    common.HexToAddress(cfg.Account.Builder.Address),
 		openWindow:   openWindow,
 		closeWindow:  closeWindow,
 		pollInterval: pollInterval,
@@ -590,26 +593,30 @@ func (e *Engine) syncOrders() {
 }
 
 func (e *Engine) syncPositions() {
-	if e.sdk == nil {
+	if e.sdk == nil || e.sdk.Polygon == nil {
 		return
 	}
-	reqCtx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
-	defer cancel()
 
 	info := e.getMarketInfo()
-	upBal, err := e.sdk.Trading.GetConditionalBalance(reqCtx, info.UpTokenID)
+
+	// 将 tokenID 字符串转换为 *big.Int
+	upTokenID, _ := new(big.Int).SetString(info.UpTokenID, 10)
+	downTokenID, _ := new(big.Int).SetString(info.DownTokenID, 10)
+
+	upBal, err := e.sdk.Polygon.GetTokenBalance(upTokenID, e.proxyAddr)
 	if err != nil {
 		slog.Warn("[engine] sync up position failed", "error", err)
 		return
 	}
-	downBal, err := e.sdk.Trading.GetConditionalBalance(reqCtx, info.DownTokenID)
+	downBal, err := e.sdk.Polygon.GetTokenBalance(downTokenID, e.proxyAddr)
 	if err != nil {
 		slog.Warn("[engine] sync down position failed", "error", err)
 		return
 	}
 
-	upSize := upBal.Balance.IntPart()
-	downSize := downBal.Balance.IntPart()
+	// Token decimal=6，需要除以 10^6
+	upSize := decimal.NewFromBigInt(upBal, -6).IntPart()
+	downSize := decimal.NewFromBigInt(downBal, -6).IntPart()
 	e.position.SyncFromBalances(upSize, downSize)
 }
 
@@ -750,15 +757,14 @@ func (e *Engine) logProxyWalletBalance() {
 		return
 	}
 
-	proxyAddr := common.HexToAddress(e.cfg.Account.Builder.Address)
-	balanceWei, err := e.sdk.Polygon.GetUSDCBalance(proxyAddr)
+	balanceWei, err := e.sdk.Polygon.GetUSDCBalance(e.proxyAddr)
 	if err != nil {
 		slog.Warn("[engine] proxy wallet balance check failed", "error", err)
 		return
 	}
 	// USDC has 6 decimals
 	balance := decimal.NewFromBigInt(balanceWei, -6)
-	slog.Info("[engine] proxy wallet balance", "address", proxyAddr.Hex(), "usdc", balance.String())
+	slog.Info("[engine] proxy wallet balance", "address", e.proxyAddr.Hex(), "usdc", balance.String())
 }
 
 func parseTradeNumbers(sizeStr, priceStr string) (int64, decimal.Decimal, bool) {

@@ -121,7 +121,7 @@ func main() {
 
 	// 7.5 查询历史交易记录
 	fmt.Println("=== 查询历史交易记录 ===")
-	trades, err := sdk.Trading.GetTradesByMarket(ctx, "0x60df361327a4a8503645ad8988ec252c9f5b1c243f22a94802a2599778a883e4", 10)
+	trades, err := sdk.Trading.GetTrades(ctx, nil, 5)
 	if err != nil {
 		log.Printf("查询历史交易失败: %v\n", err)
 	} else {
@@ -235,9 +235,22 @@ func main() {
 	fmt.Printf("订单创建成功!\n")
 	fmt.Printf("  Order ID: %s\n", resp.OrderID)
 	fmt.Printf("  Status: %s\n", resp.Status)
+	fmt.Println()
 
 	// 等待 1 秒
 	time.Sleep(1 * time.Second)
+	fmt.Println("=== 查询活跃订单(创建订单后) ===")
+	openOrders, err := sdk.Trading.GetOpenOrders(ctx)
+	if err != nil {
+		log.Printf("查询订单失败: %v\n", err)
+	} else {
+		fmt.Printf("活跃订单数量: %d\n", len(openOrders))
+		for _, order := range openOrders {
+			fmt.Printf("  - %s: %s @ %s (状态: %s, ID: %s, OrderID: %s)\n",
+				order.Side, order.OriginalSize, order.Price, order.Status, order.ID, order.OrderID)
+		}
+	}
+	fmt.Println()
 
 	// 立即取消订单
 	fmt.Println("正在取消订单...")
@@ -248,6 +261,22 @@ func main() {
 			fmt.Println("订单已成功取消")
 		}
 	}
+	fmt.Println()
+
+	// 等待 1 秒
+	time.Sleep(1 * time.Second)
+	fmt.Println("=== 查询活跃订单(取消订单后) ===")
+	remainOrders, err := sdk.Trading.GetOpenOrders(ctx)
+	if err != nil {
+		log.Printf("查询订单失败: %v\n", err)
+	} else {
+		fmt.Printf("活跃订单数量: %d\n", len(remainOrders))
+		for _, order := range remainOrders {
+			fmt.Printf("  - %s: %s @ %s (状态: %s, ID: %s, OrderID: %s)\n",
+				order.Side, order.OriginalSize, order.Price, order.Status, order.ID, order.OrderID)
+		}
+	}
+	fmt.Println()
 
 	fmt.Println("\n测试完成!")
 }

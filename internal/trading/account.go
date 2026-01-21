@@ -71,6 +71,7 @@ func (c *TradingClient) GetCollateralBalance(ctx context.Context) (*BalanceAllow
 }
 
 // GetConditionalBalance 获取条件代币余额
+// Deprecated 官方接口，但是测试无效，使用 sdk.Polygon.GetTokenBalance(tokenID, proxyAddress) 替代
 func (c *TradingClient) GetConditionalBalance(ctx context.Context, tokenID string) (*BalanceAllowance, error) {
 	if tokenID == "" {
 		return nil, fmt.Errorf("token ID is required")

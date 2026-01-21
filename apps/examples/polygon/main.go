@@ -21,7 +21,7 @@ import (
 
 const (
 	// Bitcoin Up or Down 15m 配置
-	BaseSlug    = "btc-updown-15m-1768760100"
+	BaseSlug    = "btc-updown-15m-1769014800"
 	StepSeconds = int64(900) // 15 分钟 = 900 秒
 )
 
@@ -394,6 +394,19 @@ func main() {
 			finalBalance.Balance.String(),
 			formatDecimal(diff))
 	}
+
+	// 12. 获取验证交易记录
+	fmt.Println("\n=== 获取验证交易记录 ===")
+	trades, err := sdk.Trading.GetTradesByMarket(ctx, selectedMarket.ConditionID, 10)
+	if err != nil {
+		log.Printf("获取交易记录失败: %v", err)
+	} else {
+		for i := 0; i < len(trades); i++ {
+			trade := trades[i]
+			fmt.Printf("交易 # %d, price=%s, size=%s, side=%s, status=%s\n", i, trade.Price, trade.Size, trade.Side, trade.Status)
+		}
+	}
+	fmt.Println()
 
 	// 12. 测试总结
 	fmt.Println("\n=== 测试总结 ===")
