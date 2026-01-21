@@ -105,13 +105,14 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 	}
 
 	// 6. 撤销旧单: 先撤对冲单，再撤对向网格单
+	// 如果撤销失败，不下新对冲单，避免重复下单
 	if hasHedge {
 		if err := m.cancelHedgeOrders(ctx, hedgeTokenID); err != nil {
-			slog.Warn("[hedge] failed to cancel hedge orders", "error", err)
+			return 0, fmt.Errorf("cancel hedge orders failed: %w", err)
 		}
 	}
 	if err := m.cancelOppositeGridOrders(ctx, hedgeTokenID); err != nil {
-		slog.Warn("[hedge] failed to cancel opposite grid orders", "error", err)
+		return 0, fmt.Errorf("cancel opposite grid orders failed: %w", err)
 	}
 
 	// 7. 下新对冲单
@@ -164,12 +165,36 @@ func (m *HedgeManager) cancelOppositeGridOrders(ctx context.Context, hedgeTokenI
 	}
 
 	gridOrders := m.orderMgr.ActiveOrdersByTokenAndPurpose(oppositeTokenID, order.PurposeGrid)
-	return m.orderMgr.CancelOrders(ctx, order.CollectOrderIDs(gridOrders))
+	resp, err := m.orderMgr.CancelOrders(ctx, order.CollectOrderIDs(gridOrders))
+	if err != nil {
+		return err
+	}
+	if resp != nil {
+		if len(resp.Canceled) > 0 {
+			slog.Info("[hedge] cancel hedge orders", "canceled", resp.Canceled)
+		}
+		if len(resp.NotCanceled) > 0 {
+			slog.Warn("[endgame] cancel hedge orders", "not_canceled", resp.NotCanceled)
+		}
+	}
+	return nil
 }
 
 func (m *HedgeManager) cancelHedgeOrders(ctx context.Context, hedgeTokenID string) error {
 	hedgeOrders := m.orderMgr.ActiveOrdersByTokenAndPurpose(hedgeTokenID, order.PurposeHedge)
-	return m.orderMgr.CancelOrders(ctx, order.CollectOrderIDs(hedgeOrders))
+	resp, err := m.orderMgr.CancelOrders(ctx, order.CollectOrderIDs(hedgeOrders))
+	if err != nil {
+		return err
+	}
+	if resp != nil {
+		if len(resp.Canceled) > 0 {
+			slog.Info("[hedge] cancel hedge orders", "canceled", resp.Canceled)
+		}
+		if len(resp.NotCanceled) > 0 {
+			slog.Warn("[endgame] cancel hedge orders", "not_canceled", resp.NotCanceled)
+		}
+	}
+	return nil
 }
 
 func (m *HedgeManager) enrichOrderParams(ctx context.Context, orders []*trading.CreateOrderRequest, tokenID string) error {

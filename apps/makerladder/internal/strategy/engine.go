@@ -395,7 +395,7 @@ func (e *Engine) handleMarketSwitch() {
 	defer cancel()
 
 	// Cancel orders callback
-	cancelOrders := func(ctx context.Context) error {
+	cancelOrders := func(ctx context.Context) (*trading.CancelResponse, error) {
 		return e.orderMgr.CancelAllOrders(ctx)
 	}
 

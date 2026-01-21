@@ -238,31 +238,32 @@ func (c *TradingClient) GetOpenOrders(ctx context.Context) ([]*Order, error) {
 }
 
 // CancelOrder 取消单个订单
-func (c *TradingClient) CancelOrder(ctx context.Context, orderID string) error {
+func (c *TradingClient) CancelOrder(ctx context.Context, orderID string) (*CancelResponse, error) {
 	if orderID == "" {
-		return fmt.Errorf("order ID is required")
+		return nil, fmt.Errorf("order ID is required")
 	}
 
 	if err := c.ensureCredentials(ctx); err != nil {
-		return fmt.Errorf("failed to ensure credentials: %w", err)
+		return nil, fmt.Errorf("failed to ensure credentials: %w", err)
 	}
 
 	body := &CancelOrderRequest{OrderID: orderID}
 	bodyBytes, err := json.Marshal(body)
 	if err != nil {
-		return fmt.Errorf("failed to marshal request: %w", err)
+		return nil, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
 	authHeaders, err := c.getL2AuthHeaders("DELETE", common.CANCEL, string(bodyBytes))
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	if err := c.httpClient.DoWithAuth(ctx, "DELETE", common.CANCEL, body, authHeaders, nil); err != nil {
-		return fmt.Errorf("failed to cancel order: %w", err)
+	var result CancelResponse
+	if err := c.httpClient.DoWithAuth(ctx, "DELETE", common.CANCEL, body, authHeaders, &result); err != nil {
+		return nil, fmt.Errorf("failed to cancel order: %w", err)
 	}
 
-	return nil
+	return &result, nil
 }
 
 // CancelOrders 批量取消订单
@@ -290,6 +291,27 @@ func (c *TradingClient) CancelOrders(ctx context.Context, orderIDs []string) (*C
 	err = c.httpClient.DoWithAuth(ctx, "DELETE", common.CANCEL_ORDERS, orderIDs, authHeaders, &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to cancel orders: %w", err)
+	}
+
+	return &result, nil
+}
+
+// CancelAllOrders 取消所有订单
+func (c *TradingClient) CancelAllOrders(ctx context.Context) (*CancelResponse, error) {
+	if err := c.ensureCredentials(ctx); err != nil {
+		return nil, fmt.Errorf("failed to ensure credentials: %w", err)
+	}
+
+	// 获取认证头
+	authHeaders, err := c.getL2AuthHeaders("DELETE", common.CANCEL_ALL, "")
+	if err != nil {
+		return nil, err
+	}
+
+	var result CancelResponse
+	err = c.httpClient.DoWithAuth(ctx, "DELETE", common.CANCEL_ALL, nil, authHeaders, &result)
+	if err != nil {
+		return nil, fmt.Errorf("failed to cancel all orders: %w", err)
 	}
 
 	return &result, nil
@@ -361,24 +383,4 @@ func (c *TradingClient) CancelOrdersByAsset(ctx context.Context, assetID string)
 	}
 
 	return &result, nil
-}
-
-// CancelAllOrders 取消所有订单
-func (c *TradingClient) CancelAllOrders(ctx context.Context) error {
-	if err := c.ensureCredentials(ctx); err != nil {
-		return fmt.Errorf("failed to ensure credentials: %w", err)
-	}
-
-	// 获取认证头
-	authHeaders, err := c.getL2AuthHeaders("DELETE", common.CANCEL_ALL, "")
-	if err != nil {
-		return err
-	}
-
-	err = c.httpClient.DoWithAuth(ctx, "DELETE", common.CANCEL_ALL, nil, authHeaders, nil)
-	if err != nil {
-		return fmt.Errorf("failed to cancel all orders: %w", err)
-	}
-
-	return nil
 }

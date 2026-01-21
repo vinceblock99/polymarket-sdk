@@ -82,12 +82,12 @@ func TestGetTrades(t *testing.T) {
 
 func TestGetTradesByMarket(t *testing.T) {
 	client, server := setupTradesTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("market") != "market-123" {
-			t.Errorf("Expected market=market-123, got %s", r.URL.Query().Get("market"))
+		if r.URL.Query().Get("market") != "market-conditionId" {
+			t.Errorf("Expected market=market-conditionId, got %s", r.URL.Query().Get("market"))
 		}
 
 		trades := []*Trade{
-			{ID: "trade-1", Market: "market-123"},
+			{ID: "trade-1", Market: "market-conditionId"},
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(TradesResponse{Data: trades})

@@ -27,11 +27,11 @@ type Client interface {
 	GetOrder(ctx context.Context, orderID string) (*Order, error)
 	GetOrders(ctx context.Context, params *OrdersQueryParams) ([]*Order, error)
 	GetOpenOrders(ctx context.Context) ([]*Order, error)
-	CancelOrder(ctx context.Context, orderID string) error
+	CancelOrder(ctx context.Context, orderID string) (*CancelResponse, error)
 	CancelOrders(ctx context.Context, orderIDs []string) (*CancelResponse, error)
+	CancelAllOrders(ctx context.Context) (*CancelResponse, error)
 	CancelOrdersByMarket(ctx context.Context, marketID string) (*CancelResponse, error)
 	CancelOrdersByAsset(ctx context.Context, assetID string) (*CancelResponse, error)
-	CancelAllOrders(ctx context.Context) error
 
 	// 交易相关
 	GetTrades(ctx context.Context, params *TradesQueryParams, limit int) ([]*Trade, error)
@@ -100,26 +100,21 @@ const (
 
 // Order 订单
 type Order struct {
-	ID           string          `json:"id"`
-	OrderID      string          `json:"order_id,omitempty"`
-	Market       string          `json:"market"`
-	AssetID      string          `json:"asset_id"`
+	ID     string      `json:"id"`
+	Type   OrderType   `json:"type,omitempty"`
+	Status OrderStatus `json:"status"`
+
+	Market  string `json:"market"`
+	AssetID string `json:"asset_id"`
+
 	Side         OrderSide       `json:"side"`
-	Type         OrderType       `json:"type,omitempty"`
 	Price        decimal.Decimal `json:"price"`
 	OriginalSize decimal.Decimal `json:"original_size"`
 	SizeMatched  decimal.Decimal `json:"size_matched"`
-	Status       OrderStatus     `json:"status"`
-	Owner        string          `json:"owner"`
 	Outcome      string          `json:"outcome,omitempty"`
 
-	// 合约相关
-	MakerAddress string `json:"maker_address,omitempty"`
-	Salt         string `json:"salt,omitempty"`
-	Signature    string `json:"signature,omitempty"`
-
-	// 费率
-	FeeRateBps int `json:"fee_rate_bps,omitempty"`
+	Owner        string `json:"owner"`
+	MakerAddress string `json:"maker_address,omitempty"` // funder
 }
 
 // GetRemainingSize 获取剩余数量
@@ -264,8 +259,9 @@ type BatchCancelRequest struct {
 
 // CancelResponse 取消订单响应
 type CancelResponse struct {
-	Canceled    []string `json:"canceled,omitempty"`
-	NotCanceled []string `json:"not_canceled,omitempty"`
+	Canceled []string `json:"canceled,omitempty"`
+	// order id -> reason map that explains why that order couldn’t be canceled
+	NotCanceled map[string]string `json:"not_canceled,omitempty"`
 }
 
 // Decimal6 USDC 精度 (6 位小数)

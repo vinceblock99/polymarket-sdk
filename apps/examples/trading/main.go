@@ -113,8 +113,8 @@ func main() {
 	} else {
 		fmt.Printf("活跃订单数量: %d\n", len(orders))
 		for _, order := range orders {
-			fmt.Printf("  - %s: %s @ %s (状态: %s, ID: %s, OrderID: %s)\n",
-				order.Side, order.OriginalSize, order.Price, order.Status, order.ID, order.OrderID)
+			fmt.Printf("  - %s: %s @ %s (状态: %s, OrderID: %s)\n",
+				order.Side, order.OriginalSize, order.Price, order.Status, order.ID)
 		}
 	}
 	fmt.Println()
@@ -246,8 +246,8 @@ func main() {
 	} else {
 		fmt.Printf("活跃订单数量: %d\n", len(openOrders))
 		for _, order := range openOrders {
-			fmt.Printf("  - %s: %s @ %s (状态: %s, ID: %s, OrderID: %s)\n",
-				order.Side, order.OriginalSize, order.Price, order.Status, order.ID, order.OrderID)
+			fmt.Printf("  - %s: %s @ %s (状态: %s, OrderID: %s)\n",
+				order.Side, order.OriginalSize, order.Price, order.Status, order.ID)
 		}
 	}
 	fmt.Println()
@@ -255,10 +255,12 @@ func main() {
 	// 立即取消订单
 	fmt.Println("正在取消订单...")
 	if resp.OrderID != "" {
-		if err = sdk.Trading.CancelOrder(ctx, resp.OrderID); err != nil {
+		if cResp, err := sdk.Trading.CancelOrder(ctx, resp.OrderID); err != nil {
 			log.Printf("取消订单失败: %v", err)
 		} else {
-			fmt.Println("订单已成功取消")
+			fmt.Println("订单已成功取消", cResp.Canceled)
+			fmt.Printf("canceled: %v\n", cResp.Canceled)
+			fmt.Printf("not-canceled: %v\n", cResp.NotCanceled)
 		}
 	}
 	fmt.Println()
@@ -272,8 +274,8 @@ func main() {
 	} else {
 		fmt.Printf("活跃订单数量: %d\n", len(remainOrders))
 		for _, order := range remainOrders {
-			fmt.Printf("  - %s: %s @ %s (状态: %s, ID: %s, OrderID: %s)\n",
-				order.Side, order.OriginalSize, order.Price, order.Status, order.ID, order.OrderID)
+			fmt.Printf("  - %s: %s @ %s (状态: %s, OrderID: %s)\n",
+				order.Side, order.OriginalSize, order.Price, order.Status, order.ID)
 		}
 	}
 	fmt.Println()

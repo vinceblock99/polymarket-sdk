@@ -451,7 +451,7 @@ func TestCancelOrder(t *testing.T) {
 	})
 	defer server.Close()
 
-	err := client.CancelOrder(context.Background(), "order-123")
+	_, err := client.CancelOrder(context.Background(), "order-123")
 	if err != nil {
 		t.Fatalf("CancelOrder() error: %v", err)
 	}
@@ -471,7 +471,7 @@ func TestCancelOrderNotFoundNotOpen(t *testing.T) {
 	})
 	defer server.Close()
 
-	err := client.CancelOrder(context.Background(), "order-404")
+	_, err := client.CancelOrder(context.Background(), "order-404")
 	if err == nil {
 		t.Fatalf("CancelOrder() should fail with 404")
 	}
@@ -490,7 +490,7 @@ func TestCancelOrderNotFoundFallbackID(t *testing.T) {
 	})
 	defer server.Close()
 
-	err := client.CancelOrder(context.Background(), "order-404")
+	_, err := client.CancelOrder(context.Background(), "order-404")
 	if err == nil {
 		t.Fatalf("CancelOrder() should fail with 404")
 	}
@@ -503,7 +503,7 @@ func TestCancelOrderEmptyID(t *testing.T) {
 	})
 	defer server.Close()
 
-	err := client.CancelOrder(context.Background(), "")
+	_, err := client.CancelOrder(context.Background(), "")
 	if err == nil {
 		t.Error("CancelOrder() should fail with empty order ID")
 	}
@@ -527,7 +527,7 @@ func TestCancelOrders(t *testing.T) {
 
 		resp := CancelResponse{
 			Canceled:    []string{"order-1", "order-2"},
-			NotCanceled: []string{},
+			NotCanceled: map[string]string{},
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(resp)
@@ -548,7 +548,7 @@ func TestCancelOrdersWithPartialSuccess(t *testing.T) {
 	client, server := setupOrdersTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		resp := CancelResponse{
 			Canceled:    []string{"order-1"},
-			NotCanceled: []string{"order-2"},
+			NotCanceled: map[string]string{"order-2": "some reason"},
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(resp)
@@ -684,7 +684,7 @@ func TestCancelAllOrders(t *testing.T) {
 	})
 	defer server.Close()
 
-	err := client.CancelAllOrders(context.Background())
+	_, err := client.CancelAllOrders(context.Background())
 	if err != nil {
 		t.Fatalf("CancelAllOrders() error: %v", err)
 	}

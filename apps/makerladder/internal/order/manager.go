@@ -70,27 +70,27 @@ func (m *Manager) CreateOrdersWithRetry(ctx context.Context, reqs []*trading.Cre
 	return nil, lastErr
 }
 
-func (m *Manager) CancelOrders(ctx context.Context, orderIDs []string) error {
+func (m *Manager) CancelOrders(ctx context.Context, orderIDs []string) (*trading.CancelResponse, error) {
 	if len(orderIDs) == 0 {
-		return nil
+		return nil, nil
 	}
-	_, err := m.sdk.Trading.CancelOrders(ctx, orderIDs)
+	resp, err := m.sdk.Trading.CancelOrders(ctx, orderIDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, id := range orderIDs {
+	for _, id := range resp.Canceled {
 		delete(m.orders, id)
 	}
-	return nil
+	return resp, nil
 }
 
 // CancelAllOrders cancels all tracked active orders.
-func (m *Manager) CancelAllOrders(ctx context.Context) error {
+func (m *Manager) CancelAllOrders(ctx context.Context) (*trading.CancelResponse, error) {
 	orderIDs := CollectOrderIDs(m.ActiveOrders())
 	if len(orderIDs) == 0 {
-		return nil
+		return nil, nil
 	}
 	return m.CancelOrders(ctx, orderIDs)
 }
@@ -106,14 +106,10 @@ func (m *Manager) Reset() {
 func (m *Manager) SyncFromOpenOrders(openOrders []*trading.Order) {
 	openSet := make(map[string]*trading.Order, len(openOrders))
 	for _, order := range openOrders {
-		key := order.OrderID
-		if key == "" {
-			key = order.ID
-		}
-		if key == "" {
+		if order.ID == "" {
 			continue
 		}
-		openSet[key] = order
+		openSet[order.ID] = order
 	}
 
 	m.mu.Lock()

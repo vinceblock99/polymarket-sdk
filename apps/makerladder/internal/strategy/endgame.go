@@ -33,8 +33,15 @@ func NewEndGameHandler(cfg *config.EndGameConfig, market *marketinfo.MarketInfo,
 }
 
 func (h *EndGameHandler) Handle(ctx context.Context) error {
-	if err := h.sdk.Trading.CancelAllOrders(ctx); err != nil {
+	if cResp, err := h.sdk.Trading.CancelAllOrders(ctx); err != nil {
 		slog.Warn("[endgame] failed to cancel orders", "error", err)
+	} else {
+		if len(cResp.Canceled) > 0 {
+			slog.Info("[endgame] cancel orders", "canceled", cResp.Canceled)
+		}
+		if len(cResp.NotCanceled) > 0 {
+			slog.Warn("[endgame] cancel orders", "not_canceled", cResp.NotCanceled)
+		}
 	}
 
 	net := h.position.GetNetPosition()

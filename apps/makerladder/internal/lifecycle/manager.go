@@ -16,6 +16,7 @@ import (
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	"github.com/polymarket/go-sdk/internal/market"
+	"github.com/polymarket/go-sdk/internal/trading"
 )
 
 const (
@@ -167,13 +168,20 @@ func (m *Manager) PrepareNextMarket(ctx context.Context) (*market.Market, error)
 
 // HandleMarketEnd handles cleanup when current market expires.
 // 只执行取消订单和 flush merge，赎回操作延迟到下一盘 Opening 时通过 RedeemPreviousMarket 执行。
-func (m *Manager) HandleMarketEnd(ctx context.Context, cancelOrders func(context.Context) error, forceFlush func()) error {
+func (m *Manager) HandleMarketEnd(ctx context.Context, cancelOrders func(context.Context) (*trading.CancelResponse, error), forceFlush func()) error {
 	slog.Info("[lifecycle] handling market end")
 
 	// 1. Cancel all open orders
 	if cancelOrders != nil {
-		if err := cancelOrders(ctx); err != nil {
+		if resp, err := cancelOrders(ctx); err != nil {
 			slog.Warn("[lifecycle] failed to cancel orders", "error", err)
+		} else {
+			if len(resp.Canceled) > 0 {
+				slog.Info("[lifecycle] cancel orders", "canceled", resp.Canceled)
+			}
+			if len(resp.NotCanceled) > 0 {
+				slog.Warn("[lifecycle] cancel orders", "not_canceled", resp.NotCanceled)
+			}
 		}
 	}
 
