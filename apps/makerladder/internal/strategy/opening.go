@@ -95,6 +95,14 @@ func (m *OpeningManager) PlaceGrid(ctx context.Context) (int, error) {
 		return 0, err
 	}
 
+	// 下单成功后输出每个订单的详细信息
+	for _, req := range upOrders {
+		slog.Info("[opening] UP order placed", "side", req.Side, "price", req.Price.String(), "size", req.Size)
+	}
+	for _, req := range downOrders {
+		slog.Info("[opening] DOWN order placed", "side", req.Side, "price", req.Price.String(), "size", req.Size)
+	}
+
 	m.startTime = time.Now()
 	slog.Info("[opening] grid placed", "up_orders", len(upOrders), "down_orders", len(downOrders))
 	return len(allOrders), nil

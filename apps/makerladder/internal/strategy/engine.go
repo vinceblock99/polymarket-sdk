@@ -22,8 +22,8 @@ import (
 
 const (
 	defaultStateCheckInterval   = 1 * time.Second
-	defaultTradeSyncInterval    = 2 * time.Second
-	defaultOrderSyncInterval    = 3 * time.Second
+	defaultTradeSyncInterval    = 1 * time.Second
+	defaultOrderSyncInterval    = 1 * time.Second
 	defaultPositionSyncInterval = 15 * time.Second
 	defaultFailureThreshold     = 3
 )
@@ -257,7 +257,11 @@ func (e *Engine) checkStateTransition() {
 			}
 		}
 	case StateOpening:
-		if now.Sub(snapshot.Start) >= e.openWindow {
+		// 有净仓位时立即进入 Hedging 状态，确保铺单成交后立即对冲
+		if e.position.GetNetPosition() != 0 {
+			next = StateHedging
+			shouldTransition = true
+		} else if now.Sub(snapshot.Start) >= e.openWindow {
 			next = StateRunning
 			shouldTransition = true
 		}
@@ -363,6 +367,9 @@ func (e *Engine) onStateEnter(state State) {
 			return
 		}
 		e.recordSuccess()
+	case StateHedging:
+		// 进入 Hedging 状态时立即触发对冲，不等 ticker
+		e.checkAndHedge()
 	case StateMarketSwitch:
 		e.handleMarketSwitch()
 	case StateStopped:
@@ -544,10 +551,10 @@ func (e *Engine) syncTrades() {
 		e.mergeMgr.QueueMerge(mergeableSize, false)
 	}
 
-	// 6. 有新成交时立即触发对冲检查
+	// 6. 有新成交时立即触发状态检查（Opening -> Hedging 会自动触发对冲）
 	if newTradesCount > 0 {
-		slog.Debug("[engine] new trades detected, triggering hedge check", "count", newTradesCount)
-		e.checkAndHedge()
+		slog.Debug("[engine] new trades detected, triggering state check", "count", newTradesCount)
+		e.checkStateTransition()
 	}
 }
 

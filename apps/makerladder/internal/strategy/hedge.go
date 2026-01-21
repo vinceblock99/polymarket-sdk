@@ -119,8 +119,13 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 		return 0, err
 	}
 
+	// 下单成功后输出每个对冲订单的详细信息
+	for _, req := range orders {
+		slog.Info("[hedge] order placed", "outcome", outcome, "side", req.Side, "price", req.Price.String(), "size", req.Size)
+	}
+
 	m.lastHedgeAt = time.Now()
-	slog.Info("[hedge] orders placed", "outcome", outcome, "size", hedgeSize, "progress", progress)
+	slog.Info("[hedge] orders placed", "outcome", outcome, "total_size", hedgeSize, "count", len(orders), "progress", fmt.Sprintf("%.2f", progress))
 	return len(orders), nil
 }
 

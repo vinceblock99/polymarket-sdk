@@ -16,6 +16,7 @@ type AccountConfig struct {
 
 // BuilderConfig represents relayer settings for gasless transactions.
 type BuilderConfig struct {
+	// Address = builder_address & proxywallet_address
 	Address    string `yaml:"address"`
 	APIKey     string `yaml:"api_key"`
 	Secret     string `yaml:"secret"`

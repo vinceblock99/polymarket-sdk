@@ -45,12 +45,12 @@ apps/makerladder/
 │   INIT   │ ──────────> │  OPENING  │ ─────────────> │ RUNNING │ ───────────┐    │
 │          │             │           │                │         │            │    │
 └──────────┘             └───────────┘                └─────────┘            │    │
-     │                                                     │ ^               │    │
-     │ too late                                  net != 0  │ │ net == 0      │    │
-     │ for opening                                         v │               │    │
-     │                                                ┌─────────┐            │    │
-     │                                                │         │            │    │
-     v                                                │ HEDGING │ ───────────┤    │
+     │                        │                            │ ^               │    │
+     │ too late               │ net != 0         net != 0  │ │ net == 0      │    │
+     │ for opening            │ (立即对冲)                  v │               │    │
+     │                        │                       ┌─────────┐            │    │
+     │                        │                       │         │            │    │
+     v                        └─────────────────────> │ HEDGING │ ───────────┤    │
 ┌──────────────────┐                                  │         │            │    │
 │                  │                                  └─────────┘            │    │
 │ WAITING_NEXT_MKT │────────────────────────────────────────────────────┐    │    │
@@ -80,7 +80,7 @@ apps/makerladder/
 | 状态 | 说明 | 执行操作 |
 |------|------|----------|
 | **INIT** | 等待市场开始 | 不下单，监控市场时间 |
-| **OPENING** | 开盘铺单阶段 | 赎回上一盘残余 token，在 UP/DOWN 双边铺设网格买单 |
+| **OPENING** | 开盘铺单阶段 | 赎回上一盘残余 token，在 UP/DOWN 双边铺设网格买单；**铺单成交产生净仓位时立即进入 HEDGING** |
 | **RUNNING** | 正常运行 | 监控成交、同步仓位、队列 merge（净仓=0） |
 | **HEDGING** | 对冲阶段 | 下对冲单减少净敞口（净仓≠0） |
 | **ENDGAME** | 收盘阶段 | 撤销所有订单，评估仓位盈亏 |
@@ -266,23 +266,25 @@ export POLYMARKET_PRIVATE_KEY="0x..."
 ### 成交同步与对冲触发
 
 ```
-铺单成交 → syncTrades() → position.ApplyTrade() → checkAndHedge() → 下对冲单
+铺单成交 → syncTrades() → position.ApplyTrade() → checkStateTransition() → HEDGING → checkAndHedge() → 下对冲单
 ```
 
 #### syncTrades 流程
 
-> **TODO**: 当前每 2 秒轮询一次，后续优化为 WebSocket 订单簿推送
+> **TODO**: 当前每 1 秒轮询一次，后续优化为 WebSocket 订单簿推送
 
 ```
 1. 拉取最近成交记录 (limit=50)
 2. 从旧到新遍历，跳过已处理的 (lastSeenID)
 3. 解析并更新仓位 (position.ApplyTrade)
 4. 检查可合并数量，推入 merge 队列
-5. 有新成交时立即触发对冲 (checkAndHedge)
+5. 有新成交时立即触发状态检查 (checkStateTransition)
+   - Opening 状态 + 净仓位 ≠ 0 → 立即转换到 Hedging
+   - 状态转换触发 onStateEnter(Hedging) → checkAndHedge()
 ```
 
 #### 对冲触发时机
-1. **成交触发**: 铺单成交后立即触发（`syncTrades` → `checkAndHedge`）
+1. **成交触发**: 铺单成交后立即触发状态转换，进入 HEDGING 后自动执行对冲（延迟几乎为 0）
 2. **定时触发**: 每 `hedge_retry_interval` 检查一次
 
 #### 对冲节流
@@ -316,19 +318,23 @@ sequenceDiagram
     participant E as Engine
     participant S as syncTrades
     participant P as Position
+    participant ST as StateMachine
     participant H as HedgeManager
     participant M as MergeQueue
 
-    loop 每 2 秒轮询
+    loop 每 1 秒轮询
         E->>S: syncTrades()
         S->>S: 拉取成交记录
         alt 有新成交
             S->>P: ApplyTrade(outcome, side, size, price)
             P-->>S: 更新仓位
             S->>M: Push(mergeableSize)
-            S->>H: checkAndHedge()
-            alt 净仓 ≠ 0
+            S->>ST: checkStateTransition()
+            alt Opening + 净仓 ≠ 0
+                ST->>ST: 转换到 HEDGING
+                ST->>H: onStateEnter(HEDGING) → checkAndHedge()
                 H->>H: 计算对冲参数
+                H->>H: 撤销对向网格单
                 H->>H: 下对冲单
             end
         end
