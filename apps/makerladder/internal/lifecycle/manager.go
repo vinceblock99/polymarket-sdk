@@ -166,6 +166,7 @@ func (m *Manager) PrepareNextMarket(ctx context.Context) (*market.Market, error)
 }
 
 // HandleMarketEnd handles cleanup when current market expires.
+// 只执行取消订单和 flush merge，赎回操作延迟到下一盘 Opening 时通过 RedeemPreviousMarket 执行。
 func (m *Manager) HandleMarketEnd(ctx context.Context, cancelOrders func(context.Context) error, forceFlush func()) error {
 	slog.Info("[lifecycle] handling market end")
 
@@ -181,16 +182,7 @@ func (m *Manager) HandleMarketEnd(ctx context.Context, cancelOrders func(context
 		forceFlush()
 	}
 
-	// 3. Wait for market resolution
-	if err := m.waitForResolution(ctx); err != nil {
-		slog.Warn("[lifecycle] wait for resolution failed", "error", err)
-	}
-
-	// 4. Redeem residual positions
-	if err := m.redeemResidual(ctx); err != nil {
-		slog.Warn("[lifecycle] redeem failed", "error", err)
-	}
-
+	// 不再等待结算和赎回，这些操作在下一盘 Opening 时通过 RedeemPreviousMarket 执行
 	return nil
 }
 

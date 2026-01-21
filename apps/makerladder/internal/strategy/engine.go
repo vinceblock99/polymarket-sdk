@@ -162,6 +162,10 @@ func (e *Engine) Start(ctx context.Context) error {
 }
 
 func (e *Engine) Stop() error {
+	return e.stop("manual_stop")
+}
+
+func (e *Engine) stop(reason string) error {
 	if e.cancel == nil {
 		return nil
 	}
@@ -179,8 +183,8 @@ func (e *Engine) Stop() error {
 		e.sdk.Close()
 	}
 	e.setState(StateStopped)
-	slog.Info("[engine] stopped")
-	e.writeStats("manual_stop")
+	slog.Info("[engine] stopped", "reason", reason)
+	e.writeStats(reason)
 	return nil
 }
 
@@ -378,7 +382,7 @@ func (e *Engine) onStateEnter(state State) {
 	case StateMarketSwitch:
 		e.handleMarketSwitch()
 	case StateStopped:
-		e.writeStats("market_end")
+		e.stop("market_end")
 	}
 }
 
@@ -386,7 +390,8 @@ func (e *Engine) handleMarketSwitch() {
 	slog.Info("[engine] handling market switch")
 	e.writeStats("market_rotation")
 
-	ctx, cancel := context.WithTimeout(e.ctx, 5*time.Minute)
+	// 超时设置为 10 秒，因为 HandleMarketEnd 现在是快速返回的
+	ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
 	defer cancel()
 
 	// Cancel orders callback
@@ -484,7 +489,8 @@ func (e *Engine) syncTrades() {
 	reqCtx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
 	defer cancel()
 
-	trades, err := e.sdk.Trading.GetTradesByMarket(reqCtx, e.getMarketInfo().ConditionID, 50)
+	conditionId := e.getMarketInfo().ConditionID
+	trades, err := e.sdk.Trading.GetTradesByMarket(reqCtx, conditionId, 50)
 	if err != nil {
 		slog.Warn("[engine] sync trades failed", "error", err)
 		return
@@ -537,7 +543,7 @@ func (e *Engine) syncTrades() {
 
 			// 记录新成交日志
 			slog.Info("[engine] new trade",
-				"id", trade.ID,
+				"conditionId", conditionId,
 				"outcome", outcome,
 				"side", strings.ToUpper(trade.Side),
 				"price", price.String(),
