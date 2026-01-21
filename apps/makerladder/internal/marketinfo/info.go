@@ -11,10 +11,10 @@ import (
 // MarketInfo is runtime market metadata resolved from Gamma.
 type MarketInfo struct {
 	MarketID    string
+	ConditionID string
 	Slug        string
 	UpTokenID   string
 	DownTokenID string
-	ConditionID string
 	NegRisk     bool
 	Start       time.Time
 	End         time.Time

@@ -14,10 +14,10 @@ import (
 type Market struct {
 	// 基础信息
 	ID          string `json:"id"`
+	ConditionID string `json:"conditionId"`
 	Question    string `json:"question"`
 	Description string `json:"description"`
 	Slug        string `json:"slug"`
-	ConditionID string `json:"conditionId"`
 	QuestionID  string `json:"questionID,omitempty"` // 问题 ID (hex)
 
 	// Token 信息

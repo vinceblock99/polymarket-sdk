@@ -12,8 +12,8 @@ import (
 type Trade struct {
 	// 基础信息
 	ID         string `json:"id"`
-	Market     string `json:"market"`
-	AssetID    string `json:"asset_id"`
+	Market     string `json:"market"`       // market id (condition id)
+	AssetID    string `json:"asset_id"`     // token id
 	Side       string `json:"side"`         // "BUY" 或 "SELL"
 	Price      string `json:"price"`        // 价格（字符串）
 	Size       string `json:"size"`         // 数量（字符串）
@@ -41,7 +41,7 @@ type TradesQueryParams struct {
 	ID      string `url:"id,omitempty"`
 	Taker   string `url:"taker,omitempty"`
 	Maker   string `url:"maker,omitempty"`
-	Market  string `url:"market,omitempty"`
+	Market  string `url:"market,omitempty"` // condition id
 	Before  string `url:"before,omitempty"`
 	After   string `url:"after,omitempty"`
 	AssetID string `url:"asset_id,omitempty"`
@@ -50,6 +50,36 @@ type TradesQueryParams struct {
 // TradesResponse 交易查询响应（分页）
 type TradesResponse struct {
 	Data []*Trade `json:"data"` // 交易记录数组
+}
+
+// Trade Status
+// MATCHED: 交易已匹配，由 operator 发送到 executor service，executor 提交交易到 Exchange 合约
+// MINED: 交易已上链，但尚未达到最终确认阈值
+// CONFIRMED: 交易已达到强概率最终性，确认成功（终态）
+// RETRYING: 交易失败（revert 或 reorg），operator 正在重试/重新提交
+// FAILED: 交易失败且不再重试（终态）
+const (
+	TradeStatusMatched   = "MATCHED"
+	TradeStatusMined     = "MINED"
+	TradeStatusConfirmed = "CONFIRMED"
+	TradeStatusRetrying  = "RETRYING"
+	TradeStatusFailed    = "FAILED"
+)
+
+// IsTradeStatusValid 判断成交状态是否有效（可用于更新仓位）
+// 只有 MATCHED/MINED/CONFIRMED 才认为是有效成交
+func IsTradeStatusValid(status string) bool {
+	switch status {
+	case TradeStatusMatched, TradeStatusMined, TradeStatusConfirmed:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsTradeStatusTerminal 判断成交状态是否为终态
+func IsTradeStatusTerminal(status string) bool {
+	return status == TradeStatusConfirmed || status == TradeStatusFailed
 }
 
 // GetTrades 获取交易历史
@@ -82,13 +112,13 @@ func (c *TradingClient) GetTrades(ctx context.Context, params *TradesQueryParams
 }
 
 // GetTradesByMarket 获取指定市场的交易
-func (c *TradingClient) GetTradesByMarket(ctx context.Context, marketID string, limit int) ([]*Trade, error) {
-	if marketID == "" {
-		return nil, fmt.Errorf("market ID is required")
+func (c *TradingClient) GetTradesByMarket(ctx context.Context, conditionId string, limit int) ([]*Trade, error) {
+	if conditionId == "" {
+		return nil, fmt.Errorf("market conditionId is required")
 	}
 
 	params := &TradesQueryParams{
-		Market: marketID,
+		Market: conditionId,
 	}
 
 	return c.GetTrades(ctx, params, limit)

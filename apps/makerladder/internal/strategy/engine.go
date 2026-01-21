@@ -18,6 +18,7 @@ import (
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	sdkconfig "github.com/polymarket/go-sdk/internal/config"
+	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/shopspring/decimal"
 )
 
@@ -480,7 +481,7 @@ func (e *Engine) syncTrades() {
 	reqCtx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
 	defer cancel()
 
-	trades, err := e.sdk.Trading.GetTradesByMarket(reqCtx, e.getMarketInfo().MarketID, 50)
+	trades, err := e.sdk.Trading.GetTradesByMarket(reqCtx, e.getMarketInfo().ConditionID, 50)
 	if err != nil {
 		slog.Warn("[engine] sync trades failed", "error", err)
 		return
@@ -516,6 +517,11 @@ func (e *Engine) syncTrades() {
 				continue
 			}
 
+			// 检查成交状态：只有 MATCHED/MINED/CONFIRMED 才认为是有效成交
+			if !trading.IsTradeStatusValid(trade.Status) {
+				continue
+			}
+
 			// 解析成交数据
 			size, price, ok := parseTradeNumbers(trade.Size, trade.Price)
 			if !ok {
@@ -525,6 +531,15 @@ func (e *Engine) syncTrades() {
 			if outcome == "" {
 				continue
 			}
+
+			// 记录新成交日志
+			slog.Info("[engine] new trade",
+				"id", trade.ID,
+				"outcome", outcome,
+				"side", strings.ToUpper(trade.Side),
+				"price", price.String(),
+				"size", size,
+				"status", trade.Status)
 
 			// 更新仓位: BUY 增加持仓，SELL 减少持仓
 			e.position.ApplyTrade(outcome, strings.ToUpper(trade.Side), size, price)
@@ -557,26 +572,6 @@ func (e *Engine) syncTrades() {
 		slog.Debug("[engine] new trades detected, triggering state check", "count", newTradesCount)
 		e.checkStateTransition()
 	}
-}
-
-func (e *Engine) logProxyWalletBalance() {
-	if e.sdk == nil || e.sdk.Polygon == nil {
-		return
-	}
-	if e.cfg.Account.Builder == nil || e.cfg.Account.Builder.Address == "" {
-		slog.Warn("[engine] proxy wallet address not configured")
-		return
-	}
-
-	proxyAddr := common.HexToAddress(e.cfg.Account.Builder.Address)
-	balanceWei, err := e.sdk.Polygon.GetUSDCBalance(proxyAddr)
-	if err != nil {
-		slog.Warn("[engine] proxy wallet balance check failed", "error", err)
-		return
-	}
-	// USDC has 6 decimals
-	balance := decimal.NewFromBigInt(balanceWei, -6)
-	slog.Info("[engine] proxy wallet balance", "address", proxyAddr.Hex(), "usdc", balance.String())
 }
 
 func (e *Engine) syncOrders() {
@@ -744,6 +739,26 @@ func (e *Engine) initSDK(ctx context.Context) (*polymarket.SDK, error) {
 	}
 
 	return sdk, nil
+}
+
+func (e *Engine) logProxyWalletBalance() {
+	if e.sdk == nil || e.sdk.Polygon == nil {
+		return
+	}
+	if e.cfg.Account.Builder == nil || e.cfg.Account.Builder.Address == "" {
+		slog.Warn("[engine] proxy wallet address not configured")
+		return
+	}
+
+	proxyAddr := common.HexToAddress(e.cfg.Account.Builder.Address)
+	balanceWei, err := e.sdk.Polygon.GetUSDCBalance(proxyAddr)
+	if err != nil {
+		slog.Warn("[engine] proxy wallet balance check failed", "error", err)
+		return
+	}
+	// USDC has 6 decimals
+	balance := decimal.NewFromBigInt(balanceWei, -6)
+	slog.Info("[engine] proxy wallet balance", "address", proxyAddr.Hex(), "usdc", balance.String())
 }
 
 func parseTradeNumbers(sizeStr, priceStr string) (int64, decimal.Decimal, bool) {

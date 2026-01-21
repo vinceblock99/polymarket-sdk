@@ -94,7 +94,7 @@ func TestGetTradesByMarket(t *testing.T) {
 	})
 	defer server.Close()
 
-	trades, err := client.GetTradesByMarket(context.Background(), "market-123", 50)
+	trades, err := client.GetTradesByMarket(context.Background(), "market-conditionId", 50)
 	if err != nil {
 		t.Fatalf("GetTradesByMarket() error: %v", err)
 	}

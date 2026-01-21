@@ -52,17 +52,7 @@ func main() {
 	fmt.Printf("Trading API Key: %s\n", creds.APIKey)
 	fmt.Printf("(此 Key 由 L1 私钥衍生，仅用于 CLOB 交易鉴权)\n\n")
 
-	// 4.1 查询余额 (CLOB) - 主要是查看已授权额度
-	fmt.Println("=== 查询交易账户余额 (CLOB) ===")
-	balance, err := sdk.Trading.GetCollateralBalance(ctx)
-	if err != nil {
-		log.Fatalf("查询余额失败: %v", err)
-	}
-	fmt.Printf("CLOB 可用余额: %s USDC\n", balance.Balance)
-	fmt.Printf("CLOB 授权额度: %s USDC\n", balance.Allowance)
-	fmt.Println()
-
-	// 4.2 查询 Proxy Wallet 余额（用于 Proxy Wallet 下单）
+	// 4. 查询 Proxy Wallet 余额（用于 Proxy Wallet 下单）
 	proxyAddress := common.HexToAddress(cfg.ProxyWallet.Address)
 	fmt.Printf("Proxy Wallet 地址: %s\n", proxyAddress.Hex())
 
@@ -131,7 +121,7 @@ func main() {
 
 	// 7.5 查询历史交易记录
 	fmt.Println("=== 查询历史交易记录 ===")
-	trades, err := sdk.Trading.GetTrades(ctx, nil, 3)
+	trades, err := sdk.Trading.GetTradesByMarket(ctx, "0x60df361327a4a8503645ad8988ec252c9f5b1c243f22a94802a2599778a883e4", 10)
 	if err != nil {
 		log.Printf("查询历史交易失败: %v\n", err)
 	} else {
