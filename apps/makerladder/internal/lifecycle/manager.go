@@ -175,7 +175,7 @@ func (m *Manager) HandleMarketEnd(ctx context.Context, cancelOrders func(context
 	if cancelOrders != nil {
 		if resp, err := cancelOrders(ctx); err != nil {
 			slog.Warn("[lifecycle] failed to cancel orders", "error", err)
-		} else {
+		} else if resp != nil {
 			if len(resp.Canceled) > 0 {
 				slog.Info("[lifecycle] cancel orders", "canceled", resp.Canceled)
 			}
