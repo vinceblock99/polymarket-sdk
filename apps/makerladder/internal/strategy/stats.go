@@ -48,7 +48,7 @@ func (e *Engine) writeStats(reason string) {
 	stats.EndedAt = time.Now().UTC()
 	stats.EndReason = reason
 
-	dir := filepath.Join("apps", "makerladder", "logs")
+	dir := filepath.Join("apps", "makerladder", "logs/stats")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return
 	}

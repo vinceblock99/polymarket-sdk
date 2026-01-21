@@ -1,114 +1,136 @@
 package logger
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
-// LoggerInterface 定义日志接口
-type LoggerInterface interface {
-	Debug(msg string, keysAndValues ...interface{})
-	Info(msg string, keysAndValues ...interface{})
-	Error(msg string, keysAndValues ...interface{})
-	Warn(msg string, keysAndValues ...interface{})
-	Debugf(format string, args ...interface{})
-	Infof(format string, args ...interface{})
-	Errorf(format string, args ...interface{})
-	Slowf(format string, args ...interface{})
-}
-
-// Logger 包装了标准库的 slog.Logger，提供更友好的结构化日志格式
-type Logger struct {
-	inner *slog.Logger
-}
-
-// Debug 输出 Debug 级别日志，自动格式化键值对
-func (l *Logger) Debug(msg string, keysAndValues ...interface{}) {
-	formattedMsg := formatKeyValuePairs(msg, keysAndValues...)
-	l.inner.Debug(formattedMsg)
-}
-
-// Info 输出 Info 级别日志，自动格式化键值对
-func (l *Logger) Info(msg string, keysAndValues ...interface{}) {
-	formattedMsg := formatKeyValuePairs(msg, keysAndValues...)
-	l.inner.Info(formattedMsg)
-}
-
-// Warn 输出 Warn 级别日志，自动格式化键值对
-func (l *Logger) Warn(msg string, keysAndValues ...interface{}) {
-	formattedMsg := formatKeyValuePairs(msg, keysAndValues...)
-	l.inner.Warn(formattedMsg)
-}
-
-// Error 输出 Error 级别日志，自动格式化键值对
-func (l *Logger) Error(msg string, keysAndValues ...interface{}) {
-	formattedMsg := formatKeyValuePairs(msg, keysAndValues...)
-	l.inner.Error(formattedMsg)
-}
-
-// Debugf 使用格式化字符串输出 Debug 日志（兼容原有代码）
-func (l *Logger) Debugf(format string, args ...interface{}) {
-	l.inner.Debug(fmt.Sprintf(format, args...))
-}
-
-// Infof 使用格式化字符串输出 Info 日志（兼容原有代码）
-func (l *Logger) Infof(format string, args ...interface{}) {
-	l.inner.Info(fmt.Sprintf(format, args...))
-}
-
-// Errorf 使用格式化字符串输出 Error 日志（兼容原有代码）
-func (l *Logger) Errorf(format string, args ...interface{}) {
-	l.inner.Error(fmt.Sprintf(format, args...))
-}
-
-// Slowf 使用格式化字符串输出 Slow 日志（兼容原有代码，映射为 Warn）
-func (l *Logger) Slowf(format string, args ...interface{}) {
-	l.inner.Warn(fmt.Sprintf("[slow] "+format, args...))
-}
-
-// formatKeyValuePairs 将键值对格式化为易读的字符串
-// 输出格式：message | key1=value1 | key2=value2 | ...
-func formatKeyValuePairs(msg string, keysAndValues ...interface{}) string {
-	if len(keysAndValues) == 0 {
-		return msg
+// BuildLogger creates a new logger that writes to info.log and error.log in the specified directory.
+// It returns the configured logger and a cleanup function to close log files.
+// Note: This logger does NOT write to stdout.
+func BuildLogger(level string, logDir string) (*slog.Logger, func()) {
+	if err := os.MkdirAll(logDir, 0755); err != nil {
+		fmt.Fprintf(os.Stderr, "failed to create log directory: %v\n", err)
 	}
 
-	// 确保参数成对出现
-	if len(keysAndValues)%2 != 0 {
-		keysAndValues = append(keysAndValues, "MISSING_VALUE")
+	configLevel := parseLevel(level)
+
+	// 1. Setup Info Log (contains everything >= configLevel)
+	infoPath := filepath.Join(logDir, "info.log")
+	infoFile, err := os.OpenFile(infoPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to open info log: %v\n", err)
 	}
 
-	var parts []string
+	// 2. Setup Error Log (contains only >= ERROR)
+	errorPath := filepath.Join(logDir, "error.log")
+	errorFile, err := os.OpenFile(errorPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to open error log: %v\n", err)
+	}
 
-	// 首先添加主要消息
-	parts = append(parts, msg)
-
-	// 然后添加格式化的键值对
-	for i := 0; i < len(keysAndValues); i += 2 {
-		key := fmt.Sprintf("%v", keysAndValues[i])
-		value := fmt.Sprintf("%v", keysAndValues[i+1])
-
-		// 对数值类型进行格式化处理
-		switch v := keysAndValues[i+1].(type) {
-		case float64:
-			if v == float64(int64(v)) {
-				// 整数部分，不显示小数点
-				parts = append(parts, fmt.Sprintf("%s=%.0f", key, v))
-			} else {
-				// 有小数部分，保留6位小数
-				parts = append(parts, fmt.Sprintf("%s=%.16f", key, v))
-			}
-		case float32:
-			if v == float32(int32(v)) {
-				parts = append(parts, fmt.Sprintf("%s=%.0f", key, v))
-			} else {
-				parts = append(parts, fmt.Sprintf("%s=%.16f", key, v))
-			}
-		default:
-			parts = append(parts, fmt.Sprintf("%s=%s", key, value))
+	// Cleanup function
+	cleanup := func() {
+		if infoFile != nil {
+			infoFile.Close()
+		}
+		if errorFile != nil {
+			errorFile.Close()
 		}
 	}
 
-	return strings.Join(parts, " | ")
+	handlers := []slog.Handler{}
+
+	// Handler 1: Info File (Text format, full level)
+	if infoFile != nil {
+		handlers = append(handlers, slog.NewTextHandler(infoFile, &slog.HandlerOptions{
+			Level: configLevel,
+		}))
+	}
+
+	// Handler 2: Error File (Text format, ERROR only, with source)
+	if errorFile != nil {
+		handlers = append(handlers, slog.NewTextHandler(errorFile, &slog.HandlerOptions{
+			Level:     slog.LevelError,
+			AddSource: true,
+		}))
+	}
+
+	// Combine handlers
+	// If no handlers (e.g. file open failed), it will essentially be a no-op logger or fallback if we wanted.
+	// But standard slog behavior with empty handler might be undefined or panic?
+	// slog.New expects a handler.
+	var handler slog.Handler
+	if len(handlers) > 0 {
+		handler = &FanoutHandler{handlers: handlers}
+	} else {
+		// Fallback to discard if nothing works, or stdout if critical failure?
+		// User requested NO stdout.
+		handler = slog.NewTextHandler(io.Discard, nil)
+	}
+
+	return slog.New(handler), cleanup
+}
+
+func parseLevel(level string) slog.Level {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "debug":
+		return slog.LevelDebug
+	case "warn":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
+	}
+}
+
+// FanoutHandler broadcasts records to multiple handlers.
+type FanoutHandler struct {
+	handlers []slog.Handler
+}
+
+func (h *FanoutHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	for _, handler := range h.handlers {
+		if handler.Enabled(ctx, level) {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *FanoutHandler) Handle(ctx context.Context, r slog.Record) error {
+	var errs []error
+	for _, handler := range h.handlers {
+		if handler.Enabled(ctx, r.Level) {
+			if err := handler.Handle(ctx, r); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("multiple errors: %v", errs)
+	}
+	return nil
+}
+
+func (h *FanoutHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	handlers := make([]slog.Handler, len(h.handlers))
+	for i, handler := range h.handlers {
+		handlers[i] = handler.WithAttrs(attrs)
+	}
+	return &FanoutHandler{handlers: handlers}
+}
+
+func (h *FanoutHandler) WithGroup(name string) slog.Handler {
+	handlers := make([]slog.Handler, len(h.handlers))
+	for i, handler := range h.handlers {
+		handlers[i] = handler.WithGroup(name)
+	}
+	return &FanoutHandler{handlers: handlers}
 }
