@@ -117,7 +117,7 @@ func main() {
 
 	// 7.5 查询历史交易记录
 	fmt.Println("=== 查询历史交易记录 ===")
-	trades, err := sdk.Trading.GetTrades(ctx, nil, 5)
+	trades, err := sdk.Trading.GetTrades(ctx, nil, 50)
 	if err != nil {
 		log.Printf("查询历史交易失败: %v\n", err)
 	} else {
@@ -127,6 +127,7 @@ func main() {
 				fmt.Printf("\n交易 #%d:\n", i+1)
 				fmt.Printf("  交易ID: %s\n", trade.ID)
 				fmt.Printf("  市场: %s\n", trade.Market)
+				fmt.Printf("  maker: %s\n", trade.MakerAddress)
 				fmt.Printf("  方向: %s\n", trade.Side)       // "BUY" 或 "SELL"
 				fmt.Printf("  结果: %s\n", trade.Outcome)    // "Up" 或 "Down"
 				fmt.Printf("  价格: %s\n", trade.Price)      // 字符串格式

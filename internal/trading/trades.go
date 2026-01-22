@@ -3,37 +3,40 @@ package trading
 import (
 	"context"
 	"fmt"
+	"sort"
+	"strings"
 
 	"github.com/polymarket/go-sdk/pkg/common"
 	"github.com/polymarket/go-sdk/pkg/utils"
 )
 
-// Trade 成交记录（仅包含 API 实际返回的字段）
+// ============================================================================
+// Types
+// ============================================================================
+
+// Trade 成交记录
 type Trade struct {
-	// 基础信息
 	ID         string `json:"id"`
-	Market     string `json:"market"`       // market id (condition id)
-	AssetID    string `json:"asset_id"`     // token id
-	Side       string `json:"side"`         // "BUY" 或 "SELL"
-	Price      string `json:"price"`        // 价格（字符串）
-	Size       string `json:"size"`         // 数量（字符串）
-	Outcome    string `json:"outcome"`      // "Up" 或 "Down"
-	Status     string `json:"status"`       // "MINED", "CONFIRMED"
-	Owner      string `json:"owner"`        // 所有者 UUID
-	TraderSide string `json:"trader_side"`  // "MAKER" 或 "TAKER"
-	FeeRateBps string `json:"fee_rate_bps"` // 费率（basis points，字符串）
+	Market     string `json:"market"`   // condition id
+	AssetID    string `json:"asset_id"` // token id
+	Side       string `json:"side"`     // BUY / SELL
+	Price      string `json:"price"`
+	Size       string `json:"size"`
+	Outcome    string `json:"outcome"`     // Up / Down
+	Status     string `json:"status"`      // MATCHED / MINED / CONFIRMED / FAILED
+	Owner      string `json:"owner"`       // API key owner
+	TraderSide string `json:"trader_side"` // MAKER / TAKER
+	FeeRateBps string `json:"fee_rate_bps"`
 
-	// 订单和交易信息
-	MakerAddress    string        `json:"maker_address"`    // Maker 地址
-	TakerOrderID    string        `json:"taker_order_id"`   // Taker 订单 ID
-	TransactionHash string        `json:"transaction_hash"` // 链上交易哈希
-	MakerOrders     []*MakerOrder `json:"maker_orders"`     // 匹配的 Maker 订单列表
+	MakerAddress    string        `json:"maker_address"`
+	TakerOrderID    string        `json:"taker_order_id"`
+	TransactionHash string        `json:"transaction_hash"`
+	MakerOrders     []*MakerOrder `json:"maker_orders"`
 
-	// 时间和索引
-	MatchTime   string `json:"match_time"`   // 匹配时间戳（Unix 时间戳字符串）
-	LastUpdate  string `json:"last_update"`  // 最后更新时间戳（Unix 时间戳字符串）
-	BucketIndex int    `json:"bucket_index"` // 桶索引
-	Type        string `json:"type"`         // TAKER or MAKER
+	MatchTime   string `json:"match_time"`
+	LastUpdate  string `json:"last_update"`
+	BucketIndex int    `json:"bucket_index"`
+	Type        string `json:"type"` // TAKER / MAKER
 }
 
 // TradesQueryParams 交易查询参数
@@ -41,33 +44,34 @@ type TradesQueryParams struct {
 	ID      string `url:"id,omitempty"`
 	Taker   string `url:"taker,omitempty"`
 	Maker   string `url:"maker,omitempty"`
-	Market  string `url:"market,omitempty"` // condition id
+	Market  string `url:"market,omitempty"`
 	Before  string `url:"before,omitempty"`
 	After   string `url:"after,omitempty"`
 	AssetID string `url:"asset_id,omitempty"`
 }
 
-// TradesResponse 交易查询响应（分页）
+// TradesResponse API 响应
 type TradesResponse struct {
-	Data []*Trade `json:"data"` // 交易记录数组
+	Data []*Trade `json:"data"`
 }
 
-// Trade Status
-// MATCHED: 交易已匹配，由 operator 发送到 executor service，executor 提交交易到 Exchange 合约
-// MINED: 交易已上链，但尚未达到最终确认阈值
-// CONFIRMED: 交易已达到强概率最终性，确认成功（终态）
-// RETRYING: 交易失败（revert 或 reorg），operator 正在重试/重新提交
-// FAILED: 交易失败且不再重试（终态）
+// ============================================================================
+// Constants
+// ============================================================================
+
 const (
-	TradeStatusMatched   = "MATCHED"
-	TradeStatusMined     = "MINED"
-	TradeStatusConfirmed = "CONFIRMED"
-	TradeStatusRetrying  = "RETRYING"
-	TradeStatusFailed    = "FAILED"
+	TradeStatusMatched   = "MATCHED"   // 已匹配，待上链
+	TradeStatusMined     = "MINED"     // 已上链，待确认
+	TradeStatusConfirmed = "CONFIRMED" // 已确认（终态）
+	TradeStatusRetrying  = "RETRYING"  // 重试中
+	TradeStatusFailed    = "FAILED"    // 失败（终态）
 )
 
-// IsTradeStatusValid 判断成交状态是否有效（可用于更新仓位）
-// 只有 MATCHED/MINED/CONFIRMED 才认为是有效成交
+// ============================================================================
+// Helper Functions
+// ============================================================================
+
+// IsTradeStatusValid 是否为有效成交状态
 func IsTradeStatusValid(status string) bool {
 	switch status {
 	case TradeStatusMatched, TradeStatusMined, TradeStatusConfirmed:
@@ -77,12 +81,17 @@ func IsTradeStatusValid(status string) bool {
 	}
 }
 
-// IsTradeStatusTerminal 判断成交状态是否为终态
+// IsTradeStatusTerminal 是否为终态
 func IsTradeStatusTerminal(status string) bool {
 	return status == TradeStatusConfirmed || status == TradeStatusFailed
 }
 
-// GetTrades 获取交易历史
+// ============================================================================
+// TradingClient Methods - Trades
+// ============================================================================
+
+// GetTrades 获取交易历史（客户端过滤，仅返回当前用户的交易）
+// 经测试只能过滤出用户作为 taker 的交易，无法获取作为 maker 的交易
 func (c *TradingClient) GetTrades(ctx context.Context, params *TradesQueryParams, limit int) ([]*Trade, error) {
 	if err := c.ensureCredentials(ctx); err != nil {
 		return nil, fmt.Errorf("failed to ensure credentials: %w", err)
@@ -91,58 +100,110 @@ func (c *TradingClient) GetTrades(ctx context.Context, params *TradesQueryParams
 	if limit <= 0 {
 		limit = 10
 	}
-
 	if params == nil {
 		params = &TradesQueryParams{}
 	}
 
-	// 获取认证头
+	// 多请求一些数据以确保过滤后有足够结果
+	rawTrades, err := c.getTradesInternal(ctx, params, limit*3)
+	if err != nil {
+		return nil, err
+	}
+
+	// 客户端过滤
+	myAddress := strings.ToLower(c.l1Signer.GetAddress())
+	filtered := make([]*Trade, 0, len(rawTrades))
+	for _, trade := range rawTrades {
+		if c.isMyTrade(trade, myAddress) {
+			filtered = append(filtered, trade)
+		}
+	}
+
+	sortTradesByMatchTime(filtered)
+	return filtered[:utils.MinInt(limit, len(filtered))], nil
+}
+
+// GetTradesRaw 获取交易历史（不过滤，返回 API 原始数据）
+func (c *TradingClient) GetTradesRaw(ctx context.Context, params *TradesQueryParams, limit int) ([]*Trade, error) {
+	if err := c.ensureCredentials(ctx); err != nil {
+		return nil, fmt.Errorf("failed to ensure credentials: %w", err)
+	}
+
+	if limit <= 0 {
+		limit = 10
+	}
+	if params == nil {
+		params = &TradesQueryParams{}
+	}
+
+	return c.getTradesInternal(ctx, params, limit)
+}
+
+// GetTradesByMarket 按市场查询交易
+func (c *TradingClient) GetTradesByMarket(ctx context.Context, conditionId string, limit int) ([]*Trade, error) {
+	if conditionId == "" {
+		return nil, fmt.Errorf("market conditionId is required")
+	}
+	return c.GetTrades(ctx, &TradesQueryParams{Market: conditionId}, limit)
+}
+
+// GetTradesByAsset 按资产查询交易
+func (c *TradingClient) GetTradesByAsset(ctx context.Context, assetID string, limit int) ([]*Trade, error) {
+	if assetID == "" {
+		return nil, fmt.Errorf("asset ID is required")
+	}
+	return c.GetTrades(ctx, &TradesQueryParams{AssetID: assetID}, limit)
+}
+
+// GetTradesByTimeRange 按时间范围查询交易
+func (c *TradingClient) GetTradesByTimeRange(ctx context.Context, after, before string, limit int) ([]*Trade, error) {
+	return c.GetTrades(ctx, &TradesQueryParams{After: after, Before: before}, limit)
+}
+
+// ============================================================================
+// Internal Methods
+// ============================================================================
+
+// getTradesInternal 调用 API 获取交易
+func (c *TradingClient) getTradesInternal(ctx context.Context, params *TradesQueryParams, limit int) ([]*Trade, error) {
 	authHeaders, err := c.getL2AuthHeaders("GET", common.TRADES, "")
 	if err != nil {
 		return nil, err
 	}
 
 	var result TradesResponse
-	err = c.httpClient.DoWithAuthAndParams(ctx, "GET", common.TRADES, params, nil, authHeaders, &result)
-	if err != nil {
+	if err := c.httpClient.DoWithAuthAndParams(ctx, "GET", common.TRADES, params, nil, authHeaders, &result); err != nil {
 		return nil, fmt.Errorf("failed to get trades: %w", err)
 	}
 
 	return result.Data[:utils.MinInt(limit, len(result.Data))], nil
 }
 
-// GetTradesByMarket 获取指定市场的交易
-func (c *TradingClient) GetTradesByMarket(ctx context.Context, conditionId string, limit int) ([]*Trade, error) {
-	if conditionId == "" {
-		return nil, fmt.Errorf("market conditionId is required")
+// isMyTrade 判断交易是否属于当前用户
+func (c *TradingClient) isMyTrade(trade *Trade, myAddress string) bool {
+	// 检查 maker_address
+	if strings.EqualFold(trade.MakerAddress, myAddress) {
+		return true
 	}
 
-	params := &TradesQueryParams{
-		Market: conditionId,
+	// 检查 maker_orders 中的地址
+	for _, mo := range trade.MakerOrders {
+		if strings.EqualFold(mo.MakerAddress, myAddress) {
+			return true
+		}
 	}
 
-	return c.GetTrades(ctx, params, limit)
+	// 检查 taker 视角：owner == API key
+	if trade.TraderSide == "TAKER" && trade.Owner == c.credentials.APIKey {
+		return true
+	}
+
+	return false
 }
 
-// GetTradesByAsset 获取指定资产的交易
-func (c *TradingClient) GetTradesByAsset(ctx context.Context, assetID string, limit int) ([]*Trade, error) {
-	if assetID == "" {
-		return nil, fmt.Errorf("asset ID is required")
-	}
-
-	params := &TradesQueryParams{
-		AssetID: assetID,
-	}
-
-	return c.GetTrades(ctx, params, limit)
-}
-
-// GetTradesByTimeRange 获取指定时间范围的交易
-func (c *TradingClient) GetTradesByTimeRange(ctx context.Context, after, before string, limit int) ([]*Trade, error) {
-	params := &TradesQueryParams{
-		After:  after,
-		Before: before,
-	}
-
-	return c.GetTrades(ctx, params, limit)
+// sortTradesByMatchTime 按 MatchTime 降序排序
+func sortTradesByMatchTime(trades []*Trade) {
+	sort.Slice(trades, func(i, j int) bool {
+		return trades[i].MatchTime > trades[j].MatchTime
+	})
 }
