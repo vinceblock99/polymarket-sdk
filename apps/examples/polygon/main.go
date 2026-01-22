@@ -40,10 +40,10 @@ func main() {
 		log.Fatal("配置文件中未设置 EOA 私钥")
 	}
 
-	// 2. 创建 SDK
+	// 2. 创建 SDK（自动获取 API 凭证）
 	fmt.Println("=== 初始化 SDK ===")
 	sdkConfig := config.DefaultConfig()
-	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
+	sdk, err := polymarket.NewSDK(ctx, sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
 	if err != nil {
 		log.Fatalf("创建 SDK 失败: %v", err)
 	}
@@ -61,12 +61,9 @@ func main() {
 		log.Fatalf("配置错误: 配置文件中的地址 (%s) 与私钥派生地址 (%s) 不一致", cfg.EOA.Address, sdk.GetAddress())
 	}
 
-	// 3. 初始化 Trading 凭证
-	fmt.Println("\n=== 初始化 Trading 凭证 ===")
-	creds, err := sdk.Trading.CreateOrDeriveAPICredentials(ctx)
-	if err != nil {
-		log.Fatalf("获取 Trading 凭证失败: %v", err)
-	}
+	// 3. 获取 Trading 凭证（NewSDK 已自动获取）
+	fmt.Println("\n=== Trading 凭证 ===")
+	creds := sdk.Trading.GetCredentials()
 	fmt.Printf("✓ Trading API Key: %s\n", creds.APIKey)
 
 	// 4. 查询初始余额

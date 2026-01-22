@@ -740,15 +740,13 @@ func (e *Engine) initSDK(ctx context.Context) (*polymarket.SDK, error) {
 		sdkCfg.DisablePolygon = true
 	}
 
-	sdk, err := polymarket.NewSDK(sdkCfg, e.cfg.Account.PrivateKey, int(sigType), builder)
-	if err != nil {
-		return nil, fmt.Errorf("init sdk: %w", err)
-	}
-
+	// NewSDK 会自动获取 API 凭证
 	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if _, err := sdk.Trading.CreateOrDeriveAPICredentials(reqCtx); err != nil {
-		return nil, fmt.Errorf("create trading credentials: %w", err)
+
+	sdk, err := polymarket.NewSDK(reqCtx, sdkCfg, e.cfg.Account.PrivateKey, int(sigType), builder)
+	if err != nil {
+		return nil, fmt.Errorf("init sdk: %w", err)
 	}
 
 	return sdk, nil

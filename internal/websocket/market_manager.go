@@ -1,4 +1,4 @@
-package orderbook
+package websocket
 
 import (
 	"encoding/json"
@@ -7,8 +7,8 @@ import (
 	"sync"
 )
 
-// Manager 订单簿管理器
-type Manager struct {
+// MarketManager Market Channel 订单簿管理器
+type MarketManager struct {
 	mu sync.RWMutex
 
 	config *Config
@@ -34,13 +34,13 @@ type pendingPriceChange struct {
 	timestamp int64
 }
 
-// NewManager 创建新的订单簿管理器
-func NewManager(config *Config) *Manager {
+// NewMarketManager 创建新的订单簿管理器
+func NewMarketManager(config *Config) *MarketManager {
 	if config == nil {
 		config = DefaultConfig()
 	}
 
-	m := &Manager{
+	m := &MarketManager{
 		config:         config,
 		orderBooks:     make(map[string]*OrderBook),
 		updateChan:     make(chan OrderBookUpdate, config.UpdateChannelSize),
@@ -52,7 +52,7 @@ func NewManager(config *Config) *Manager {
 }
 
 // Subscribe 订阅token列表
-func (m *Manager) Subscribe(tokenIDs []string) error {
+func (m *MarketManager) Subscribe(tokenIDs []string) error {
 	m.mu.Lock()
 
 	// 初始化订单簿
@@ -73,7 +73,7 @@ func (m *Manager) Subscribe(tokenIDs []string) error {
 
 	// 设置状态变更回调
 	m.pool.SetStateChangeHandler(func(clientID string, state ConnectionState) {
-		log.Printf("[Manager] client %s state changed to %s", clientID, state)
+		log.Printf("[MarketManager] client %s state changed to %s", clientID, state)
 
 		// 如果断开连接，清除相关订单簿的初始化状态
 		if state == StateReconnecting || state == StateDisconnected {
@@ -86,7 +86,7 @@ func (m *Manager) Subscribe(tokenIDs []string) error {
 }
 
 // handleClientDisconnect 处理客户端断开连接
-func (m *Manager) handleClientDisconnect(clientID string) {
+func (m *MarketManager) handleClientDisconnect(clientID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -101,7 +101,7 @@ func (m *Manager) handleClientDisconnect(clientID string) {
 			// 重置订单簿状态（保留对象引用，避免外部持有旧引用的问题）
 			ob.Reset()
 			m.pendingChanges[tokenID] = make([]*pendingPriceChange, 0)
-			log.Printf("[Manager] reset orderbook for token %s due to client %s disconnect", tokenID, clientID)
+			log.Printf("[MarketManager] reset orderbook for token %s due to client %s disconnect", tokenID, clientID)
 		}
 	}
 }
@@ -110,7 +110,7 @@ func (m *Manager) handleClientDisconnect(clientID string) {
 // 支持两种格式：
 // 1. 数组格式（初始化订阅时批量发送）：[{event_type: "book", ...}, ...]
 // 2. 单个对象格式（后续增量更新）：{event_type: "book", ...}
-func (m *Manager) handleMessage(data []byte) {
+func (m *MarketManager) handleMessage(data []byte) {
 	// 检查是否是数组格式（以 '[' 开头）
 	if len(data) > 0 && data[0] == '[' {
 		m.handleMessageArray(data)
@@ -122,14 +122,14 @@ func (m *Manager) handleMessage(data []byte) {
 }
 
 // handleMessageArray 处理消息数组
-func (m *Manager) handleMessageArray(data []byte) {
+func (m *MarketManager) handleMessageArray(data []byte) {
 	var rawMessages []json.RawMessage
 	if err := json.Unmarshal(data, &rawMessages); err != nil {
-		log.Printf("[Manager] failed to unmarshal message array: %v", err)
+		log.Printf("[MarketManager] failed to unmarshal message array: %v", err)
 		return
 	}
 
-	log.Printf("[Manager] received batch of %d messages", len(rawMessages))
+	log.Printf("[MarketManager] received batch of %d messages", len(rawMessages))
 
 	for _, rawMsg := range rawMessages {
 		m.handleSingleMessage(rawMsg)
@@ -137,11 +137,11 @@ func (m *Manager) handleMessageArray(data []byte) {
 }
 
 // handleSingleMessage 处理单条消息
-func (m *Manager) handleSingleMessage(data []byte) {
+func (m *MarketManager) handleSingleMessage(data []byte) {
 	// 首先解析消息类型
 	var raw RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
-		log.Printf("[Manager] failed to unmarshal raw message: %v", err)
+		log.Printf("[MarketManager] failed to unmarshal raw message: %v", err)
 		return
 	}
 
@@ -152,27 +152,27 @@ func (m *Manager) handleSingleMessage(data []byte) {
 		m.handlePriceChangeMessage(data)
 	case EventTypeTickSizeChange:
 		// 暂不处理tick size变更
-		//log.Printf("[Manager] received tick_size_change message")
+		//log.Printf("[MarketManager] received tick_size_change message")
 	case EventTypeLastTradePrice:
 		// 暂不处理最后成交价
-		//log.Printf("[Manager] received last_trade_price message")
+		//log.Printf("[MarketManager] received last_trade_price message")
 	default:
-		//log.Printf("[Manager] unknown event type: %s", raw.EventType)
+		//log.Printf("[MarketManager] unknown event type: %s", raw.EventType)
 	}
 }
 
 // handleBookMessage 处理订单簿快照消息
-func (m *Manager) handleBookMessage(data []byte) {
+func (m *MarketManager) handleBookMessage(data []byte) {
 	var msg BookMessage
 	if err := json.Unmarshal(data, &msg); err != nil {
-		log.Printf("[Manager] failed to unmarshal book message: %v", err)
+		log.Printf("[MarketManager] failed to unmarshal book message: %v", err)
 		return
 	}
 
 	// 解析时间戳
 	ts, err := strconv.ParseInt(msg.Timestamp, 10, 64)
 	if err != nil {
-		log.Printf("[Manager] failed to parse timestamp: %v", err)
+		log.Printf("[MarketManager] failed to parse timestamp: %v", err)
 		return
 	}
 
@@ -181,13 +181,13 @@ func (m *Manager) handleBookMessage(data []byte) {
 
 	ob, exists := m.orderBooks[msg.AssetID]
 	if !exists {
-		log.Printf("[Manager] received book for unknown token: %s", msg.AssetID)
+		log.Printf("[MarketManager] received book for unknown token: %s", msg.AssetID)
 		return
 	}
 
 	// 应用快照
 	if ob.ApplyBookSnapshot(&msg, ts) {
-		//log.Printf("[Manager] applied book snapshot for token %s, bids: %d, asks: %d",
+		//log.Printf("[MarketManager] applied book snapshot for token %s, bids: %d, asks: %d",
 		//	msg.AssetID, len(msg.Bids), len(msg.Asks))
 
 		// 应用待处理的price_change消息
@@ -201,7 +201,7 @@ func (m *Manager) handleBookMessage(data []byte) {
 			}
 		}
 		if appliedCount > 0 {
-			log.Printf("[Manager] applied %d pending price changes for token %s", appliedCount, msg.AssetID)
+			log.Printf("[MarketManager] applied %d pending price changes for token %s", appliedCount, msg.AssetID)
 		}
 
 		// 清空待处理消息
@@ -217,17 +217,17 @@ func (m *Manager) handleBookMessage(data []byte) {
 }
 
 // handlePriceChangeMessage 处理价格变动消息
-func (m *Manager) handlePriceChangeMessage(data []byte) {
+func (m *MarketManager) handlePriceChangeMessage(data []byte) {
 	var msg PriceChangeMessage
 	if err := json.Unmarshal(data, &msg); err != nil {
-		log.Printf("[Manager] failed to unmarshal price_change message: %v", err)
+		log.Printf("[MarketManager] failed to unmarshal price_change message: %v", err)
 		return
 	}
 
 	// 解析时间戳
 	ts, err := strconv.ParseInt(msg.Timestamp, 10, 64)
 	if err != nil {
-		log.Printf("[Manager] failed to parse timestamp: %v", err)
+		log.Printf("[MarketManager] failed to parse timestamp: %v", err)
 		return
 	}
 
@@ -240,7 +240,7 @@ func (m *Manager) handlePriceChangeMessage(data []byte) {
 
 		ob, exists := m.orderBooks[change.AssetID]
 		if !exists {
-			log.Printf("[Manager] received price_change for unknown token: %s", change.AssetID)
+			log.Printf("[MarketManager] received price_change for unknown token: %s", change.AssetID)
 			continue
 		}
 
@@ -266,7 +266,7 @@ func (m *Manager) handlePriceChangeMessage(data []byte) {
 }
 
 // sendUpdate 发送更新通知
-func (m *Manager) sendUpdate(update OrderBookUpdate) {
+func (m *MarketManager) sendUpdate(update OrderBookUpdate) {
 	select {
 	case m.updateChan <- update:
 	default:
@@ -283,19 +283,19 @@ func (m *Manager) sendUpdate(update OrderBookUpdate) {
 }
 
 // Updates 获取更新通知channel
-func (m *Manager) Updates() <-chan OrderBookUpdate {
+func (m *MarketManager) Updates() <-chan OrderBookUpdate {
 	return m.updateChan
 }
 
 // GetOrderBook 获取指定token的订单簿
-func (m *Manager) GetOrderBook(tokenID string) *OrderBook {
+func (m *MarketManager) GetOrderBook(tokenID string) *OrderBook {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.orderBooks[tokenID]
 }
 
 // GetAllOrderBooks 获取所有订单簿
-func (m *Manager) GetAllOrderBooks() map[string]*OrderBook {
+func (m *MarketManager) GetAllOrderBooks() map[string]*OrderBook {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -307,7 +307,7 @@ func (m *Manager) GetAllOrderBooks() map[string]*OrderBook {
 }
 
 // IsInitialized 检查指定token的订单簿是否已初始化
-func (m *Manager) IsInitialized(tokenID string) bool {
+func (m *MarketManager) IsInitialized(tokenID string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -319,7 +319,7 @@ func (m *Manager) IsInitialized(tokenID string) bool {
 }
 
 // IsAllInitialized 检查所有订单簿是否都已初始化
-func (m *Manager) IsAllInitialized() bool {
+func (m *MarketManager) IsAllInitialized() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -333,7 +333,7 @@ func (m *Manager) IsAllInitialized() bool {
 }
 
 // GetConnectionStatus 获取连接状态
-func (m *Manager) GetConnectionStatus() map[string]ConnectionState {
+func (m *MarketManager) GetConnectionStatus() map[string]ConnectionState {
 	if m.pool == nil {
 		return nil
 	}
@@ -341,7 +341,7 @@ func (m *Manager) GetConnectionStatus() map[string]ConnectionState {
 }
 
 // Close 关闭管理器
-func (m *Manager) Close() {
+func (m *MarketManager) Close() {
 	m.closeOnce.Do(func() {
 		close(m.closeChan)
 

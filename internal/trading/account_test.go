@@ -32,7 +32,7 @@ func setupAccountTestClient(t *testing.T, handler http.HandlerFunc) (Client, *ht
 		Passphrase: "test-passphrase",
 	}
 
-	client, err := NewTradingClientWithCredentials(config, ordersTestPrivKey, creds)
+	client, err := NewTradingClientWithCredentials(context.Background(), config, ordersTestPrivKey, creds)
 	if err != nil {
 		t.Fatalf("Failed to create client: %v", err)
 	}

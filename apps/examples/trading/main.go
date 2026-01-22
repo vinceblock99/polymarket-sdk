@@ -24,17 +24,16 @@ func main() {
 		log.Fatalf("加载配置失败: %v", err)
 	}
 
-	// 2. 创建 SDK (使用 EOA 私钥)
-	// 注意: Trading 模块的鉴权凭证(L2 API Key) 将由 L1 私钥自动衍生或创建，
+	// 2. 创建 SDK (使用 EOA 私钥，自动获取 API 凭证)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
 	sdkConfig := config.DefaultConfig()
-	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
+	sdk, err := polymarket.NewSDK(ctx, sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
 	if err != nil {
 		log.Fatalf("创建 SDK 失败: %v", err)
 	}
 	defer sdk.Close()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
 
 	fmt.Printf("钱包地址: %s\n\n", sdk.GetAddress())
 
@@ -43,12 +42,9 @@ func main() {
 		log.Fatalf("配置错误: eoa.address(%s) 与私钥派生地址(%s) 不一致", cfg.EOA.Address, sdk.GetAddress())
 	}
 
-	// 3. 自动生成/获取 Trading 凭证
-	fmt.Println("=== 初始化 Trading 凭证 ===")
-	creds, err := sdk.Trading.CreateOrDeriveAPICredentials(ctx)
-	if err != nil {
-		log.Fatalf("获取 Trading 凭证失败: %v", err)
-	}
+	// 3. 获取 Trading 凭证（NewSDK 已自动获取）
+	fmt.Println("=== Trading 凭证 ===")
+	creds := sdk.Trading.GetCredentials()
 	fmt.Printf("Trading API Key: %s\n", creds.APIKey)
 	fmt.Printf("(此 Key 由 L1 私钥衍生，仅用于 CLOB 交易鉴权)\n\n")
 

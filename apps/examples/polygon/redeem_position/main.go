@@ -47,7 +47,7 @@ func main() {
 	fmt.Printf("  Builder passphrase length: %d\n", len(cfg.Builder.Passphrase))
 
 	sdkConfig := config.DefaultConfig()
-	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
+	sdk, err := polymarket.NewSDK(ctx, sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
 	if err != nil {
 		log.Fatalf("failed to create SDK: %v", err)
 	}

@@ -8,9 +8,9 @@ import (
 	"github.com/polymarket/go-sdk/internal/auth"
 	"github.com/polymarket/go-sdk/internal/config"
 	"github.com/polymarket/go-sdk/internal/market"
-	"github.com/polymarket/go-sdk/internal/orderbook"
 	"github.com/polymarket/go-sdk/internal/polygon"
 	"github.com/polymarket/go-sdk/internal/trading"
+	"github.com/polymarket/go-sdk/internal/websocket"
 )
 
 // SDK Polymarket 统一 SDK
@@ -18,17 +18,21 @@ type SDK struct {
 	SdkConfig *config.SdkConfig
 
 	// 公开模块
-	OrderBook *orderbook.Client    // 订单簿 (WebSocket)
-	Markets   *market.MarketClient // 市场查询 (Gamma API)
-	Trading   trading.Client       // 交易 (CLOB API)
-	Polygon   polygon.Client       // Polygon 链上操作 (Split/Merge/Redeem)
+	Markets *market.MarketClient // 市场查询 (Gamma API)
+	Trading trading.Client       // 交易 (CLOB API)
+	Polygon polygon.Client       // Polygon 链上操作 (Split/Merge/Redeem)
+
+	// 订阅模块
+	marketChannel *websocket.MarketClient // 市场事件 & 订单簿推送 (WebSocket Market Channel, 订阅 token_id)
+	userChannel   *websocket.UserClient   // 下改撤 & 成交推送 (WebSocket User Channel, 订阅 condition_id)
 
 	// 内部
 	l1Signer *auth.L1Signer
 }
 
 // NewSDK 创建完整 SDK 实例（需要私钥）
-func NewSDK(cfg *config.SdkConfig, privateKey string, signatureType int, builder *config.BuilderConfig) (*SDK, error) {
+// ctx 用于初始化时自动获取 API 凭证
+func NewSDK(ctx context.Context, cfg *config.SdkConfig, privateKey string, signatureType int, builder *config.BuilderConfig) (*SDK, error) {
 	if cfg == nil {
 		cfg = config.DefaultConfig()
 	}
@@ -40,30 +44,47 @@ func NewSDK(cfg *config.SdkConfig, privateKey string, signatureType int, builder
 		return nil, fmt.Errorf("failed to create L1 signer: %w", err)
 	}
 
-	// 创建 OrderBook SDK
-	obConfig := &orderbook.Config{
-		WSEndpoint:           cfg.WSEndpoint,
-		MaxTokensPerConn:     cfg.MaxTokensPerConn,
-		ReconnectMinInterval: cfg.ReconnectMinInterval,
-		ReconnectMaxInterval: cfg.ReconnectMaxInterval,
-		ReconnectMaxAttempts: cfg.ReconnectMaxAttempts,
-		PingInterval:         cfg.PingInterval,
-		PongTimeout:          cfg.PongTimeout,
-		MessageBufferSize:    cfg.MessageBufferSize,
-		UpdateChannelSize:    cfg.UpdateChannelSize,
-	}
-	obSDK := orderbook.NewClient(obConfig)
-
 	// 创建 Gamma market 客户端
-	marketConfig := &market.Config{
+	marketClient := market.NewMarketClient(&market.Config{
 		Endpoint:     cfg.GammaEndpoint,
 		Timeout:      cfg.HTTPTimeout,
 		MaxRetries:   cfg.MaxRetries,
 		RetryDelayMs: cfg.RetryDelayMs,
-	}
-	marketClient := market.NewMarketClient(marketConfig)
+	})
 
-	// 创建 CLOB trading 客户端
+	// 创建 CLOB trading 客户端（自动获取 API 凭证）
+	tradingClient, err := createTradingClient(ctx, cfg, privateKey, signatureType)
+	if err != nil {
+		return nil, err
+	}
+
+	// 创建 Polygon 客户端（可选）
+	polygonClient, err := createPolygonClient(cfg, privateKey, signatureType, builder)
+	if err != nil {
+		return nil, err
+	}
+
+	// 创建 WebSocket 客户端
+	wsConfig := newWSConfig(cfg)
+	marketChannel := websocket.NewMarketClient(wsConfig)
+	userChannel, err := websocket.NewUserClient(wsConfig, tradingClient.GetCredentials())
+	if err != nil {
+		return nil, fmt.Errorf("failed to create user channel: %w", err)
+	}
+
+	return &SDK{
+		SdkConfig:     cfg,
+		marketChannel: marketChannel,
+		userChannel:   userChannel,
+		Markets:       marketClient,
+		Trading:       tradingClient,
+		Polygon:       polygonClient,
+		l1Signer:      l1Signer,
+	}, nil
+}
+
+// createTradingClient 创建 CLOB trading 客户端
+func createTradingClient(ctx context.Context, cfg *config.SdkConfig, privateKey string, signatureType int) (trading.Client, error) {
 	tradingConfig := &trading.Config{
 		Endpoint:               cfg.CLOBEndpoint,
 		ChainID:                cfg.ChainID,
@@ -76,54 +97,44 @@ func NewSDK(cfg *config.SdkConfig, privateKey string, signatureType int, builder
 		CollateralAddress:      cfg.CollateralAddress,
 		SignatureType:          auth.SignatureType(signatureType),
 	}
-	tradingClient, err := trading.NewTradingClient(tradingConfig, privateKey)
+	client, err := trading.NewTradingClient(ctx, tradingConfig, privateKey, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create trading client: %w", err)
 	}
-
-	var polygonClient polygon.Client
-	if !cfg.DisablePolygon && builder != nil {
-
-		// 创建 Polygon 客户端 (Gasless 模式)
-		polygonConfig := polygon.DefaultConfig()
-		polygonConfig.RPCEndpoint = cfg.RPCEndpoint
-		polygonConfig.CTFExchangeAddress = common.HexToAddress(cfg.CTFExchangeAddress)
-		polygonConfig.CollateralAddress = common.HexToAddress(cfg.CollateralAddress)
-		polygonConfig.ConditionalTokenAddress = common.HexToAddress(cfg.ConditionalTokenAddress)
-		polygonConfig.NegRiskAdapterAddress = common.HexToAddress(cfg.NegRiskAdapterAddress)
-		polygonConfig.RelayerURL = cfg.BuilderEndpoint
-		polygonConfig.ChainID = int64(cfg.ChainID)
-		polygonConfig.BuilderAddress = builder.Address
-		polygonConfig.BuilderAPIKey = builder.APIKey
-		polygonConfig.BuilderSecret = builder.Secret
-		polygonConfig.BuilderPassphrase = builder.Passphrase
-
-		polygonClient, err = polygon.NewRelayerClient(privateKey, auth.SignatureType(signatureType), polygonConfig)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create Gasless Polygon client: %w", err)
-		}
-	}
-
-	return &SDK{
-		SdkConfig: cfg,
-		OrderBook: obSDK,
-		Markets:   marketClient,
-		Trading:   tradingClient,
-		Polygon:   polygonClient,
-		l1Signer:  l1Signer,
-	}, nil
+	return client, nil
 }
 
-// NewPublicSDK 创建仅公开接口的 SDK（无需私钥）
-func NewPublicSDK(cfg *config.SdkConfig) *SDK {
-	if cfg == nil {
-		cfg = config.DefaultConfig()
+// createPolygonClient 创建 Polygon 客户端（Gasless 模式）
+func createPolygonClient(cfg *config.SdkConfig, privateKey string, signatureType int, builder *config.BuilderConfig) (polygon.Client, error) {
+	if cfg.DisablePolygon || builder == nil {
+		return nil, nil
 	}
-	cfg.Validate()
 
-	// 创建 OrderBook SDK
-	obConfig := &orderbook.Config{
+	polygonConfig := polygon.DefaultConfig()
+	polygonConfig.RPCEndpoint = cfg.RPCEndpoint
+	polygonConfig.CTFExchangeAddress = common.HexToAddress(cfg.CTFExchangeAddress)
+	polygonConfig.CollateralAddress = common.HexToAddress(cfg.CollateralAddress)
+	polygonConfig.ConditionalTokenAddress = common.HexToAddress(cfg.ConditionalTokenAddress)
+	polygonConfig.NegRiskAdapterAddress = common.HexToAddress(cfg.NegRiskAdapterAddress)
+	polygonConfig.RelayerURL = cfg.BuilderEndpoint
+	polygonConfig.ChainID = int64(cfg.ChainID)
+	polygonConfig.BuilderAddress = builder.Address
+	polygonConfig.BuilderAPIKey = builder.APIKey
+	polygonConfig.BuilderSecret = builder.Secret
+	polygonConfig.BuilderPassphrase = builder.Passphrase
+
+	client, err := polygon.NewRelayerClient(privateKey, auth.SignatureType(signatureType), polygonConfig)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create Polygon client: %w", err)
+	}
+	return client, nil
+}
+
+// newWSConfig 创建 WebSocket 配置
+func newWSConfig(cfg *config.SdkConfig) *websocket.Config {
+	return &websocket.Config{
 		WSEndpoint:           cfg.WSEndpoint,
+		UserWSEndpoint:       cfg.UserWSEndpoint,
 		MaxTokensPerConn:     cfg.MaxTokensPerConn,
 		ReconnectMinInterval: cfg.ReconnectMinInterval,
 		ReconnectMaxInterval: cfg.ReconnectMaxInterval,
@@ -133,42 +144,40 @@ func NewPublicSDK(cfg *config.SdkConfig) *SDK {
 		MessageBufferSize:    cfg.MessageBufferSize,
 		UpdateChannelSize:    cfg.UpdateChannelSize,
 	}
-	obSDK := orderbook.NewClient(obConfig)
+}
+
+// NewPublicSDK 创建仅公开接口的 SDK（无需私钥）
+func NewPublicSDK(cfg *config.SdkConfig) *SDK {
+	if cfg == nil {
+		cfg = config.DefaultConfig()
+	}
+	cfg.Validate()
+
+	// 创建 Market Channel（公开，无需认证）
+	marketChannel := websocket.NewMarketClient(newWSConfig(cfg))
 
 	// 创建 market 客户端
-	marketConfig := &market.Config{
+	marketClient := market.NewMarketClient(&market.Config{
 		Endpoint:     cfg.GammaEndpoint,
 		Timeout:      cfg.HTTPTimeout,
 		MaxRetries:   cfg.MaxRetries,
 		RetryDelayMs: cfg.RetryDelayMs,
-	}
-	marketClient := market.NewMarketClient(marketConfig)
+	})
 
 	return &SDK{
-		SdkConfig: cfg,
-		OrderBook: obSDK,
-		Markets:   marketClient,
+		SdkConfig:     cfg,
+		marketChannel: marketChannel,
+		Markets:       marketClient,
 	}
-}
-
-// NewTradingSDK 创建带交易功能的 SDK（需要私钥和凭证）
-func NewTradingSDK(cfg *config.SdkConfig, privateKey string, signatureType int, creds *auth.Credentials) (*SDK, error) {
-	sdk, err := NewSDK(cfg, privateKey, signatureType, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	if creds != nil {
-		sdk.Trading.SetCredentials(creds)
-	}
-
-	return sdk, nil
 }
 
 // Close 关闭 SDK
 func (s *SDK) Close() {
-	if s.OrderBook != nil {
-		s.OrderBook.Close()
+	if s.marketChannel != nil {
+		s.marketChannel.Close()
+	}
+	if s.userChannel != nil {
+		s.userChannel.Close()
 	}
 	if s.Markets != nil {
 		s.Markets.Close()
@@ -176,6 +185,16 @@ func (s *SDK) Close() {
 	if s.Trading != nil {
 		s.Trading.Close()
 	}
+}
+
+// MarketChannel 获取 Market Channel 客户端（订单簿推送）
+func (s *SDK) MarketChannel() *websocket.MarketClient {
+	return s.marketChannel
+}
+
+// UserChannel 获取 User Channel 客户端（下改撤 & 成交推送）
+func (s *SDK) UserChannel() *websocket.UserClient {
+	return s.userChannel
 }
 
 // GetAddress 获取钱包地址
@@ -189,29 +208,6 @@ func (s *SDK) GetAddress() string {
 // GetConfig 获取配置
 func (s *SDK) GetConfig() *config.SdkConfig {
 	return s.SdkConfig
-}
-
-// CreateOrDeriveAPICredentials 创建或衍生 API 凭证
-func (s *SDK) CreateOrDeriveAPICredentials(ctx context.Context) (*auth.Credentials, error) {
-	if s.Trading == nil {
-		return nil, fmt.Errorf("trading client not initialized, use NewSDK with private key")
-	}
-	return s.Trading.CreateOrDeriveAPICredentials(ctx)
-}
-
-// GetCredentials 获取当前凭证
-func (s *SDK) GetCredentials() *auth.Credentials {
-	if s.Trading == nil {
-		return nil
-	}
-	return s.Trading.GetCredentials()
-}
-
-// SetCredentials 设置凭证
-func (s *SDK) SetCredentials(creds *auth.Credentials) {
-	if s.Trading != nil {
-		s.Trading.SetCredentials(creds)
-	}
 }
 
 // IsTradingEnabled 是否启用交易功能

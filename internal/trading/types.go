@@ -11,14 +11,11 @@ import (
 // Client 定义 CLOB trading 客户端接口
 type Client interface {
 	// 基础方法
-	GetAddress() string
-	GetCredentials() *auth2.Credentials
-	SetCredentials(creds *auth2.Credentials)
-	CreateOrDeriveAPICredentials(ctx context.Context) (*auth2.Credentials, error)
-	DeriveAPICredentials(ctx context.Context, nonce int64) (*auth2.Credentials, error)
 	GetConfig() *Config
+	GetAddress() string
 	GetL1Signer() *auth2.L1Signer
 	GetOrderSigner() *OrderSigner
+	GetCredentials() *auth2.Credentials
 	Close()
 
 	// 订单相关

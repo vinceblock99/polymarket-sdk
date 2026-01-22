@@ -1,4 +1,4 @@
-package orderbook
+package websocket
 
 import (
 	"context"
@@ -16,10 +16,15 @@ import (
 type WSClient struct {
 	mu sync.RWMutex
 
-	id       string   // 客户端唯一标识
-	endpoint string   // WebSocket端点
-	tokenIDs []string // 订阅的token列表
-	config   *Config
+	id          string      // 客户端唯一标识
+	endpoint    string      // WebSocket端点
+	channelType ChannelType // 通道类型
+	tokenIDs    []string    // 订阅的token列表 (Market Channel)
+	markets     []string    // 订阅的市场列表 (User Channel)
+	config      *Config
+
+	// User Channel 认证
+	authPayload *WSAuthPayload
 
 	conn  *websocket.Conn
 	state ConnectionState
@@ -49,21 +54,42 @@ type WSClient struct {
 	lastPong time.Time
 }
 
-// NewWSClient 创建新的WebSocket客户端
+// NewWSClient 创建新的 Market Channel WebSocket客户端
 func NewWSClient(id string, endpoint string, tokenIDs []string, config *Config) *WSClient {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &WSClient{
-		id:        id,
-		endpoint:  endpoint,
-		tokenIDs:  tokenIDs,
-		config:    config,
-		state:     StateDisconnected,
-		ctx:       ctx,
-		cancel:    cancel,
-		writeChan: make(chan []byte, config.MessageBufferSize),
-		closeChan: make(chan struct{}),
-		lastPong:  time.Now(),
+		id:          id,
+		endpoint:    endpoint,
+		channelType: ChannelTypeMarket,
+		tokenIDs:    tokenIDs,
+		config:      config,
+		state:       StateDisconnected,
+		ctx:         ctx,
+		cancel:      cancel,
+		writeChan:   make(chan []byte, config.MessageBufferSize),
+		closeChan:   make(chan struct{}),
+		lastPong:    time.Now(),
+	}
+}
+
+// NewWSClientForUser 创建新的 User Channel WebSocket客户端
+func NewWSClientForUser(id string, endpoint string, markets []string, config *Config, auth *WSAuthPayload) *WSClient {
+	ctx, cancel := context.WithCancel(context.Background())
+
+	return &WSClient{
+		id:          id,
+		endpoint:    endpoint,
+		channelType: ChannelTypeUser,
+		markets:     markets,
+		authPayload: auth,
+		config:      config,
+		state:       StateDisconnected,
+		ctx:         ctx,
+		cancel:      cancel,
+		writeChan:   make(chan []byte, config.MessageBufferSize),
+		closeChan:   make(chan struct{}),
+		lastPong:    time.Now(),
 	}
 }
 
@@ -164,15 +190,32 @@ func (c *WSClient) stopLoops() {
 }
 
 // subscribe 发送订阅请求
+// 根据官方文档订阅格式：
+// - User Channel: {"auth": {...}, "markets": ["condition_id_1", ...], "type": "user"}
+// - Market Channel: {"assets_ids": ["token_id_1", ...], "type": "market"}
 func (c *WSClient) subscribe() error {
 	c.setState(StateSubscribing)
 
-	req := SubscribeRequest{
-		AssetsIDs: c.tokenIDs,
-		Type:      "market",
+	var data []byte
+	var err error
+
+	if c.channelType == ChannelTypeUser {
+		// User Channel: 订阅 markets (condition_id)，需要 API Key 认证
+		req := UserSubscribeRequest{
+			Auth:    c.authPayload,
+			Markets: c.markets,
+			Type:    string(ChannelTypeUser),
+		}
+		data, err = json.Marshal(req)
+	} else {
+		// Market Channel: 订阅 assets_ids (token_id)，无需认证
+		req := MarketSubscribeRequest{
+			AssetsIDs: c.tokenIDs,
+			Type:      string(ChannelTypeMarket),
+		}
+		data, err = json.Marshal(req)
 	}
 
-	data, err := json.Marshal(req)
 	if err != nil {
 		return err
 	}
@@ -473,7 +516,17 @@ func (c *WSClient) ID() string {
 	return c.id
 }
 
-// TokenIDs 获取订阅的token列表
+// TokenIDs 获取订阅的token列表 (Market Channel)
 func (c *WSClient) TokenIDs() []string {
 	return c.tokenIDs
+}
+
+// Markets 获取订阅的市场列表 (User Channel)
+func (c *WSClient) Markets() []string {
+	return c.markets
+}
+
+// ChannelType 获取通道类型
+func (c *WSClient) GetChannelType() ChannelType {
+	return c.channelType
 }

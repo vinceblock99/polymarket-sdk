@@ -1,4 +1,4 @@
-package orderbook
+package websocket
 
 import (
 	"sort"
@@ -517,16 +517,6 @@ func (ob *OrderBook) ScanBidsAbove(minPrice decimal.Decimal) *ScanResult {
 	}
 
 	return result
-}
-
-// FillResult 吃单结果
-type FillResult struct {
-	Orders     []OrderSummary  // 成交的订单列表
-	FilledSize decimal.Decimal // 实际成交数量
-	TotalCost  decimal.Decimal // 总花费 (价格 * 数量 的累加)
-	AvgPrice   decimal.Decimal // 加权平均价格
-	IsFullFill bool            // 是否完全成交
-	RemainSize decimal.Decimal // 剩余未成交数量
 }
 
 // SimulateBuyAsks 模拟买入卖单（吃单）

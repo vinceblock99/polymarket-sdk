@@ -13,11 +13,12 @@ const (
 	// CLOBEndpoint CLOB API 端点（交易）
 	CLOBEndpoint = "https://clob.polymarket.com"
 
-	// WSEndpoint WebSocket 端点（订单簿 - Market 通道）
+	// WebSocket 端点
 	// 官方文档: https://docs.polymarket.com/quickstart/websocket/WSS-Quickstart
-	// Market 通道（公开）: /ws/market
-	// User 通道（需认证）: /ws/user
-	WSEndpoint = "wss://ws-subscriptions-clob.polymarket.com/ws/market"
+	// Market Channel（公开）: 订阅 assets_ids (token_id)，接收订单簿数据
+	// User Channel（需认证）: 订阅 markets (condition_id)，接收订单和成交事件
+	WSEndpoint     = "wss://ws-subscriptions-clob.polymarket.com/ws/market"
+	UserWSEndpoint = "wss://ws-subscriptions-clob.polymarket.com/ws/user"
 )
 
 // 合约地址常量 (Polygon Mainnet)
@@ -41,9 +42,10 @@ const (
 // SdkConfig SDK 全局配置
 type SdkConfig struct {
 	// API 端点配置
-	GammaEndpoint string // Gamma API 端点
-	CLOBEndpoint  string // CLOB API 端点
-	WSEndpoint    string // WebSocket 端点
+	GammaEndpoint  string // Gamma API 端点
+	CLOBEndpoint   string // CLOB API 端点
+	WSEndpoint     string // WebSocket Market Channel 端点
+	UserWSEndpoint string // WebSocket User Channel 端点
 
 	// HTTP 配置
 	HTTPTimeout  time.Duration // HTTP 请求超时
@@ -78,9 +80,10 @@ type SdkConfig struct {
 func DefaultConfig() *SdkConfig {
 	return &SdkConfig{
 		// API 端点
-		GammaEndpoint: GammaEndpoint,
-		CLOBEndpoint:  CLOBEndpoint,
-		WSEndpoint:    WSEndpoint,
+		GammaEndpoint:  GammaEndpoint,
+		CLOBEndpoint:   CLOBEndpoint,
+		WSEndpoint:     WSEndpoint,
+		UserWSEndpoint: UserWSEndpoint,
 
 		// HTTP 配置
 		HTTPTimeout:  30 * time.Second,
@@ -122,6 +125,9 @@ func (c *SdkConfig) Validate() error {
 	}
 	if c.WSEndpoint == "" {
 		c.WSEndpoint = WSEndpoint
+	}
+	if c.UserWSEndpoint == "" {
+		c.UserWSEndpoint = UserWSEndpoint
 	}
 	if c.HTTPTimeout == 0 {
 		c.HTTPTimeout = 30 * time.Second
