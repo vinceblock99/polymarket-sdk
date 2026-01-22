@@ -134,3 +134,33 @@ func (h *FanoutHandler) WithGroup(name string) slog.Handler {
 	}
 	return &FanoutHandler{handlers: handlers}
 }
+
+// BuildWSLogger creates a logger specifically for WebSocket messages.
+// It writes to ws.log in the specified directory.
+// Returns the configured logger and a cleanup function to close the log file.
+func BuildWSLogger(level string, logDir string) (*slog.Logger, func()) {
+	if err := os.MkdirAll(logDir, 0755); err != nil {
+		fmt.Fprintf(os.Stderr, "failed to create log directory: %v\n", err)
+	}
+
+	configLevel := parseLevel(level)
+
+	wsPath := filepath.Join(logDir, "ws.log")
+	wsFile, err := os.OpenFile(wsPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to open ws log: %v\n", err)
+		return slog.New(slog.NewTextHandler(io.Discard, nil)), func() {}
+	}
+
+	cleanup := func() {
+		if wsFile != nil {
+			wsFile.Close()
+		}
+	}
+
+	handler := slog.NewTextHandler(wsFile, &slog.HandlerOptions{
+		Level: configLevel,
+	})
+
+	return slog.New(handler), cleanup
+}

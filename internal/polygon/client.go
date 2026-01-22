@@ -22,7 +22,7 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/signer/core/apitypes"
-	auth2 "github.com/polymarket/go-sdk/internal/auth"
+	"github.com/polymarket/go-sdk/internal/auth"
 )
 
 // RelayerClient implements Client interface using Polymarket Relayer for gasless transactions
@@ -30,12 +30,12 @@ type RelayerClient struct {
 	config        *Config
 	client        *ethclient.Client
 	privateKey    *ecdsa.PrivateKey
-	signatureType auth2.SignatureType
+	signatureType auth.SignatureType
 	address       common.Address
 	chainID       *big.Int
 	httpClient    *http.Client
 	proxyWallet   common.Address // Proxy Wallet address (holds tokens and USDC)
-	builderSigner *auth2.BuilderSigner
+	builderSigner *auth.BuilderSigner
 }
 
 const (
@@ -85,7 +85,7 @@ const (
 )
 
 // NewRelayerClient creates a new Relayer-backed Polygon client
-func NewRelayerClient(privateKey string, signatureType auth2.SignatureType, config *Config) (*RelayerClient, error) {
+func NewRelayerClient(privateKey string, signatureType auth.SignatureType, config *Config) (*RelayerClient, error) {
 	if config == nil {
 		config = DefaultConfig()
 	}
@@ -134,14 +134,14 @@ func NewRelayerClient(privateKey string, signatureType auth2.SignatureType, conf
 		return nil, fmt.Errorf("builder credentials are required for gasless relayer access")
 	}
 
-	builderSigner := auth2.NewBuilderSigner(&auth2.Credentials{
+	builderSigner := auth.NewBuilderSigner(&auth.Credentials{
 		APIKey:     config.BuilderAPIKey,
 		Secret:     config.BuilderSecret,
 		Passphrase: config.BuilderPassphrase,
 	})
 
 	proxyWallet := common.HexToAddress(config.BuilderAddress)
-	isSafe := signatureType == auth2.SignatureTypePolyGnosisSafe
+	isSafe := signatureType == auth.SignatureTypePolyGnosisSafe
 	if isSafe {
 		safeAddr, err := deriveSafeWallet(address, config.SafeProxyFactoryAddress, config.SafeInitCodeHash)
 		if err != nil {
@@ -200,7 +200,7 @@ func (c *RelayerClient) executeGaslessTransaction(to common.Address, data []byte
 	// Build relay transaction
 	var relayRequest *RelaySubmitRequest
 	var err error
-	if c.signatureType == auth2.SignatureTypePolyGnosisSafe {
+	if c.signatureType == auth.SignatureTypePolyGnosisSafe {
 		relayRequest, err = c.buildSafeRelayTransaction(to, data, metadata)
 	} else {
 		relayRequest, err = c.buildProxyRelayTransaction(to, data, metadata)
@@ -776,7 +776,7 @@ func (c *RelayerClient) isProxyWalletDeployed(proxyAddress string) (bool, error)
 
 // DeployProxyWallet deploys the proxy wallet (Safe, signature_type=2) via Relayer
 func (c *RelayerClient) deployProxyWallet() (string, error) {
-	if c.signatureType != auth2.SignatureTypePolyGnosisSafe {
+	if c.signatureType != auth.SignatureTypePolyGnosisSafe {
 		return "", nil
 	}
 

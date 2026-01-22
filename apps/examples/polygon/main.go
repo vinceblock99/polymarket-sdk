@@ -239,7 +239,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("创建 YES 买单失败: %v", err)
 	}
-	fmt.Printf("✓ YES 订单创建成功 (Order ID: %s)\n", yesResp.OrderID)
+	fmt.Printf("✓ YES 订单创建成功 (OrderQuery ID: %s)\n", yesResp.OrderID)
 
 	// 等待 YES 订单成交
 	fmt.Println("等待 YES 订单成交...")
@@ -286,7 +286,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("创建 NO 买单失败: %v", err)
 	}
-	fmt.Printf("✓ NO 订单创建成功 (Order ID: %s)\n", noResp.OrderID)
+	fmt.Printf("✓ NO 订单创建成功 (OrderQuery ID: %s)\n", noResp.OrderID)
 
 	// 等待 NO 订单成交
 	fmt.Println("等待 NO 订单成交...")
@@ -523,7 +523,7 @@ func getMarketWindow(m *market.Market) (time.Time, time.Time) {
 }
 
 // waitForOrderFill 等待订单成交，返回订单状态
-func waitForOrderFill(ctx context.Context, client trading.Client, orderID string, timeout time.Duration) (*trading.Order, error) {
+func waitForOrderFill(ctx context.Context, client trading.Client, orderID string, timeout time.Duration) (*trading.OrderQuery, error) {
 	deadline := time.Now().Add(timeout)
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()

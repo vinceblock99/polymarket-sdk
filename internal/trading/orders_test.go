@@ -72,7 +72,7 @@ func TestGetOrder(t *testing.T) {
 			t.Errorf("Missing or invalid POLY_API_KEY header")
 		}
 
-		order := Order{
+		order := OrderQuery{
 			ID:           "order-123",
 			Market:       "market-456",
 			AssetID:      "asset-789",
@@ -93,13 +93,13 @@ func TestGetOrder(t *testing.T) {
 		t.Fatalf("GetOrder() error: %v", err)
 	}
 	if order.ID != "order-123" {
-		t.Errorf("Order ID = %s, expected order-123", order.ID)
+		t.Errorf("OrderQuery ID = %s, expected order-123", order.ID)
 	}
 	if order.Side != OrderSideBuy {
-		t.Errorf("Order Side = %s, expected BUY", order.Side)
+		t.Errorf("OrderQuery Side = %s, expected BUY", order.Side)
 	}
 	if !order.Price.Equal(decimal.NewFromFloat(0.55)) {
-		t.Errorf("Order Price = %s, expected 0.55", order.Price)
+		t.Errorf("OrderQuery Price = %s, expected 0.55", order.Price)
 	}
 }
 
@@ -136,8 +136,8 @@ func TestGetOrders(t *testing.T) {
 		}
 
 		// 返回分页响应（修复：应该返回对象而不是数组）
-		response := OrdersResponse{
-			Data: []*Order{
+		response := OrdersQueryResponse{
+			Data: []*OrderQuery{
 				{ID: "order-1", Status: OrderStatusLive, Side: OrderSideBuy},
 				{ID: "order-2", Status: OrderStatusLive, Side: OrderSideSell},
 			},
@@ -177,8 +177,8 @@ func TestGetOrdersWithParams(t *testing.T) {
 			t.Errorf("Expected limit=10, got %s", r.URL.Query().Get("limit"))
 		}
 
-		response := OrdersResponse{
-			Data:       []*Order{},
+		response := OrdersQueryResponse{
+			Data:       []*OrderQuery{},
 			NextCursor: "END",
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -206,19 +206,19 @@ func TestGetOrdersWithPagination(t *testing.T) {
 	client, server := setupOrdersTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		cursor := r.URL.Query().Get("next_cursor")
 
-		var response OrdersResponse
+		var response OrdersQueryResponse
 		if cursor == "MA==" {
 			// 第一页
-			response = OrdersResponse{
-				Data: []*Order{
+			response = OrdersQueryResponse{
+				Data: []*OrderQuery{
 					{ID: "order-1", Status: OrderStatusLive},
 				},
 				NextCursor: "page2",
 			}
 		} else if cursor == "page2" {
 			// 第二页
-			response = OrdersResponse{
-				Data: []*Order{
+			response = OrdersQueryResponse{
+				Data: []*OrderQuery{
 					{ID: "order-2", Status: OrderStatusLive},
 				},
 				NextCursor: "END",
@@ -257,8 +257,8 @@ func TestGetOpenOrders(t *testing.T) {
 			t.Errorf("Expected path /data/orders, got %s", r.URL.Path)
 		}
 
-		response := OrdersResponse{
-			Data: []*Order{
+		response := OrdersQueryResponse{
+			Data: []*OrderQuery{
 				{ID: "order-1", Status: OrderStatusLive},
 			},
 			NextCursor: "END",
@@ -296,10 +296,10 @@ func TestCreateOrder(t *testing.T) {
 			t.Errorf("Expected order type GTC, got %s", req.OrderType)
 		}
 		if req.Order == nil {
-			t.Error("Order should not be nil")
+			t.Error("OrderQuery should not be nil")
 		}
 
-		response := OrderResponse{
+		response := PostOrderResponse{
 			Success: true,
 			OrderID: "new-order-123",
 			Status:  "LIVE",
@@ -348,7 +348,7 @@ func TestCreateOrders(t *testing.T) {
 			t.Errorf("Expected 2 orders, got %d", len(reqs))
 		}
 
-		responses := []*OrderResponse{
+		responses := []*PostOrderResponse{
 			{Success: true, OrderID: "order-1", Status: "LIVE"},
 			{Success: true, OrderID: "order-2", Status: "LIVE"},
 		}
@@ -692,7 +692,7 @@ func TestCancelAllOrders(t *testing.T) {
 
 // TestOrderHelperMethods 测试订单辅助方法
 func TestOrderHelperMethods(t *testing.T) {
-	order := &Order{
+	order := &OrderQuery{
 		OriginalSize: decimal.NewFromInt(100),
 		SizeMatched:  decimal.NewFromInt(60),
 		Status:       OrderStatusLive,

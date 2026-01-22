@@ -3,7 +3,6 @@ package market
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/polymarket/go-sdk/pkg/http"
 )
@@ -16,24 +15,6 @@ type MarketClient struct {
 
 // Ensure interface compliance
 var _ MarketAPI = (*MarketClient)(nil)
-
-// Config Gamma 客户端配置
-type Config struct {
-	Endpoint     string        // API 端点
-	Timeout      time.Duration // 请求超时
-	MaxRetries   int           // 最大重试次数
-	RetryDelayMs int           // 重试间隔（毫秒）
-}
-
-// DefaultConfig 默认配置
-func DefaultConfig() *Config {
-	return &Config{
-		Endpoint:     "https://gamma-api.polymarket.com",
-		Timeout:      30 * time.Second,
-		MaxRetries:   3,
-		RetryDelayMs: 1000,
-	}
-}
 
 // NewMarketClient 创建 Gamma Market 客户端
 func NewMarketClient(config *Config) *MarketClient {
@@ -351,4 +332,9 @@ func (c *MarketClient) GetEndingSoonMarkets(ctx context.Context, limit int) ([]M
 	}
 
 	return resp.Data, nil
+}
+
+// BoolPtr 返回 bool 指针
+func BoolPtr(b bool) *bool {
+	return &b
 }

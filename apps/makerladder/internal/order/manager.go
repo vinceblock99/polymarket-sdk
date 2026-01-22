@@ -103,8 +103,8 @@ func (m *Manager) Reset() {
 }
 
 // SyncFromOpenOrders reconciles local active orders with server open orders.
-func (m *Manager) SyncFromOpenOrders(openOrders []*trading.Order) {
-	openSet := make(map[string]*trading.Order, len(openOrders))
+func (m *Manager) SyncFromOpenOrders(openOrders []*trading.OrderQuery) {
+	openSet := make(map[string]*trading.OrderQuery, len(openOrders))
 	for _, order := range openOrders {
 		if order.ID == "" {
 			continue

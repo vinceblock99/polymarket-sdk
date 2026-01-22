@@ -10,7 +10,7 @@ import (
 )
 
 // CreateOrder 创建订单
-func (c *TradingClient) CreateOrder(ctx context.Context, req *CreateOrderRequest) (*OrderResponse, error) {
+func (c *TradingClient) CreateOrder(ctx context.Context, req *CreateOrderRequest) (*PostOrderResponse, error) {
 	if err := c.ensureCredentials(ctx); err != nil {
 		return nil, fmt.Errorf("failed to ensure credentials: %w", err)
 	}
@@ -47,7 +47,7 @@ func (c *TradingClient) CreateOrder(ctx context.Context, req *CreateOrderRequest
 	}
 
 	// 发送请求
-	var result OrderResponse
+	var result PostOrderResponse
 	err = c.httpClient.DoWithAuth(ctx, "POST", common.POST_ORDER, postReq, authHeaders, &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create order: %w", err)
@@ -57,7 +57,7 @@ func (c *TradingClient) CreateOrder(ctx context.Context, req *CreateOrderRequest
 }
 
 // CreateOrders 批量创建订单
-func (c *TradingClient) CreateOrders(ctx context.Context, reqs []*CreateOrderRequest) ([]*OrderResponse, error) {
+func (c *TradingClient) CreateOrders(ctx context.Context, reqs []*CreateOrderRequest) ([]*PostOrderResponse, error) {
 	if len(reqs) == 0 {
 		return nil, nil
 	}
@@ -103,7 +103,7 @@ func (c *TradingClient) CreateOrders(ctx context.Context, reqs []*CreateOrderReq
 	}
 
 	// 发送请求
-	var results []*OrderResponse
+	var results []*PostOrderResponse
 	err = c.httpClient.DoWithAuth(ctx, "POST", common.POST_ORDERS, postReqs, authHeaders, &results)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create orders: %w", err)
@@ -176,7 +176,7 @@ func priceValid(price, tickSize decimal.Decimal) bool {
 }
 
 // GetOrder 查询订单
-func (c *TradingClient) GetOrder(ctx context.Context, orderID string) (*Order, error) {
+func (c *TradingClient) GetOrder(ctx context.Context, orderID string) (*OrderQuery, error) {
 	if orderID == "" {
 		return nil, fmt.Errorf("order ID is required")
 	}
@@ -193,7 +193,7 @@ func (c *TradingClient) GetOrder(ctx context.Context, orderID string) (*Order, e
 		return nil, err
 	}
 
-	var result Order
+	var result OrderQuery
 	err = c.httpClient.DoWithAuthAndParams(ctx, "GET", path, nil, nil, authHeaders, &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get order: %w", err)
@@ -204,7 +204,7 @@ func (c *TradingClient) GetOrder(ctx context.Context, orderID string) (*Order, e
 
 // GetOrders 查询活跃订单（支持分页）
 // 如果不设置 NextCursor，默认从第一页开始
-func (c *TradingClient) GetOrders(ctx context.Context, params *OrdersQueryParams) ([]*Order, error) {
+func (c *TradingClient) GetOrders(ctx context.Context, params *OrdersQueryParams) ([]*OrderQuery, error) {
 	if err := c.ensureCredentials(ctx); err != nil {
 		return nil, fmt.Errorf("failed to ensure credentials: %w", err)
 	}
@@ -223,7 +223,7 @@ func (c *TradingClient) GetOrders(ctx context.Context, params *OrdersQueryParams
 		return nil, err
 	}
 
-	var response OrdersResponse
+	var response OrdersQueryResponse
 	err = c.httpClient.DoWithAuthAndParams(ctx, "GET", common.ORDERS, params, nil, authHeaders, &response)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get orders: %w", err)
@@ -233,7 +233,7 @@ func (c *TradingClient) GetOrders(ctx context.Context, params *OrdersQueryParams
 }
 
 // GetOpenOrders 获取所有活跃订单
-func (c *TradingClient) GetOpenOrders(ctx context.Context) ([]*Order, error) {
+func (c *TradingClient) GetOpenOrders(ctx context.Context) ([]*OrderQuery, error) {
 	return c.GetOrders(ctx, nil)
 }
 

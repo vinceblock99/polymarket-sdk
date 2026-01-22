@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sync"
-	"time"
 
 	"github.com/polymarket/go-sdk/internal/auth"
 	"github.com/polymarket/go-sdk/pkg/http"
@@ -28,41 +27,6 @@ type TradingClient struct {
 
 // 确保实现 Client 接口
 var _ Client = (*TradingClient)(nil)
-
-// Config CLOB 模块配置
-type Config struct {
-	Endpoint     string        // API 端点
-	ChainID      int           // 链 ID
-	Timeout      time.Duration // 请求超时
-	MaxRetries   int           // 最大重试次数
-	RetryDelayMs int           // 重试间隔
-
-	// 合约地址
-	ExchangeAddress        string // 标准市场交易合约
-	NegRiskExchangeAddress string // NegRisk 市场交易合约
-	NegRiskAdapterAddress  string // NegRisk 适配器合约
-	CollateralAddress      string // 抵押品合约地址
-
-	// Proxy wallet 下单配置
-	FunderAddress string             // Proxy wallet 地址
-	SignatureType auth.SignatureType // 签名类型（EOA/Magic/Browser）
-}
-
-// DefaultConfig 默认配置
-func DefaultConfig() *Config {
-	return &Config{
-		Endpoint:               "https://clob.polymarket.com",
-		ChainID:                137,
-		Timeout:                30 * time.Second,
-		MaxRetries:             3,
-		RetryDelayMs:           1000,
-		ExchangeAddress:        "0x4bFb41d5B3570DeFd03C39a9A4D8De6Bd8b8982e",
-		NegRiskExchangeAddress: "0xC5d563A36AE78145C45a50134d48A1215220f80a",
-		NegRiskAdapterAddress:  "0xd91E80cF2E7be2e162c6513ceD06f1dD0dA35296",
-		CollateralAddress:      "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
-		SignatureType:          auth.SignatureTypePolyProxy,
-	}
-}
 
 // NewTradingClient 创建 CLOB trading 客户端
 // 初始化时一定会生成 l2Signer：如果提供 creds 则直接使用，否则自动调用 API 获取凭证

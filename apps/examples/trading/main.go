@@ -230,7 +230,7 @@ func main() {
 		log.Fatalf("创建订单失败: %v", err)
 	}
 	fmt.Printf("订单创建成功!\n")
-	fmt.Printf("  Order ID: %s\n", resp.OrderID)
+	fmt.Printf("  OrderQuery ID: %s\n", resp.OrderID)
 	fmt.Printf("  Status: %s\n", resp.Status)
 	fmt.Println()
 

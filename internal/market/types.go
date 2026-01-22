@@ -1,6 +1,9 @@
 package market
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // MarketAPI 定义市场查询客户端接口
 type MarketAPI interface {
@@ -28,6 +31,24 @@ type MarketAPI interface {
 	SearchMarkets(ctx context.Context, query string, limit int) ([]Market, error)
 	GetTopVolumeMarkets(ctx context.Context, limit int) ([]Market, error)
 	GetEndingSoonMarkets(ctx context.Context, limit int) ([]Market, error)
+}
+
+// Config Gamma 客户端配置
+type Config struct {
+	Endpoint     string        // API 端点
+	Timeout      time.Duration // 请求超时
+	MaxRetries   int           // 最大重试次数
+	RetryDelayMs int           // 重试间隔（毫秒）
+}
+
+// DefaultConfig 默认配置
+func DefaultConfig() *Config {
+	return &Config{
+		Endpoint:     "https://gamma-api.polymarket.com",
+		Timeout:      30 * time.Second,
+		MaxRetries:   3,
+		RetryDelayMs: 1000,
+	}
 }
 
 // MarketListParams 市场列表查询参数
@@ -69,9 +90,4 @@ type MarketListResponse struct {
 	NextCursor string   `json:"next_cursor,omitempty"`
 	Limit      int      `json:"limit,omitempty"`
 	Count      int      `json:"count,omitempty"`
-}
-
-// BoolPtr 返回 bool 指针
-func BoolPtr(b bool) *bool {
-	return &b
 }
