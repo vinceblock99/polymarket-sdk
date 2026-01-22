@@ -81,13 +81,14 @@ type OrderMessage struct {
 
 // TradeMessage 成交消息
 //
-// 注意事项:
-//  1. Maker 单的 Price 字段是对手方视角价格（互补价格），不要直接使用
-//  2. Taker 单的 Price 字段是真实成交价格
-//  3. MINED 状态消息通常可忽略（极少上链失败）
+// 重要警告（已验证）:
+//  1. Maker 单的 Price 字段是互补价格（对手方视角），例如下单 0.53 会显示 0.47
+//  2. Maker 单的 Size 字段也不准确，不是实际成交数量
+//  3. Taker 单的 Price/Size 是真实成交信息
+//  4. MINED 状态消息通常可忽略（极少上链失败）
 //
 // 使用建议:
-//   - Maker 单: 从 Order UPDATE 获取成交信息
+//   - Maker 单: 必须从 Order UPDATE 获取成交信息（price/size_matched 准确）
 //   - Taker 单: 从 Trade MATCHED 获取成交信息
 type TradeMessage struct {
 	// 基础字段
@@ -103,10 +104,10 @@ type TradeMessage struct {
 	AssetID string `json:"asset_id"` // token id
 	Outcome string `json:"outcome"`  // outcome
 
-	// 成交信息
+	// 成交信息（警告: Maker 单数据不准确！）
 	Side  Side   `json:"side"`  // BUY/SELL
-	Price string `json:"price"` // 价格（Maker 单可能是互补价格！）
-	Size  string `json:"size"`  // 成交数量
+	Price string `json:"price"` // 价格（Maker 单是互补价格，不可用！）
+	Size  string `json:"size"`  // 数量（Maker 单不准确，不可用！）
 
 	// 订单关联
 	TakerOrderID string           `json:"taker_order_id"` // taker order id

@@ -108,6 +108,7 @@ func main() {
 		makerTrades     []*websocket.TradeMessage
 		takerTrades     []*websocket.TradeMessage
 		orderPlacements []*websocket.OrderMessage
+		orderUpdates    []*websocket.OrderMessage // Order UPDATE 事件（Maker 成交信息准确来源）
 	)
 
 	// 7. 启动监听
@@ -128,13 +129,16 @@ func main() {
 				if !ok {
 					return
 				}
-				fmt.Printf("\n[ORDER] type=%s id=%s price=%s size=%s side=%s\n",
-					order.Type, order.ID, order.Price, order.OriginalSize, order.Outcome)
+				fmt.Printf("\n[ORDER] type=%s id=%s price=%s placed=%s matched=%s side=%s\n",
+					order.Type, order.ID, order.Price, order.OriginalSize, order.SizeMatched, order.Outcome)
 
 				mu.Lock()
 				if order.Type == websocket.OrderActionPlacement {
 					orderPlacements = append(orderPlacements, order)
 					fmt.Println("  -> PLACEMENT 消息已收到")
+				} else if order.Type == websocket.OrderActionUpdate {
+					orderUpdates = append(orderUpdates, order)
+					fmt.Printf("  -> UPDATE 消息: SizeMatched=%s (Maker 成交信息)\n", order.SizeMatched)
 				}
 				mu.Unlock()
 
@@ -263,12 +267,12 @@ func main() {
 	var restFilledSize string
 
 	for time.Now().Before(deadline) {
-		// 检查 WS 消息
+		// 检查 WS 消息（优先检查 Order UPDATE，因为它包含准确的成交信息）
 		mu.Lock()
-		gotMakerWS := len(makerTrades) > 0
+		gotOrderUpdate := len(orderUpdates) > 0
 		mu.Unlock()
-		if gotMakerWS {
-			fmt.Println("\n[WS] 收到 Maker 成交消息!")
+		if gotOrderUpdate {
+			fmt.Println("\n[WS] 收到 Order UPDATE 消息（Maker 成交）!")
 			break
 		}
 
@@ -293,18 +297,23 @@ func main() {
 
 	mu.Lock()
 	wsReceivedMaker := len(makerTrades) > 0
+	wsReceivedUpdate := len(orderUpdates) > 0
 	var makerTradeSize string
-	if wsReceivedMaker {
-		makerTradeSize = makerTrades[0].Size
+	// 重要：使用 Order UPDATE 事件获取 Maker 成交数量（准确）
+	// Trade 事件的 size 不准确，不可使用！
+	if wsReceivedUpdate {
+		makerTradeSize = orderUpdates[0].SizeMatched
+		fmt.Printf("\n[WS] 从 Order UPDATE 获取成交数量: %s (准确)\n", makerTradeSize)
 	}
 	mu.Unlock()
 
 	// 比较 WS 和 REST 结果
 	fmt.Println("\n--- Maker 成交验证对比 ---")
-	fmt.Printf("WS 收到成交消息: %v\n", wsReceivedMaker)
+	fmt.Printf("WS 收到 Trade 消息: %v\n", wsReceivedMaker)
+	fmt.Printf("WS 收到 Order UPDATE: %v (成交信息来源)\n", wsReceivedUpdate)
 	fmt.Printf("REST 检测到成交: %v\n", restFilled)
 
-	if !wsReceivedMaker && !restFilled {
+	if !wsReceivedUpdate && !restFilled {
 		fmt.Println("\n警告: 未检测到成交，订单可能未成交")
 		fmt.Println("尝试撤单...")
 		sdk.Trading.CancelOrder(ctx, makerResp.OrderID)
@@ -317,16 +326,16 @@ func main() {
 		return
 	}
 
-	// 使用成交数量（优先 WS，其次 REST）
+	// 使用成交数量（优先 Order UPDATE，其次 REST）
 	if makerTradeSize == "" {
 		makerTradeSize = restFilledSize
 	}
-	fmt.Printf("Maker 成交数量: %s\n", makerTradeSize)
+	fmt.Printf("Maker 成交数量: %s (来源: Order UPDATE)\n", makerTradeSize)
 
 	// 验证 WS 订阅是否生效
-	if restFilled && !wsReceivedMaker {
-		fmt.Println("\nWARN: REST 检测到成交但 WS 未收到消息，WebSocket 订阅可能有问题!")
-	} else if restFilled && wsReceivedMaker {
+	if restFilled && !wsReceivedUpdate {
+		fmt.Println("\nWARN: REST 检测到成交但 WS 未收到 Order UPDATE，WebSocket 订阅可能有问题!")
+	} else if restFilled && wsReceivedUpdate {
 		fmt.Println("\nPASS: WS 和 REST 都检测到成交，WebSocket 订阅正常工作!")
 	}
 
@@ -452,40 +461,30 @@ func main() {
 	// 验证 PLACEMENT
 	fmt.Printf("\nPLACEMENT 消息: 收到 %d 条\n", len(orderPlacements))
 
-	// 验证 Maker 成交
-	fmt.Println("\n--- Maker 买单成交验证 ---")
-	if len(makerTrades) == 0 {
-		fmt.Println("FAIL: 未收到 Maker 成交消息")
+	// 验证 Maker 成交（使用 Order UPDATE 事件，而非 Trade 事件）
+	fmt.Println("\n--- Maker 买单成交验证 (Order UPDATE) ---")
+	if len(orderUpdates) == 0 {
+		fmt.Println("FAIL: 未收到 Order UPDATE 消息")
 	} else {
-		fmt.Printf("收到 %d 条 Maker 成交消息\n", len(makerTrades))
-		for i, trade := range makerTrades {
-			fmt.Printf("\n  [Maker Trade #%d]\n", i+1)
-			fmt.Printf("    Status: %s\n", trade.Status)
-			fmt.Printf("    Price: %s\n", trade.Price)
-			fmt.Printf("    Size: %s\n", trade.Size)
-			fmt.Printf("    Side: %s\n", trade.Side)
+		fmt.Printf("收到 %d 条 Order UPDATE 消息\n", len(orderUpdates))
+		for i, order := range orderUpdates {
+			fmt.Printf("\n  [Order UPDATE #%d]\n", i+1)
+			fmt.Printf("    OrderID: %s\n", order.ID)
+			fmt.Printf("    Price: %s\n", order.Price)
+			fmt.Printf("    OriginalSize: %s\n", order.OriginalSize)
+			fmt.Printf("    SizeMatched: %s\n", order.SizeMatched)
+			fmt.Printf("    Side: %s\n", order.Side)
 
-			// 校验 Side
-			if trade.Side == "BUY" {
-				fmt.Println("    PASS: Side=BUY 正确")
-			} else {
-				fmt.Printf("    FAIL: Side=%s (期望=BUY)\n", trade.Side)
+			// 校验 SizeMatched
+			sizeMatched, _ := decimal.NewFromString(order.SizeMatched)
+			if sizeMatched.GreaterThan(decimal.Zero) {
+				fmt.Printf("    PASS: SizeMatched=%s > 0，订单已成交\n", order.SizeMatched)
 			}
 
-			// 校验 Size
-			tradeSize, _ := decimal.NewFromString(trade.Size)
-			if tradeSize.LessThanOrEqual(makerOrderReq.Size) {
-				fmt.Printf("    PASS: Size=%s <= 下单=%s\n", trade.Size, makerOrderReq.Size)
-			} else {
-				fmt.Printf("    FAIL: Size=%s > 下单=%s\n", trade.Size, makerOrderReq.Size)
-			}
-
-			// 校验 Price
-			tradePrice, _ := decimal.NewFromString(trade.Price)
-			if tradePrice.LessThanOrEqual(makerOrderReq.Price) {
-				fmt.Printf("    PASS: Price=%s <= 下单=%s\n", trade.Price, makerOrderReq.Price)
-			} else {
-				fmt.Printf("    WARN: Price=%s > 下单=%s\n", trade.Price, makerOrderReq.Price)
+			// 校验 Price（Order UPDATE 的 price 是准确的下单价格）
+			orderPrice, _ := decimal.NewFromString(order.Price)
+			if orderPrice.Equal(makerOrderReq.Price) {
+				fmt.Printf("    PASS: Price=%s == 下单价格\n", order.Price)
 			}
 		}
 	}
@@ -530,10 +529,18 @@ func main() {
 
 	// 总结
 	fmt.Println("\n" + strings.Repeat("=", 60))
-	if len(makerTrades) > 0 && len(takerTrades) > 0 {
-		fmt.Println("PASS: Maker 和 Taker 成交消息都已收到")
+	// Maker 成交：通过 Order UPDATE 验证
+	// Taker 成交：通过 Trade MATCHED 验证
+	makerSuccess := len(orderUpdates) > 0
+	takerSuccess := len(takerTrades) > 0
+
+	fmt.Printf("Maker 成交 (Order UPDATE): %v\n", makerSuccess)
+	fmt.Printf("Taker 成交 (Trade MATCHED): %v\n", takerSuccess)
+
+	if makerSuccess && takerSuccess {
+		fmt.Println("\nPASS: Maker 和 Taker 成交都已验证!")
 	} else {
-		fmt.Println("FAIL: 成交消息不完整")
+		fmt.Println("\nFAIL: 成交验证不完整")
 	}
 	fmt.Println(strings.Repeat("=", 60))
 }

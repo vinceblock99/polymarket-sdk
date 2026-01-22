@@ -505,11 +505,18 @@ func (c *WSClient) calculateBackoff(attempts int) time.Duration {
 // Close 关闭客户端
 func (c *WSClient) Close() {
 	c.closeOnce.Do(func() {
-		c.setState(StateClosed)
+		// 1. 先取消 context 和关闭 channel，通知 goroutine 退出
 		c.cancel()
 		close(c.closeChan)
+
+		// 2. 等待所有 goroutine 退出（确保不再处理消息）
 		c.stopLoops()
+
+		// 3. 关闭 WebSocket 连接
 		c.closeConnection()
+
+		// 4. 最后设置状态为 Closed（此时已不会再收到任何消息）
+		c.setState(StateClosed)
 	})
 }
 

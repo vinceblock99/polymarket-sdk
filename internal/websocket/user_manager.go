@@ -130,8 +130,8 @@ func (m *UserManager) handleOrderMessage(data []byte) {
 		return
 	}
 
-	m.logger.Printf("[UserManager] order event: type=%s, id=%s, market=%s, price=%s, size=%s, side=%s",
-		msg.Type, msg.ID, msg.Market, msg.Price, msg.OriginalSize, msg.Side)
+	m.logger.Printf("[UserManager] order event: type=%s, id=%s, market=%s, price=%s, placed=%s, matched=%s, side=%s",
+		msg.Type, msg.ID, msg.Market, msg.Price, msg.OriginalSize, msg.SizeMatched, msg.Side)
 
 	// 解析时间戳
 	var ts int64
