@@ -273,7 +273,7 @@ func (c *WSClient) readLoop() {
 		_, message, err := conn.ReadMessage()
 		if err != nil {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
-				logger.WS("[WSClient %s] read error: %v", c.id, err)
+				logger.WS("[WSClient] read error", "client", c.id, "error", err)
 			}
 			return
 		}
@@ -315,7 +315,7 @@ func (c *WSClient) writeLoop() {
 
 			conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
-				logger.WS("[WSClient %s] write error: %v", c.id, err)
+				logger.WS("[WSClient] write error", "client", c.id, "error", err)
 				return
 			}
 		}
@@ -353,14 +353,14 @@ func (c *WSClient) heartbeatLoop() {
 
 			// 检查pong超时
 			if time.Since(lastPong) > time.Duration(c.config.PingInterval+c.config.PongTimeout)*time.Second {
-				logger.WS("[WSClient %s] pong timeout, reconnecting...", c.id)
+				logger.WS("[WSClient] pong timeout, reconnecting...", "client", c.id)
 				return
 			}
 
 			// 发送ping
 			conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
-				logger.WS("[WSClient %s] ping error: %v", c.id, err)
+				logger.WS("[WSClient] ping error", "client", c.id, "error", err)
 				return
 			}
 		}
@@ -438,7 +438,7 @@ func (c *WSClient) reconnect() {
 
 		// 检查最大重连次数
 		if c.config.ReconnectMaxAttempts > 0 && int(attempts) > c.config.ReconnectMaxAttempts {
-			logger.WS("[WSClient %s] max reconnect attempts reached", c.id)
+			logger.WS("[WSClient] max reconnect attempts reached", "client", c.id)
 			c.setState(StateDisconnected)
 			atomic.StoreInt32(&c.reconnecting, 0)
 			return
@@ -446,7 +446,7 @@ func (c *WSClient) reconnect() {
 
 		// 计算退避时间（指数退避 + 抖动）
 		backoff := c.calculateBackoff(int(attempts))
-		logger.WS("[WSClient %s] reconnecting in %v (attempt %d)", c.id, backoff, attempts)
+		logger.WS("[WSClient] reconnecting", "client", c.id, "backoff", backoff, "attempt", attempts)
 
 		select {
 		case <-time.After(backoff):
@@ -458,11 +458,11 @@ func (c *WSClient) reconnect() {
 
 		// 尝试重连
 		if err := c.Connect(); err != nil {
-			logger.WS("[WSClient %s] reconnect failed: %v", c.id, err)
+			logger.WS("[WSClient] reconnect failed", "client", c.id, "error", err)
 			continue
 		}
 
-		logger.WS("[WSClient %s] reconnected successfully", c.id)
+		logger.WS("[WSClient] reconnected successfully", "client", c.id)
 		return
 	}
 }

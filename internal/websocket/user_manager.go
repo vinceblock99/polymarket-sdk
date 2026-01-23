@@ -69,7 +69,7 @@ func (m *UserManager) Subscribe(markets []string) error {
 
 	// 设置状态变更回调
 	m.wsClient.SetStateChangeHandler(func(state ConnectionState) {
-		logger.WS("[UserManager] connection state changed to %s", state)
+		logger.WS("[UserManager] connection state changed", "state", state.String())
 	})
 
 	// 建立连接
@@ -92,11 +92,11 @@ func (m *UserManager) handleMessage(data []byte) {
 func (m *UserManager) handleMessageArray(data []byte) {
 	var rawMessages []json.RawMessage
 	if err := json.Unmarshal(data, &rawMessages); err != nil {
-		logger.WS("[UserManager] failed to unmarshal message array: %v", err)
+		logger.WS("[UserManager] failed to unmarshal message array", "error", err)
 		return
 	}
 
-	logger.WS("[UserManager] received batch of %d messages", len(rawMessages))
+	logger.WS("[UserManager] received batch", "count", len(rawMessages))
 
 	for _, rawMsg := range rawMessages {
 		m.handleSingleMessage(rawMsg)
@@ -108,7 +108,7 @@ func (m *UserManager) handleSingleMessage(data []byte) {
 	// 首先解析消息类型
 	var raw UserRawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
-		logger.WS("[UserManager] failed to unmarshal raw message: %v", err)
+		logger.WS("[UserManager] failed to unmarshal raw message", "error", err)
 		return
 	}
 
@@ -118,7 +118,7 @@ func (m *UserManager) handleSingleMessage(data []byte) {
 	case UserEventTrade:
 		m.handleTradeMessage(data)
 	default:
-		logger.WS("[UserManager] unknown event type: %s", raw.EventType)
+		logger.WS("[UserManager] unknown event type", "eventType", raw.EventType)
 	}
 }
 
@@ -126,12 +126,11 @@ func (m *UserManager) handleSingleMessage(data []byte) {
 func (m *UserManager) handleOrderMessage(data []byte) {
 	var msg OrderMessage
 	if err := json.Unmarshal(data, &msg); err != nil {
-		logger.WS("[UserManager] failed to unmarshal order message: %v", err)
+		logger.WS("[UserManager] failed to unmarshal order message", "error", err)
 		return
 	}
 
-	logger.WS("[UserManager] order event: type=%s, id=%s, market=%s, price=%s, placed=%s, matched=%s, side=%s",
-		msg.Type, msg.ID, msg.Market, msg.Price, msg.OriginalSize, msg.SizeMatched, msg.Side)
+	logger.WS("[UserManager] order event", "type", msg.Type, "id", msg.ID, "market", msg.Market, "price", msg.Price, "placed", msg.OriginalSize, "matched", msg.SizeMatched, "side", msg.Side)
 
 	// 解析时间戳
 	var ts int64
@@ -162,12 +161,11 @@ func (m *UserManager) handleOrderMessage(data []byte) {
 func (m *UserManager) handleTradeMessage(data []byte) {
 	var msg TradeMessage
 	if err := json.Unmarshal(data, &msg); err != nil {
-		logger.WS("[UserManager] failed to unmarshal trade message: %v", err)
+		logger.WS("[UserManager] failed to unmarshal trade message", "error", err)
 		return
 	}
 
-	logger.WS("[UserManager] trade event: status=%s, id=%s, market=%s, price=%s, size=%s, side=%s",
-		msg.Status, msg.ID, msg.Market, msg.Price, msg.Size, msg.Side)
+	logger.WS("[UserManager] trade event", "status", msg.Status, "id", msg.ID, "market", msg.Market, "price", msg.Price, "size", msg.Size, "side", msg.Side)
 
 	// 解析时间戳
 	var ts int64

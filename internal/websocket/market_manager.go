@@ -74,7 +74,7 @@ func (m *MarketManager) Subscribe(tokenIDs []string) error {
 
 	// 设置状态变更回调
 	m.pool.SetStateChangeHandler(func(clientID string, state ConnectionState) {
-		logger.WS("[MarketManager] client %s state changed to %s", clientID, state)
+		logger.WS("[MarketManager] connection state changed", "client", clientID, "state", state.String())
 
 		// 如果断开连接，清除相关订单簿的初始化状态
 		if state == StateReconnecting || state == StateDisconnected {
@@ -102,7 +102,7 @@ func (m *MarketManager) handleClientDisconnect(clientID string) {
 			// 重置订单簿状态（保留对象引用，避免外部持有旧引用的问题）
 			ob.Reset()
 			m.pendingChanges[tokenID] = make([]*pendingPriceChange, 0)
-			logger.WS("[MarketManager] reset orderbook for token %s due to client %s disconnect", tokenID, clientID)
+			logger.WS("[MarketManager] reset orderbook due to disconnect", "token", tokenID, "client", clientID)
 		}
 	}
 }
@@ -126,11 +126,11 @@ func (m *MarketManager) handleMessage(data []byte) {
 func (m *MarketManager) handleMessageArray(data []byte) {
 	var rawMessages []json.RawMessage
 	if err := json.Unmarshal(data, &rawMessages); err != nil {
-		logger.WS("[MarketManager] failed to unmarshal message array: %v", err)
+		logger.WS("[MarketManager] failed to unmarshal message array", "error", err)
 		return
 	}
 
-	logger.WS("[MarketManager] received batch of %d messages", len(rawMessages))
+	logger.WS("[MarketManager] received batch", "count", len(rawMessages))
 
 	for _, rawMsg := range rawMessages {
 		m.handleSingleMessage(rawMsg)
@@ -142,7 +142,7 @@ func (m *MarketManager) handleSingleMessage(data []byte) {
 	// 首先解析消息类型
 	var raw RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
-		logger.WS("[MarketManager] failed to unmarshal raw message: %v", err)
+		logger.WS("[MarketManager] failed to unmarshal raw message", "error", err)
 		return
 	}
 
@@ -166,14 +166,14 @@ func (m *MarketManager) handleSingleMessage(data []byte) {
 func (m *MarketManager) handleBookMessage(data []byte) {
 	var msg BookMessage
 	if err := json.Unmarshal(data, &msg); err != nil {
-		logger.WS("[MarketManager] failed to unmarshal book message: %v", err)
+		logger.WS("[MarketManager] failed to unmarshal book message", "error", err)
 		return
 	}
 
 	// 解析时间戳
 	ts, err := strconv.ParseInt(msg.Timestamp, 10, 64)
 	if err != nil {
-		logger.WS("[MarketManager] failed to parse timestamp: %v", err)
+		logger.WS("[MarketManager] failed to parse timestamp", "error", err)
 		return
 	}
 
@@ -182,7 +182,7 @@ func (m *MarketManager) handleBookMessage(data []byte) {
 
 	ob, exists := m.orderBooks[msg.AssetID]
 	if !exists {
-		logger.WS("[MarketManager] received book for unknown token: %s", msg.AssetID)
+		logger.WS("[MarketManager] received book for unknown token", "token", msg.AssetID)
 		return
 	}
 
@@ -202,7 +202,7 @@ func (m *MarketManager) handleBookMessage(data []byte) {
 			}
 		}
 		if appliedCount > 0 {
-			logger.WS("[MarketManager] applied %d pending price changes for token %s", appliedCount, msg.AssetID)
+			logger.WS("[MarketManager] applied pending price changes", "count", appliedCount, "token", msg.AssetID)
 		}
 
 		// 清空待处理消息
@@ -221,14 +221,14 @@ func (m *MarketManager) handleBookMessage(data []byte) {
 func (m *MarketManager) handlePriceChangeMessage(data []byte) {
 	var msg PriceChangeMessage
 	if err := json.Unmarshal(data, &msg); err != nil {
-		logger.WS("[MarketManager] failed to unmarshal price_change message: %v", err)
+		logger.WS("[MarketManager] failed to unmarshal price_change message", "error", err)
 		return
 	}
 
 	// 解析时间戳
 	ts, err := strconv.ParseInt(msg.Timestamp, 10, 64)
 	if err != nil {
-		logger.WS("[MarketManager] failed to parse timestamp: %v", err)
+		logger.WS("[MarketManager] failed to parse timestamp", "error", err)
 		return
 	}
 
@@ -241,7 +241,7 @@ func (m *MarketManager) handlePriceChangeMessage(data []byte) {
 
 		ob, exists := m.orderBooks[change.AssetID]
 		if !exists {
-			logger.WS("[MarketManager] received price_change for unknown token: %s", change.AssetID)
+			logger.WS("[MarketManager] received price_change for unknown token", "token", change.AssetID)
 			continue
 		}
 

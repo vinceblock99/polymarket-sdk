@@ -222,7 +222,7 @@ func main() {
 	fmt.Println("\n=== 连接状态 ===")
 	status := marketClient.GetConnectionStatus()
 	for connID, state := range status {
-		fmt.Printf("连接 %s: %s\n", connID, state)
+		fmt.Printf("连接 %s: %s\n", connID, state.String())
 	}
 
 	fmt.Println("\n=== 测试完成 ===")

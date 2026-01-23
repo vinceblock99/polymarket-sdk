@@ -100,9 +100,18 @@ marketClient.Subscribe(tokenIDs)
 
 | 类型 | 触发时机 | 关键字段 |
 |------|----------|----------|
-| `PLACEMENT` | 订单创建成功（订单簿挂单成功） | order_id, price, size, side |
-| `UPDATE` | 订单状态变化 (部分/全部成交) | size_matched, associate_trades |
+| `PLACEMENT` | 订单创建成功（订单簿挂单成功） | order_id, price, original_size, side |
+| `UPDATE` | 订单状态变化 (部分/全部成交) | original_size, size_matched, associate_trades |
 | `CANCELLATION` | 订单取消成功 | order_id |
+
+#### Size 字段说明
+
+| 字段 | 含义 | 用途 |
+|------|------|------|
+| `original_size` | 订单原始挂单数量 | 可用于校验挂单数量是否与下单请求一致 |
+| `size_matched` | 已成交数量 | 追踪订单成交进度，部分成交时逐步累加 |
+
+> **提示**: `original_size` 应与下单请求中的 size 一致，可用于验证订单是否正确创建
 
 #### 订阅方式
 
@@ -205,14 +214,18 @@ Maker 单: Order PLACEMENT → (等待) → Order UPDATE + Trade MATCHED → Tra
 Taker 单: Trade MATCHED (立即，无 Order PLACEMENT) → Trade MINED
 ```
 
-**⚠️ 重要: Trade.Price 字段问题**
+**⚠️ 重要: Maker 单的 Trade 消息字段问题**
 
-| 订单类型 | Trade.Price | 实际含义 | 是否可用 |
-|----------|-------------|----------|----------|
-| **Maker** | 0.59 | 对手方视角 (互补价格) | ❌ 不要使用 |
-| **Taker** | 0.40 | 真实成交价格 | ✅ 可直接使用 |
+| 订单类型 | Trade.Price | Trade.Size | 是否可用 |
+|----------|-------------|------------|----------|
+| **Maker** | 0.59 (对手方视角) | 100 (对手方数量) | ❌ 均不可用 |
+| **Taker** | 0.40 (真实价格) | 5 (真实数量) | ✅ 可直接使用 |
 
-> Maker 单的 `Trade.Price` = 1 - 实际价格，这是对手方视角的价格，**请使用 Order UPDATE 获取准确价格**
+> **Maker 单的 Trade 消息是对手方视角**:
+> - `Trade.Price` = 1 - 实际价格 (互补价格)
+> - `Trade.Size` = 对手方的成交数量，不是自己的成交数量
+>
+> **解决方案**: Maker 单请使用 `Order UPDATE` 消息获取准确的 `price` 和 `size_matched`
 
 ---
 
@@ -220,30 +233,39 @@ Taker 单: Trade MATCHED (立即，无 Order PLACEMENT) → Trade MINED
 
 ### 统一成交信息获取方案
 
-| 订单类型 | 推荐消息来源 | 获取字段 |
-|----------|--------------|----------|
-| **Maker** | Order UPDATE | price, size_matched, side |
-| **Taker** | Trade MATCHED | price, size, side |
+| 订单类型 | 推荐消息来源 | 获取字段 | 备注 |
+|----------|--------------|----------|------|
+| **Maker** | Order UPDATE | price, size_matched, side | original_size 可用于校验挂单数量 |
+| **Taker** | Trade MATCHED | price, size, side | Trade 消息字段均可信 |
+
+> **注意**: Maker 单的 Trade 消息中 price 和 size 均为对手方视角，不可使用
 
 ### 代码示例
 
 ```go
-// Maker 单处理 - 使用 Order UPDATE (价格准确)
+// Maker 单处理 - 使用 Order UPDATE (价格和数量准确)
 case order := <-orderChan:
+    if order.Type == "PLACEMENT" {
+        // 校验挂单数量是否正确
+        originalSize := order.OriginalSize  // ✅ 挂单数量
+        log.Printf("Maker 挂单成功: %s %.2f @ %.4f", order.Side, originalSize, order.Price)
+    }
+
     if order.Type == "UPDATE" && order.SizeMatched > 0 {
-        price := order.Price           // ✅ 真实成交价格
-        sizeMatched := order.SizeMatched
+        price := order.Price              // ✅ 真实成交价格
+        sizeMatched := order.SizeMatched  // ✅ 已成交数量
+        originalSize := order.OriginalSize // 可对比判断是否全部成交
         side := order.Side
         tradeIDs := order.AssociateTrades
 
-        log.Printf("Maker 成交: %s %.2f @ %.4f", side, sizeMatched, price)
+        log.Printf("Maker 成交: %s %.2f/%.2f @ %.4f", side, sizeMatched, originalSize, price)
     }
 
 // Taker 单处理 - 使用 Trade MATCHED
 case trade := <-tradeChan:
     if trade.Status == "MATCHED" {
         price := trade.Price  // ✅ 真实成交价格
-        size := trade.Size
+        size := trade.Size    // ✅ 真实成交数量
         side := trade.Side
 
         log.Printf("Taker 成交: %s %.2f @ %.4f", side, size, price)
@@ -415,11 +437,13 @@ go func() {
 
 ## 常见问题
 
-### Q: 为什么 Maker 单的 Trade.Price 是错误的？
+### Q: 为什么 Maker 单的 Trade 消息字段不能用？
 
-Polymarket 的 Trade 消息中，Maker 单的 `price` 字段是**对手方视角**的价格 (即 1 - 实际价格)。这是因为二元期权市场的特性：买方价格 + 卖方价格 = 1。
+Polymarket 的 Trade 消息中，Maker 单的 `price` 和 `size` 字段都是**对手方视角**:
+- `price` = 1 - 实际价格 (互补价格，因为二元期权 买方价格 + 卖方价格 = 1)
+- `size` = 对手方的成交数量，不是自己的成交数量
 
-**解决方案**: 对于 Maker 单，使用 `Order UPDATE` 消息获取准确的成交价格。
+**解决方案**: 对于 Maker 单，使用 `Order UPDATE` 消息获取准确的 `price` 和 `size_matched`。
 
 ### Q: 如何区分 Maker 和 Taker 单？
 

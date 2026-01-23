@@ -72,11 +72,12 @@ func Error(msg string, args ...any) {
 	}
 }
 
-func WS(msg string, args ...any) {
+func WS(format string, args ...any) {
 	if globalLogger != nil {
-		globalLogger.WS(msg, args...)
+		globalLogger.WS(format, args...)
+	} else {
+		slog.Default().Info(format, args...)
 	}
-	// WS is no-op before Init, since there's no file to write to
 }
 
 func With(args ...any) *Logger {
@@ -199,7 +200,7 @@ func (l *Logger) With(args ...any) *Logger {
 	}
 }
 
-// WS logs a message to ws.log (no level distinction).
+// WS logs a message to ws.log using slog key-value style.
 func (l *Logger) WS(msg string, args ...any) {
 	l.ws.Info(msg, args...)
 }
