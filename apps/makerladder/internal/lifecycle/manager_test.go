@@ -279,8 +279,8 @@ func TestManager_HandleMarketEnd_NilCallbacks(t *testing.T) {
 	pos := position.NewTracker()
 
 	// Add some position
-	pos.UpdateFromTrade("UP", 10, decimal.NewFromFloat(0.30))
-	pos.UpdateFromTrade("DOWN", 10, decimal.NewFromFloat(0.70))
+	pos.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.30))
+	pos.ApplyTrade("DOWN", "BUY", 10, decimal.NewFromFloat(0.70))
 
 	manager := NewManager(cfg, marketCfg, nil, pos)
 

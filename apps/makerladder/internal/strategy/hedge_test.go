@@ -172,10 +172,10 @@ func TestHedgeParams(t *testing.T) {
 			pos := position.NewTracker()
 			// 模拟仓位
 			if tt.upSize > 0 {
-				pos.UpdateFromTrade("UP", tt.upSize, tt.upAvg)
+				pos.ApplyTrade("UP", "BUY", tt.upSize, tt.upAvg)
 			}
 			if tt.downSize > 0 {
-				pos.UpdateFromTrade("DOWN", tt.downSize, tt.downAvg)
+				pos.ApplyTrade("DOWN", "BUY", tt.downSize, tt.downAvg)
 			}
 
 			market := &marketinfo.MarketInfo{
@@ -587,10 +587,10 @@ maxPrice = 0.95 - 0.35 = 0.60 (仍有充足对冲空间)
 			// 创建仓位
 			pos := position.NewTracker()
 			if s.upSize > 0 {
-				pos.UpdateFromTrade("UP", s.upSize, s.upAvg)
+				pos.ApplyTrade("UP", "BUY", s.upSize, s.upAvg)
 			}
 			if s.downSize > 0 {
-				pos.UpdateFromTrade("DOWN", s.downSize, s.downAvg)
+				pos.ApplyTrade("DOWN", "BUY", s.downSize, s.downAvg)
 			}
 
 			net := pos.GetNetPosition()
