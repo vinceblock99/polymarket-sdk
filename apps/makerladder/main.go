@@ -8,7 +8,7 @@ import (
 	"syscall"
 
 	appconfig "github.com/polymarket/go-sdk/apps/makerladder/internal/config"
-	"github.com/polymarket/go-sdk/apps/makerladder/internal/strategy"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/engine"
 	"github.com/polymarket/go-sdk/pkg/logger"
 )
 
@@ -38,20 +38,20 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
-	engine, err := strategy.NewEngine(cfg)
+	eng, err := engine.NewEngine(cfg)
 	if err != nil {
 		logger.Error("failed to create engine", "error", err)
 		os.Exit(1)
 	}
 
-	if err := engine.Start(ctx); err != nil {
+	if err := eng.Start(ctx); err != nil {
 		logger.Error("engine start failed", "error", err)
 		os.Exit(1)
 	}
 
 	<-ctx.Done()
 
-	if err := engine.Stop(); err != nil {
+	if err := eng.Stop(); err != nil {
 		logger.Error("engine stop failed", "error", err)
 		os.Exit(1)
 	}

@@ -1,4 +1,4 @@
-package strategy
+package engine
 
 import (
 	"encoding/json"
@@ -8,7 +8,11 @@ import (
 	"time"
 )
 
-// EngineStats captures per-market summary.
+// ============================================================================
+// 统计定义
+// ============================================================================
+
+// EngineStats 引擎统计信息，每个市场周期的摘要
 type EngineStats struct {
 	// 市场信息
 	MarketID       string `json:"market_id"`
@@ -39,54 +43,22 @@ type EngineStats struct {
 	EndedAt      time.Time `json:"ended_at"`      // 引擎结束时间
 }
 
-func (e *Engine) writeStats(reason string) {
-	e.statsMu.Lock()
-	stats := e.stats
-	e.statsMu.Unlock()
-
-	if stats.MarketID == "" {
-		return
+// WriteToFile 将统计信息写入文件
+func (s *EngineStats) WriteToFile() error {
+	if s.MarketID == "" {
+		return nil
 	}
-
-	e.failMu.Lock()
-	stats.FailureCount = e.failures
-	e.failMu.Unlock()
-
-	// Collect position statistics
-	if e.position != nil {
-		stats.UpSize = e.position.UpSize()
-		stats.UpAvgPrice = e.position.UpAvg().Round(4).String()
-		stats.DownSize = e.position.DownSize()
-		stats.DownAvgPrice = e.position.DownAvg().Round(4).String()
-	}
-
-	// Collect market event times
-	if info := e.getMarketInfo(); info != nil {
-		stats.EventStartTime = info.Start.Format(time.DateTime)
-		stats.EventEndTime = info.End.Format(time.DateTime)
-	}
-
-	// Collect merge statistics
-	if e.mergeMgr != nil {
-		totalMerged, totalProfit, mergeCount := e.mergeMgr.Stats()
-		stats.TotalMerged = totalMerged
-		stats.MergeProfit = totalProfit.String()
-		stats.MergeCount = mergeCount
-	}
-
-	stats.EndedAt = time.Now().UTC()
-	stats.EndReason = reason
 
 	dir := filepath.Join("apps", "makerladder", "logs/stats")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return
+		return err
 	}
 
-	filename := fmt.Sprintf("market_%s.json", stats.MarketID)
+	filename := fmt.Sprintf("market_%s.json", s.MarketID)
 	path := filepath.Join(dir, filename)
-	payload, err := json.MarshalIndent(stats, "", "  ")
+	payload, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
-		return
+		return err
 	}
-	_ = os.WriteFile(path, payload, 0o644)
+	return os.WriteFile(path, payload, 0o644)
 }

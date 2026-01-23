@@ -1,4 +1,4 @@
-package strategy
+package engine
 
 import (
 	"context"
@@ -16,6 +16,7 @@ import (
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/merge"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/strategy"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/tracker"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
 	sdkconfig "github.com/polymarket/go-sdk/internal/config"
@@ -23,6 +24,10 @@ import (
 	"github.com/polymarket/go-sdk/pkg/logger"
 	"github.com/shopspring/decimal"
 )
+
+// ============================================================================
+// 常量
+// ============================================================================
 
 const (
 	defaultStateCheckInterval   = 1 * time.Second
@@ -34,7 +39,7 @@ const (
 // Engine 核心引擎
 // ============================================================================
 
-// Engine Makerladder 策略核心引擎
+// Engine Makerladder 核心引擎
 //
 // 职责:
 //  1. 状态机管理: Init → Opening → Running ↔ Hedging → EndGame → MarketSwitch
@@ -56,9 +61,9 @@ type Engine struct {
 	proxyAddr common.Address
 
 	marketWatcher *MarketWatcher
-	opening       *OpeningManager
-	hedge         *HedgeManager
-	endgame       *EndGameHandler
+	opening       *strategy.OpeningManager
+	hedge         *strategy.HedgeManager
+	endgame       *strategy.EndGameHandler
 	mergeMgr      *merge.Manager
 	lifecycleMgr  *lifecycle.Manager
 	orderMgr      *order.Manager
@@ -90,6 +95,12 @@ type Engine struct {
 	marketInfo *types.MarketInfo
 }
 
+// NewEngine 创建引擎实例
+//
+// 参数:
+//   - cfg: 配置对象 (必须非 nil)
+//
+// 注意: 必须配置 Account.Builder 才能使用 Proxy Wallet 下单
 func NewEngine(cfg *appconfig.Config) (*Engine, error) {
 	if cfg == nil {
 		return nil, errors.New("config is required")
@@ -98,9 +109,15 @@ func NewEngine(cfg *appconfig.Config) (*Engine, error) {
 	openWindow, closeWindow, pollInterval := cfg.Strategy.ParsedDurations()
 	hedgeRetry := cfg.Strategy.HedgeRetryDuration()
 
+	// 解析 Proxy Wallet 地址 (Builder 配置可能为空)
+	var proxyAddr common.Address
+	if cfg.Account.Builder != nil && cfg.Account.Builder.Address != "" {
+		proxyAddr = common.HexToAddress(cfg.Account.Builder.Address)
+	}
+
 	return &Engine{
 		cfg:          cfg,
-		proxyAddr:    common.HexToAddress(cfg.Account.Builder.Address),
+		proxyAddr:    proxyAddr,
 		openWindow:   openWindow,
 		closeWindow:  closeWindow,
 		pollInterval: pollInterval,
@@ -112,6 +129,7 @@ func NewEngine(cfg *appconfig.Config) (*Engine, error) {
 	}, nil
 }
 
+// Start 启动引擎
 func (e *Engine) Start(ctx context.Context) error {
 	if e.ctx != nil {
 		return errors.New("engine already started")
@@ -183,6 +201,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	return nil
 }
 
+// Stop 停止引擎
 func (e *Engine) Stop() error {
 	return e.stop("manual_stop")
 }
@@ -735,9 +754,9 @@ func (e *Engine) setMarketInfo(info *types.MarketInfo, funder string) {
 	e.stats.MarketSlug = info.Slug
 	e.statsMu.Unlock()
 
-	e.opening = NewOpeningManager(&e.cfg.Strategy.Grid, info, e.orderMgr, e.sdk, e.openWindow, funder)
-	e.hedge = NewHedgeManager(&e.cfg.Strategy.Hedge, &e.cfg.Strategy.Grid, info, e.orderMgr, e.position, e.sdk, e.hedgeRetry, funder)
-	e.endgame = NewEndGameHandler(&e.cfg.Strategy.EndGame, info, e.position, e.sdk, funder)
+	e.opening = strategy.NewOpeningManager(&e.cfg.Strategy.Grid, info, e.orderMgr, e.sdk, e.openWindow, funder)
+	e.hedge = strategy.NewHedgeManager(&e.cfg.Strategy.Hedge, &e.cfg.Strategy.Grid, info, e.orderMgr, e.position, e.sdk, e.hedgeRetry, funder)
+	e.endgame = strategy.NewEndGameHandler(&e.cfg.Strategy.EndGame, info, e.position, e.sdk, funder)
 
 	if e.mergeMgr != nil {
 		e.mergeMgr.UpdateMarketInfo(info)
@@ -853,29 +872,44 @@ func (e *Engine) logProxyWalletBalance() {
 	logger.Info("[engine] proxy wallet balance", "address", e.proxyAddr.Hex(), "usdc", balance.String())
 }
 
-func parseTradeNumbers(sizeStr, priceStr string) (int64, decimal.Decimal, bool) {
-	sizeDec, err := decimal.NewFromString(sizeStr)
-	if err != nil {
-		return 0, decimal.Zero, false
-	}
-	priceDec, err := decimal.NewFromString(priceStr)
-	if err != nil {
-		return 0, decimal.Zero, false
-	}
-	sizeInt := sizeDec.IntPart()
-	if sizeInt <= 0 {
-		return 0, decimal.Zero, false
-	}
-	return sizeInt, priceDec, true
-}
+// writeStats 写入统计信息到文件
+func (e *Engine) writeStats(reason string) {
+	e.statsMu.Lock()
+	stats := e.stats
+	e.statsMu.Unlock()
 
-func normalizeOutcome(outcome string) string {
-	switch strings.ToLower(strings.TrimSpace(outcome)) {
-	case "up", "yes":
-		return "UP"
-	case "down", "no":
-		return "DOWN"
-	default:
-		return ""
+	if stats.MarketID == "" {
+		return
 	}
+
+	e.failMu.Lock()
+	stats.FailureCount = e.failures
+	e.failMu.Unlock()
+
+	// Collect position statistics
+	if e.position != nil {
+		stats.UpSize = e.position.UpSize()
+		stats.UpAvgPrice = e.position.UpAvg().Round(4).String()
+		stats.DownSize = e.position.DownSize()
+		stats.DownAvgPrice = e.position.DownAvg().Round(4).String()
+	}
+
+	// Collect market event times
+	if info := e.getMarketInfo(); info != nil {
+		stats.EventStartTime = info.Start.Format(time.DateTime)
+		stats.EventEndTime = info.End.Format(time.DateTime)
+	}
+
+	// Collect merge statistics
+	if e.mergeMgr != nil {
+		totalMerged, totalProfit, mergeCount := e.mergeMgr.Stats()
+		stats.TotalMerged = totalMerged
+		stats.MergeProfit = totalProfit.String()
+		stats.MergeCount = mergeCount
+	}
+
+	stats.EndedAt = time.Now().UTC()
+	stats.EndReason = reason
+
+	_ = stats.WriteToFile()
 }

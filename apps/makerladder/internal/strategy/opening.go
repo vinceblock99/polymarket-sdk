@@ -25,10 +25,7 @@ type OpeningManager struct {
 	// builder.address as funder and proxyAddress
 	funder       string
 	proxyAddress common.Address
-
-	startTime  time.Time
-	openWindow time.Duration
-	attempted  bool // 是否已尝试下单 (无论成功失败)
+	openWindow   time.Duration
 }
 
 func NewOpeningManager(cfg *config.GridConfig, market *types.MarketInfo, orderMgr *order.Manager, sdk *polymarket.SDK, openWindow time.Duration, funder string) *OpeningManager {
@@ -56,10 +53,6 @@ func NewOpeningManager(cfg *config.GridConfig, market *types.MarketInfo, orderMg
 //  4. 检查价差安全性
 //  5. 填充订单参数并下单
 func (m *OpeningManager) PlaceGrid(ctx context.Context) (int, error) {
-	// 标记已尝试，用于 IsWindowExpired 判断
-	m.attempted = true
-	m.startTime = time.Now()
-
 	if m.sdk == nil {
 		return 0, fmt.Errorf("sdk is not initialized")
 	}
@@ -119,15 +112,6 @@ func (m *OpeningManager) PlaceGrid(ctx context.Context) (int, error) {
 
 	logger.Info("[opening] grid placed", "up_orders", len(upOrders), "down_orders", len(downOrders))
 	return len(allOrders), nil
-}
-
-// IsWindowExpired 检查开盘窗口是否已过期
-// 无论下单成功或失败，只要已尝试且超过窗口时间，就返回 true
-func (m *OpeningManager) IsWindowExpired() bool {
-	if !m.attempted {
-		return false
-	}
-	return time.Since(m.startTime) >= m.openWindow
 }
 
 // checkSpreadSafety 检查价差安全性

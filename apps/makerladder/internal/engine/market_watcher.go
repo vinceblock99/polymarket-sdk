@@ -1,4 +1,4 @@
-package strategy
+package engine
 
 import (
 	"context"
@@ -11,7 +11,11 @@ import (
 	"github.com/polymarket/go-sdk/pkg/logger"
 )
 
-// MarketSnapshot caches market timing and status.
+// ============================================================================
+// 市场监控
+// ============================================================================
+
+// MarketSnapshot 市场快照，缓存市场时间和状态
 type MarketSnapshot struct {
 	MarketID        string
 	Start           time.Time
@@ -22,7 +26,8 @@ type MarketSnapshot struct {
 	Err             error
 }
 
-// MarketWatcher polls market metadata for timing decisions.
+// MarketWatcher 市场监控器
+// 定期轮询市场元数据，为状态机提供时间决策依据
 type MarketWatcher struct {
 	sdk          *polymarket.SDK
 	marketID     string
@@ -32,6 +37,7 @@ type MarketWatcher struct {
 	snapshot MarketSnapshot
 }
 
+// NewMarketWatcher 创建市场监控器
 func NewMarketWatcher(sdk *polymarket.SDK, marketID string, pollInterval time.Duration) *MarketWatcher {
 	return &MarketWatcher{
 		sdk:          sdk,
@@ -40,6 +46,7 @@ func NewMarketWatcher(sdk *polymarket.SDK, marketID string, pollInterval time.Du
 	}
 }
 
+// Start 启动市场监控
 func (w *MarketWatcher) Start(ctx context.Context) {
 	w.refresh(ctx)
 
@@ -56,23 +63,25 @@ func (w *MarketWatcher) Start(ctx context.Context) {
 	}
 }
 
+// GetSnapshot 获取当前市场快照
 func (w *MarketWatcher) GetSnapshot() MarketSnapshot {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 	return w.snapshot
 }
 
-// UpdateMarketID updates the market ID and triggers an immediate refresh.
+// UpdateMarketID 更新市场 ID 并立即刷新
 func (w *MarketWatcher) UpdateMarketID(ctx context.Context, marketID string) {
 	w.mu.Lock()
 	w.marketID = marketID
-	w.snapshot = MarketSnapshot{} // Clear snapshot
+	w.snapshot = MarketSnapshot{} // 清空快照
 	w.mu.Unlock()
 
-	// Trigger immediate refresh instead of waiting for next poll cycle
+	// 立即刷新，不等待下一个轮询周期
 	go w.refresh(ctx)
 }
 
+// refresh 刷新市场数据
 func (w *MarketWatcher) refresh(ctx context.Context) {
 	if w.sdk == nil || w.sdk.Markets == nil {
 		return
@@ -91,7 +100,7 @@ func (w *MarketWatcher) refresh(ctx context.Context) {
 
 	market, err := w.sdk.Markets.GetMarket(reqCtx, currentID)
 
-	// Double check we are still watching the same market before updating
+	// 再次检查是否仍在监控同一市场
 	w.mu.RLock()
 	stillWatching := w.marketID == currentID
 	w.mu.RUnlock()
@@ -113,7 +122,7 @@ func (w *MarketWatcher) refresh(ctx context.Context) {
 	start, startErr := market.GetStartTime()
 	end, endErr := market.GetEndTime()
 
-	// Collect all parsing errors
+	// 收集所有解析错误
 	var parseErrs []error
 	if startErr != nil {
 		logger.Warn("[market_watcher] start date missing, defaulting to now", "market_id", currentID, "error", startErr)
@@ -141,6 +150,7 @@ func (w *MarketWatcher) refresh(ctx context.Context) {
 	})
 }
 
+// updateSnapshot 更新快照
 func (w *MarketWatcher) updateSnapshot(snapshot MarketSnapshot) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

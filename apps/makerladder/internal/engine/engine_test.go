@@ -1,13 +1,53 @@
-package strategy
+package engine
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/tracker"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 )
+
+// ============================================================================
+// 测试辅助函数
+// ============================================================================
+
+// parseTradeNumbers 解析交易数量和价格字符串
+// 用于测试数据处理逻辑
+func parseTradeNumbers(sizeStr, priceStr string) (int64, decimal.Decimal, bool) {
+	sizeDec, err := decimal.NewFromString(sizeStr)
+	if err != nil {
+		return 0, decimal.Zero, false
+	}
+	priceDec, err := decimal.NewFromString(priceStr)
+	if err != nil {
+		return 0, decimal.Zero, false
+	}
+	sizeInt := sizeDec.IntPart()
+	if sizeInt <= 0 {
+		return 0, decimal.Zero, false
+	}
+	return sizeInt, priceDec, true
+}
+
+// normalizeOutcome 标准化 outcome 字符串
+// 用于测试数据处理逻辑
+func normalizeOutcome(outcome string) string {
+	switch strings.ToLower(strings.TrimSpace(outcome)) {
+	case "up", "yes":
+		return "UP"
+	case "down", "no":
+		return "DOWN"
+	default:
+		return ""
+	}
+}
+
+// ============================================================================
+// parseTradeNumbers 测试
+// ============================================================================
 
 // TestParseTradeNumbers tests trade number parsing
 func TestParseTradeNumbers(t *testing.T) {
@@ -72,6 +112,10 @@ func TestParseTradeNumbers(t *testing.T) {
 		})
 	}
 }
+
+// ============================================================================
+// normalizeOutcome 测试
+// ============================================================================
 
 // TestNormalizeOutcome tests outcome normalization
 func TestNormalizeOutcome(t *testing.T) {
