@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/shopspring/decimal"
 
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/internal/config"
-	"github.com/polymarket/go-sdk/trading"
 )
 
 func main() {
@@ -24,17 +24,16 @@ func main() {
 		log.Fatalf("加载配置失败: %v", err)
 	}
 
-	// 2. 创建 SDK (使用 EOA 私钥)
-	// 注意: Trading 模块的鉴权凭证(L2 API Key) 将由 L1 私钥自动衍生或创建，
-	sdkConfig := polymarket.DefaultConfig()
-	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
+	// 2. 创建 SDK (使用 EOA 私钥，自动获取 API 凭证)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	sdkConfig := config.DefaultConfig()
+	sdk, err := polymarket.NewSDK(ctx, sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
 	if err != nil {
 		log.Fatalf("创建 SDK 失败: %v", err)
 	}
 	defer sdk.Close()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
 
 	fmt.Printf("钱包地址: %s\n\n", sdk.GetAddress())
 
@@ -43,26 +42,13 @@ func main() {
 		log.Fatalf("配置错误: eoa.address(%s) 与私钥派生地址(%s) 不一致", cfg.EOA.Address, sdk.GetAddress())
 	}
 
-	// 3. 自动生成/获取 Trading 凭证
-	fmt.Println("=== 初始化 Trading 凭证 ===")
-	creds, err := sdk.Trading.CreateOrDeriveAPICredentials(ctx)
-	if err != nil {
-		log.Fatalf("获取 Trading 凭证失败: %v", err)
-	}
+	// 3. 获取 Trading 凭证（NewSDK 已自动获取）
+	fmt.Println("=== Trading 凭证 ===")
+	creds := sdk.Trading.GetCredentials()
 	fmt.Printf("Trading API Key: %s\n", creds.APIKey)
 	fmt.Printf("(此 Key 由 L1 私钥衍生，仅用于 CLOB 交易鉴权)\n\n")
 
-	// 4.1 查询余额 (CLOB) - 主要是查看已授权额度
-	fmt.Println("=== 查询交易账户余额 (CLOB) ===")
-	balance, err := sdk.Trading.GetCollateralBalance(ctx)
-	if err != nil {
-		log.Fatalf("查询余额失败: %v", err)
-	}
-	fmt.Printf("CLOB 可用余额: %s USDC\n", balance.Balance)
-	fmt.Printf("CLOB 授权额度: %s USDC\n", balance.Allowance)
-	fmt.Println()
-
-	// 4.2 查询 Proxy Wallet 余额（用于 Proxy Wallet 下单）
+	// 4. 查询 Proxy Wallet 余额（用于 Proxy Wallet 下单）
 	proxyAddress := common.HexToAddress(cfg.ProxyWallet.Address)
 	fmt.Printf("Proxy Wallet 地址: %s\n", proxyAddress.Hex())
 
@@ -72,7 +58,7 @@ func main() {
 		log.Printf("查询 Proxy Wallet USDC 余额失败: %v", err)
 		proxyBalance = big.NewInt(0)
 	} else {
-		fmt.Printf("Proxy Wallet USDC 余额: %s\n", formatBalance(proxyBalance, 6))
+		fmt.Printf("Proxy Wallet USDC 余额: %s\n", decimal.NewFromBigInt(proxyBalance, -6))
 	}
 	fmt.Println()
 
@@ -123,15 +109,15 @@ func main() {
 	} else {
 		fmt.Printf("活跃订单数量: %d\n", len(orders))
 		for _, order := range orders {
-			fmt.Printf("  - %s: %s @ %s (状态: %s, ID: %s, OrderID: %s)\n",
-				order.Side, order.OriginalSize, order.Price, order.Status, order.ID, order.OrderID)
+			fmt.Printf("  - %s: %s @ %s (状态: %s, OrderID: %s)\n",
+				order.Side, order.OriginalSize, order.Price, order.Status, order.ID)
 		}
 	}
 	fmt.Println()
 
 	// 7.5 查询历史交易记录
 	fmt.Println("=== 查询历史交易记录 ===")
-	trades, err := sdk.Trading.GetTrades(ctx, nil, 3)
+	trades, err := sdk.Trading.GetTrades(ctx, nil, 50)
 	if err != nil {
 		log.Printf("查询历史交易失败: %v\n", err)
 	} else {
@@ -141,6 +127,7 @@ func main() {
 				fmt.Printf("\n交易 #%d:\n", i+1)
 				fmt.Printf("  交易ID: %s\n", trade.ID)
 				fmt.Printf("  市场: %s\n", trade.Market)
+				fmt.Printf("  maker: %s\n", trade.MakerAddress)
 				fmt.Printf("  方向: %s\n", trade.Side)       // "BUY" 或 "SELL"
 				fmt.Printf("  结果: %s\n", trade.Outcome)    // "Up" 或 "Down"
 				fmt.Printf("  价格: %s\n", trade.Price)      // 字符串格式
@@ -243,33 +230,52 @@ func main() {
 		log.Fatalf("创建订单失败: %v", err)
 	}
 	fmt.Printf("订单创建成功!\n")
-	fmt.Printf("  Order ID: %s\n", resp.OrderID)
+	fmt.Printf("  OrderQuery ID: %s\n", resp.OrderID)
 	fmt.Printf("  Status: %s\n", resp.Status)
+	fmt.Println()
 
 	// 等待 1 秒
 	time.Sleep(1 * time.Second)
+	fmt.Println("=== 查询活跃订单(创建订单后) ===")
+	openOrders, err := sdk.Trading.GetOpenOrders(ctx)
+	if err != nil {
+		log.Printf("查询订单失败: %v\n", err)
+	} else {
+		fmt.Printf("活跃订单数量: %d\n", len(openOrders))
+		for _, order := range openOrders {
+			fmt.Printf("  - %s: %s @ %s (状态: %s, OrderID: %s)\n",
+				order.Side, order.OriginalSize, order.Price, order.Status, order.ID)
+		}
+	}
+	fmt.Println()
 
 	// 立即取消订单
 	fmt.Println("正在取消订单...")
 	if resp.OrderID != "" {
-		if err = sdk.Trading.CancelOrder(ctx, resp.OrderID); err != nil {
+		if cResp, err := sdk.Trading.CancelOrder(ctx, resp.OrderID); err != nil {
 			log.Printf("取消订单失败: %v", err)
 		} else {
-			fmt.Println("订单已成功取消")
+			fmt.Println("订单已成功取消", cResp.Canceled)
+			fmt.Printf("canceled: %v\n", cResp.Canceled)
+			fmt.Printf("not-canceled: %v\n", cResp.NotCanceled)
 		}
 	}
+	fmt.Println()
+
+	// 等待 1 秒
+	time.Sleep(1 * time.Second)
+	fmt.Println("=== 查询活跃订单(取消订单后) ===")
+	remainOrders, err := sdk.Trading.GetOpenOrders(ctx)
+	if err != nil {
+		log.Printf("查询订单失败: %v\n", err)
+	} else {
+		fmt.Printf("活跃订单数量: %d\n", len(remainOrders))
+		for _, order := range remainOrders {
+			fmt.Printf("  - %s: %s @ %s (状态: %s, OrderID: %s)\n",
+				order.Side, order.OriginalSize, order.Price, order.Status, order.ID)
+		}
+	}
+	fmt.Println()
 
 	fmt.Println("\n测试完成!")
-}
-
-func formatBalance(amount *big.Int, decimals int) string {
-	divisor := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(decimals)), nil)
-	whole := new(big.Int).Div(amount, divisor)
-	remainder := new(big.Int).Mod(amount, divisor)
-
-	if remainder.Sign() == 0 {
-		return whole.String()
-	}
-
-	return fmt.Sprintf("%s.%0*d", whole.String(), decimals, remainder)
 }

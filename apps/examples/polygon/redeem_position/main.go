@@ -8,15 +8,15 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/polymarket/go-sdk/internal/polygon"
 
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/internal/config"
-	"github.com/polymarket/go-sdk/polygon"
 )
 
 const (
 	// TODO: set the market slug you want to redeem
-	MarketSlug = "btc-updown-15m-1768761000"
+	MarketSlug = "btc-updown-15m-1769016600"
 )
 
 func main() {
@@ -46,8 +46,8 @@ func main() {
 	fmt.Printf("  Builder secret length: %d\n", len(cfg.Builder.Secret))
 	fmt.Printf("  Builder passphrase length: %d\n", len(cfg.Builder.Passphrase))
 
-	sdkConfig := polymarket.DefaultConfig()
-	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
+	sdkConfig := config.DefaultConfig()
+	sdk, err := polymarket.NewSDK(ctx, sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
 	if err != nil {
 		log.Fatalf("failed to create SDK: %v", err)
 	}

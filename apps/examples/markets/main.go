@@ -8,6 +8,7 @@ import (
 	"time"
 
 	polymarket "github.com/polymarket/go-sdk"
+	"github.com/polymarket/go-sdk/internal/config"
 )
 
 func main() {
@@ -98,7 +99,7 @@ func main() {
 			}
 			fmt.Println()
 			fmt.Println("💡 Token ID 用途:")
-			fmt.Println("   • 订阅实时订单簿 (sdk.OrderBook.Subscribe)")
+			fmt.Println("   • 订阅实时订单簿 (sdk.MarketChannel().Subscribe)")
 			fmt.Println("   • 创建交易订单 (sdk.Trading.CreateOrder)")
 			fmt.Println("   • 查询持仓和余额")
 			fmt.Println()
@@ -110,24 +111,24 @@ func main() {
 		firstMarket := activeMarkets[0]
 		fmt.Println("=== WebSocket 订单簿测试 ===")
 		fmt.Printf("市场: %s\n", firstMarket.Question)
-		fmt.Printf("端点: %s\n", polymarket.WSEndpoint)
+		fmt.Printf("端点: %s\n", config.WSEndpoint)
 
 		tokenIDs := firstMarket.GetClobTokenIDs()
 		if len(tokenIDs) > 0 {
-			sdk.OrderBook.Subscribe(tokenIDs)
+			sdk.MarketChannel().Subscribe(tokenIDs)
 			fmt.Println("⏳ 正在连接 WebSocket...")
 
 			// 等待连接建立
 			time.Sleep(5 * time.Second)
 
-			bbo, err := sdk.OrderBook.GetBBO(tokenIDs[0])
+			bbo, err := sdk.MarketChannel().GetBBO(tokenIDs[0])
 			if err == nil && bbo != nil && bbo.BestBid != nil && bbo.BestAsk != nil {
 				fmt.Printf("✓ WebSocket 连接成功！\n")
 				fmt.Printf("   Best Bid: %s @ %s\n", bbo.BestBid.Price, bbo.BestBid.Size)
 				fmt.Printf("   Best Ask: %s @ %s\n", bbo.BestAsk.Price, bbo.BestAsk.Size)
 
-				midPrice, _ := sdk.OrderBook.GetMidPrice(tokenIDs[0])
-				spread, _ := sdk.OrderBook.GetSpread(tokenIDs[0])
+				midPrice, _ := sdk.MarketChannel().GetMidPrice(tokenIDs[0])
+				spread, _ := sdk.MarketChannel().GetSpread(tokenIDs[0])
 				fmt.Printf("   Mid Price: %s\n", midPrice)
 				fmt.Printf("   Spread: %s\n", spread)
 			} else {
@@ -199,7 +200,7 @@ func main() {
 	fmt.Println()
 	fmt.Println("📝 API 认证说明:")
 	fmt.Println("   • Market API: 无需任何认证 ✓")
-	fmt.Println("   • OrderBook API: 无需任何认证 ✓")
+	fmt.Println("   • marketChannel API: 无需任何认证 ✓")
 	fmt.Println("   • Trading API: 需要 L1 私钥衍生的 Trading API Key")
 	fmt.Println("   • Polygon Gasless: 需要从网站获取 Builder API Key")
 }
@@ -211,7 +212,7 @@ func printMarketTiming(ctx context.Context, sdk *polymarket.SDK, marketID string
 		return fmt.Errorf("获取市场失败: %w", err)
 	}
 
-	endDate, err := market.GetEndDate()
+	endDate, err := market.GetEndTime()
 	if err != nil {
 		return fmt.Errorf("解析收盘时间失败: %w", err)
 	}
@@ -223,7 +224,7 @@ func printMarketTiming(ctx context.Context, sdk *polymarket.SDK, marketID string
 		}
 	}
 	if startDate.IsZero() {
-		if t, err := market.GetStartDate(); err == nil {
+		if t, err := market.GetStartTime(); err == nil {
 			startDate = t
 		}
 	}

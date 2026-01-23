@@ -33,9 +33,9 @@ type BuilderConfig struct {
 }
 
 // LoadConfig 加载配置文件
-// 默认从 confidential/config.yaml 加载，也可传入自定义路径
+// 默认从 confidential/account.yaml 加载，也可传入自定义路径
 func LoadConfig(path ...string) (*AccountConfig, error) {
-	configPath := "./apps/confidential/config.yaml"
+	configPath := "./apps/confidential/account.yaml"
 	if len(path) > 0 {
 		configPath = path[0]
 	}
