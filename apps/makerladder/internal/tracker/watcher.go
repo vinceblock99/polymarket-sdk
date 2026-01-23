@@ -1,4 +1,4 @@
-package trade
+package tracker
 
 import (
 	"context"
@@ -39,6 +39,9 @@ type Watcher struct {
 	// 重连控制
 	reconnecting   bool
 	reconnectCount int
+
+	// 客户端版本号，用于检测 client 变更
+	clientVersion int
 
 	logger *slog.Logger
 }
@@ -150,7 +153,7 @@ func (w *Watcher) Resubscribe(markets []string) error {
 		w.userClient = nil
 	}
 
-	// 重置追踪器
+	// 重置追踪器 (保留 tokenOutcomes)
 	w.tracker.Reset()
 
 	// 更新市场列表
@@ -180,6 +183,9 @@ func (w *Watcher) Close() {
 			w.userClient = nil
 		}
 		w.mu.Unlock()
+
+		// 停止 tracker
+		w.tracker.Stop()
 
 		w.logger.Info("[watcher] closed")
 	})
@@ -226,46 +232,73 @@ func (w *Watcher) connect() error {
 
 	w.userClient = client
 	w.reconnectCount = 0
+	w.clientVersion++ // 递增版本号，通知 processMessages 获取新 client
 
 	return nil
 }
 
 // processMessages 处理 WebSocket 消息
+//
+// 改进：使用 clientVersion 检测 client 变更，避免在 reconnect 期间丢失消息
 func (w *Watcher) processMessages() {
+	var currentVersion int
+	var orderChan <-chan *websocket.OrderMessage
+	var tradeChan <-chan *websocket.TradeMessage
+
 	for {
-		select {
-		case <-w.closeChan:
+		// 检查是否需要更新 client
+		w.mu.RLock()
+		if w.closed {
+			w.mu.RUnlock()
 			return
-		default:
 		}
 
-		w.mu.RLock()
-		client := w.userClient
+		// 检测 client 变更
+		if currentVersion != w.clientVersion {
+			currentVersion = w.clientVersion
+			if w.userClient != nil {
+				orderChan = w.userClient.OrderUpdates()
+				tradeChan = w.userClient.TradeUpdates()
+			} else {
+				orderChan = nil
+				tradeChan = nil
+			}
+		}
 		w.mu.RUnlock()
 
-		if client == nil {
-			time.Sleep(100 * time.Millisecond)
-			continue
-		}
-
-		orderChan := client.OrderUpdates()
-		tradeChan := client.TradeUpdates()
-
+		// 如果没有有效的 channel，等待
 		if orderChan == nil || tradeChan == nil {
-			time.Sleep(100 * time.Millisecond)
-			continue
+			select {
+			case <-w.closeChan:
+				return
+			case <-time.After(100 * time.Millisecond):
+				continue
+			}
 		}
 
+		// 处理消息
 		select {
 		case <-w.closeChan:
 			return
 		case msg, ok := <-orderChan:
 			if !ok {
+				// channel 关闭，强制刷新 client
+				w.mu.Lock()
+				w.clientVersion++
+				w.mu.Unlock()
+				orderChan = nil
+				tradeChan = nil
 				continue
 			}
 			w.tracker.HandleOrderMessage(msg)
 		case msg, ok := <-tradeChan:
 			if !ok {
+				// channel 关闭，强制刷新 client
+				w.mu.Lock()
+				w.clientVersion++
+				w.mu.Unlock()
+				orderChan = nil
+				tradeChan = nil
 				continue
 			}
 			w.tracker.HandleTradeMessage(msg)
@@ -299,7 +332,7 @@ func (w *Watcher) checkConnectionAndReconnect() {
 
 	status := w.userClient.GetConnectionStatus()
 
-	// 连接正常
+	// 连接正常或正在处理中
 	if status == websocket.StateActive || status == websocket.StateConnecting ||
 		status == websocket.StateSubscribing || status == websocket.StateReconnecting {
 		w.mu.Unlock()
@@ -405,6 +438,11 @@ func (w *Watcher) reconnect() error {
 // ResetTracker 重置追踪器状态
 func (w *Watcher) ResetTracker() {
 	w.tracker.Reset()
+}
+
+// ClearTokenOutcomes 清理 token 映射
+func (w *Watcher) ClearTokenOutcomes() {
+	w.tracker.ClearTokenOutcomes()
 }
 
 // WaitForConnection 等待连接建立

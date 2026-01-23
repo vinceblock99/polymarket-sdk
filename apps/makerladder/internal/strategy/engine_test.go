@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/polymarket/go-sdk/apps/makerladder/internal/trade"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/tracker"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 )
@@ -240,7 +240,7 @@ func TestValidateFill(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fill := trade.Fill{
+			fill := tracker.Fill{
 				Outcome: tt.outcome,
 				Side:    tt.side,
 				Size:    tt.size,

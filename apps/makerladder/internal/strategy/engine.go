@@ -17,7 +17,7 @@ import (
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/merge"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
-	"github.com/polymarket/go-sdk/apps/makerladder/internal/trade"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/tracker"
 	sdkconfig "github.com/polymarket/go-sdk/internal/config"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/polymarket/go-sdk/pkg/logger"
@@ -63,7 +63,7 @@ type Engine struct {
 	lifecycleMgr  *lifecycle.Manager
 	orderMgr      *order.Manager
 	position      *position.Tracker
-	tradeWatcher  *trade.Watcher // WebSocket 成交监听
+	tradeWatcher  *tracker.Watcher // WebSocket 成交监听
 
 	openWindow   time.Duration
 	closeWindow  time.Duration
@@ -542,8 +542,8 @@ func (e *Engine) initTradeWatcher() error {
 		return errors.New("trading credentials not available")
 	}
 
-	watcherConfig := trade.DefaultWatcherConfig()
-	e.tradeWatcher = trade.NewWatcher(watcherConfig, creds, nil) // 使用默认 slog.Logger
+	watcherConfig := tracker.DefaultWatcherConfig()
+	e.tradeWatcher = tracker.NewWatcher(watcherConfig, creds, nil) // 使用默认 slog.Logger
 
 	info := e.getMarketInfo()
 	e.tradeWatcher.SetTokenOutcomes(info.UpTokenID, info.DownTokenID)
@@ -581,7 +581,7 @@ func (e *Engine) initTradeWatcher() error {
 // handleFill 处理成交回调 (MATCHED 事件)
 // 用于更新 MATCHED 仓位，用于 hedge 计算
 // 注意：merge 队列在 handleMined 中处理，因为只有上链后的 token 才能 merge
-func (e *Engine) handleFill(fill trade.Fill) {
+func (e *Engine) handleFill(fill tracker.Fill) {
 	// 校验 fill 数据
 	if !e.validateFill(fill) {
 		logger.Warn("[engine] invalid fill data, skipping",
@@ -609,7 +609,7 @@ func (e *Engine) handleFill(fill trade.Fill) {
 }
 
 // validateFill 校验 fill 数据有效性
-func (e *Engine) validateFill(fill trade.Fill) bool {
+func (e *Engine) validateFill(fill tracker.Fill) bool {
 	// 校验 outcome
 	if fill.Outcome != "UP" && fill.Outcome != "DOWN" {
 		return false
