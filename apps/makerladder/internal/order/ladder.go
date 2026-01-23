@@ -102,7 +102,7 @@ func GenerateHedgeOrders(hedgeSize int64, maxPrice decimal.Decimal, progress flo
 			Price:    price,
 			Size:     decimal.NewFromInt(sizes[i]),
 			Type:     trading.OrderTypeGTC,
-			PostOnly: true,
+			PostOnly: false, // 对冲订单不使用 PostOnly，确保能立即成交
 		})
 	}
 	return orders

@@ -132,7 +132,7 @@ func TestGenerateHedgeOrders_Basic(t *testing.T) {
 	require.NotNil(t, orders)
 	assert.Equal(t, "TOKEN", orders[0].TokenID)
 	assert.Equal(t, trading.OrderSideBuy, orders[0].Side)
-	assert.True(t, orders[0].PostOnly)
+	assert.False(t, orders[0].PostOnly) // 对冲订单使用 PostOnly=false，确保能立即成交
 
 	// Verify total size equals hedgeSize
 	var totalSize int64

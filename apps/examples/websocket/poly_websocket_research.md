@@ -236,9 +236,27 @@ Taker 单: Trade MATCHED (立即，无 Order PLACEMENT) → Trade MINED
 | 订单类型 | 推荐消息来源 | 获取字段 | 备注 |
 |----------|--------------|----------|------|
 | **Maker** | Order UPDATE | price, size_matched, side | original_size 可用于校验挂单数量 |
-| **Taker** | Trade MATCHED | price, size, side | Trade 消息字段均可信 |
+| **Taker** | Trade MATCHED | price, size, side, taker_order_id | Trade 消息字段均可信 |
 
 > **注意**: Maker 单的 Trade 消息中 price 和 size 均为对手方视角，不可使用
+
+### Maker/Taker 判断方法 (已验证)
+
+通过 Trade 消息的 `taker_order_id` 字段判断：
+
+```go
+// 判断逻辑
+if trade.TakerOrderID == ourOrderID {
+    // 我们是 Taker，Trade 数据准确，直接使用
+} else if containsOurOrder(trade.MakerOrders) {
+    // 我们是 Maker，忽略 Trade 消息，使用 Order UPDATE
+}
+```
+
+| 条件 | 结论 | 数据来源 |
+|------|------|---------|
+| `TakerOrderID` == 我们的订单 | 我们是 **Taker** | Trade MATCHED (准确) |
+| `MakerOrders` 包含我们的订单 | 我们是 **Maker** | Order UPDATE (准确) |
 
 ### 代码示例
 
@@ -262,13 +280,22 @@ case order := <-orderChan:
     }
 
 // Taker 单处理 - 使用 Trade MATCHED
+// 关键：通过 TakerOrderID 判断是否是我们的 Taker 订单
 case trade := <-tradeChan:
     if trade.Status == "MATCHED" {
-        price := trade.Price  // ✅ 真实成交价格
-        size := trade.Size    // ✅ 真实成交数量
-        side := trade.Side
+        // 判断是否是我们的 Taker 订单
+        if trade.TakerOrderID == ourOrderID {
+            // ✅ 我们是 Taker，Trade 数据准确
+            price := trade.Price  // ✅ 真实成交价格
+            size := trade.Size    // ✅ 真实成交数量
+            side := trade.Side
 
-        log.Printf("Taker 成交: %s %.2f @ %.4f", side, size, price)
+            log.Printf("Taker 成交: %s %.2f @ %.4f (OrderID=%s)",
+                side, size, price, trade.TakerOrderID)
+        } else {
+            // 我们是 Maker，忽略此消息，等待 Order UPDATE
+            log.Printf("Maker trade, waiting for Order UPDATE")
+        }
     }
     // MINED/CONFIRMED 消息可忽略
 ```
@@ -417,21 +444,10 @@ for update := range marketClient.Updates() {
 2. **连接复用**: 保持 WebSocket 长连接，避免重连开销
 3. **消息过滤**: 只订阅关注的市场，减少不必要的数据处理
 4. **并行处理**: Market Channel 和 User Channel 使用独立 goroutine
-
-### 高可用设计
-
-```go
-// 双重验证模式 (WS + REST)
-go func() {
-    for {
-        order := restClient.GetOrder(orderID)
-        if order.SizeMatched > 0 && !wsConfirmed {
-            log.Warn("REST 检测到成交但 WS 未收到，检查订阅状态")
-        }
-        time.Sleep(3 * time.Second)
-    }
-}()
-```
+5. **单通道模式**: 仅依赖 WebSocket 通道，无需 WS + REST 双重验证
+   - REST API 订单数据存在字段不准确的问题（如 `size_matched` 可能与实际不符）
+   - REST API 响应不稳定，可能出现超时或数据延迟
+   - WebSocket 推送及时且数据可靠，足以满足实时交易需求
 
 ---
 
@@ -447,6 +463,29 @@ Polymarket 的 Trade 消息中，Maker 单的 `price` 和 `size` 字段都是**�
 
 ### Q: 如何区分 Maker 和 Taker 单？
 
+**通过 Trade 消息的 `TakerOrderID` 字段判断** (推荐):
+
+```go
+// Trade 消息中包含 TakerOrderID 字段
+type TradeMessage struct {
+    TakerOrderID string           `json:"taker_order_id"` // Taker 的订单 ID
+    MakerOrders  []MakerOrderInfo `json:"maker_orders"`   // Maker 订单列表
+}
+```
+
+| 条件 | 结论 | 处理方式 |
+|------|------|---------|
+| `TakerOrderID` == 我们的订单 ID | 我们是 **Taker** | 使用 Trade MATCHED 数据 |
+| `MakerOrders` 中有我们的订单 | 我们是 **Maker** | 使用 Order UPDATE 数据 |
+
+**实测验证** (2026-01-23):
+```
+下单 OrderID: 0xf7e103bfa7482764cb4c8712ced38e6cbc2041614ac1fd81c2d76dd44dcb25b3
+Trade MATCHED TakerOrderID: 0xf7e103bfa7482764cb4c8712ced38e6cbc2041614ac1fd81c2d76dd44dcb25b3
+结果: PASS - TakerOrderID == 下单OrderID
+```
+
+**其他判断方式** (辅助):
 - **Maker**: 先收到 `PLACEMENT`，订单状态为 `LIVE`，等待一段时间后才成交
 - **Taker**: 下单后立即收到 `Trade MATCHED`，无 `PLACEMENT` 阶段
 
@@ -501,11 +540,12 @@ market := findCurrentMarketBySlug("btc-updown-15m")
 ```json
 {
   "status": "MATCHED",
-  "id": "a27fa4b7-55c6-4c81-a2ae-51b5f1cb6fba",
-  "market": "0xf86a7fc2cc2278406e242a137a7185abd20bd096afcccfe9c1850cd08a85d75e",
-  "price": "0.4",
+  "id": "7ec054a7-1758-47fb-89c5-ee220d2547de",
+  "market": "0x0f6ec1690ee713997c5466926b5fbe0c7a978749587779e0ffa76f9ec6e9dab4",
+  "price": "0.51",
   "size": "5",
   "side": "SELL",
+  "taker_order_id": "0xf7e103bfa7482764cb4c8712ced38e6cbc2041614ac1fd81c2d76dd44dcb25b3",
   "owner": "af4e5515-a5ea-c226-0944-06424182af4e"
 }
 ```
@@ -552,9 +592,17 @@ REST 订单状态: Status=LIVE (确认是 Maker 单)
 PASS: WS 和 REST 都检测到成交
 
 === 步骤 2: 下 Taker 卖单 ===
-Taker 卖单: SELL 5 @ 0.37
-[TRADE] status=MATCHED price=0.4 size=5 side=SELL
+Taker 卖单: SELL 5 @ 0.51
+下单响应: OrderID=0xf7e103bfa7482764cb4c8712ced38e6cbc2041614ac1fd81c2d76dd44dcb25b3
+
+[TRADE] status=MATCHED price=0.51 size=5 side=SELL
+        TakerOrderID=0xf7e103bfa7482764cb4c8712ced38e6cbc2041614ac1fd81c2d76dd44dcb25b3
 REST 订单状态: Status=MATCHED (确认是 Taker 单)
+
+--- Taker 卖单成交验证 ---
+下单 OrderID: 0xf7e103bfa7482764cb4c8712ced38e6cbc2041614ac1fd81c2d76dd44dcb25b3
+TakerOrderID: 0xf7e103bfa7482764cb4c8712ced38e6cbc2041614ac1fd81c2d76dd44dcb25b3
+PASS: TakerOrderID == 下单OrderID ✅
 
 ============================================================
 Maker 成交 (Order UPDATE): true
