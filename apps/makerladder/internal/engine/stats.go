@@ -41,6 +41,14 @@ type EngineStats struct {
 	EndReason    string    `json:"end_reason"`    // 结束原因
 	StartedAt    time.Time `json:"started_at"`    // 引擎启动时间
 	EndedAt      time.Time `json:"ended_at"`      // 引擎结束时间
+
+	// 内部字段，不序列化
+	logDir string `json:"-"` // 日志目录，用于 WriteToFile
+}
+
+// SetLogDir 设置日志目录
+func (s *EngineStats) SetLogDir(dir string) {
+	s.logDir = dir
 }
 
 // WriteToFile 将统计信息写入文件
@@ -49,7 +57,13 @@ func (s *EngineStats) WriteToFile() error {
 		return nil
 	}
 
-	dir := filepath.Join("apps", "makerladder", "logs/stats")
+	// 使用配置的日志目录，如果未设置则使用默认值
+	baseDir := s.logDir
+	if baseDir == "" {
+		baseDir = "apps/makerladder/logs"
+	}
+
+	dir := filepath.Join(baseDir, "stats")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}

@@ -2,202 +2,20 @@ package engine
 
 import (
 	"context"
-	"strings"
 	"testing"
+	"time"
 
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/tracker"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 )
 
 // ============================================================================
-// 测试辅助函数
-// ============================================================================
-
-// parseTradeNumbers 解析交易数量和价格字符串
-// 用于测试数据处理逻辑
-func parseTradeNumbers(sizeStr, priceStr string) (int64, decimal.Decimal, bool) {
-	sizeDec, err := decimal.NewFromString(sizeStr)
-	if err != nil {
-		return 0, decimal.Zero, false
-	}
-	priceDec, err := decimal.NewFromString(priceStr)
-	if err != nil {
-		return 0, decimal.Zero, false
-	}
-	sizeInt := sizeDec.IntPart()
-	if sizeInt <= 0 {
-		return 0, decimal.Zero, false
-	}
-	return sizeInt, priceDec, true
-}
-
-// normalizeOutcome 标准化 outcome 字符串
-// 用于测试数据处理逻辑
-func normalizeOutcome(outcome string) string {
-	switch strings.ToLower(strings.TrimSpace(outcome)) {
-	case "up", "yes":
-		return "UP"
-	case "down", "no":
-		return "DOWN"
-	default:
-		return ""
-	}
-}
-
-// ============================================================================
-// parseTradeNumbers 测试
-// ============================================================================
-
-// TestParseTradeNumbers tests trade number parsing
-func TestParseTradeNumbers(t *testing.T) {
-	tests := []struct {
-		name      string
-		sizeStr   string
-		priceStr  string
-		wantSize  int64
-		wantPrice decimal.Decimal
-		wantOk    bool
-	}{
-		{
-			name:      "valid numbers",
-			sizeStr:   "10",
-			priceStr:  "0.35",
-			wantSize:  10,
-			wantPrice: decimal.NewFromFloat(0.35),
-			wantOk:    true,
-		},
-		{
-			name:      "decimal size truncated",
-			sizeStr:   "10.5",
-			priceStr:  "0.30",
-			wantSize:  10,
-			wantPrice: decimal.NewFromFloat(0.30),
-			wantOk:    true,
-		},
-		{
-			name:     "invalid size",
-			sizeStr:  "abc",
-			priceStr: "0.35",
-			wantOk:   false,
-		},
-		{
-			name:     "invalid price",
-			sizeStr:  "10",
-			priceStr: "xyz",
-			wantOk:   false,
-		},
-		{
-			name:     "zero size",
-			sizeStr:  "0",
-			priceStr: "0.35",
-			wantOk:   false,
-		},
-		{
-			name:     "negative size",
-			sizeStr:  "-10",
-			priceStr: "0.35",
-			wantOk:   false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			size, price, ok := parseTradeNumbers(tt.sizeStr, tt.priceStr)
-			assert.Equal(t, tt.wantOk, ok)
-			if ok {
-				assert.Equal(t, tt.wantSize, size)
-				assert.True(t, price.Equal(tt.wantPrice))
-			}
-		})
-	}
-}
-
-// ============================================================================
-// normalizeOutcome 测试
-// ============================================================================
-
-// TestNormalizeOutcome tests outcome normalization
-func TestNormalizeOutcome(t *testing.T) {
-	tests := []struct {
-		input    string
-		expected string
-	}{
-		{"up", "UP"},
-		{"UP", "UP"},
-		{"Up", "UP"},
-		{" up ", "UP"},
-		{"down", "DOWN"},
-		{"DOWN", "DOWN"},
-		{"Down", "DOWN"},
-		{" down ", "DOWN"},
-		{"yes", "UP"},
-		{"YES", "UP"},
-		{"no", "DOWN"},
-		{"NO", "DOWN"},
-		{"invalid", ""},
-		{"", ""},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			result := normalizeOutcome(tt.input)
-			assert.Equal(t, tt.expected, result)
-		})
-	}
-}
-
-// TestSyncTradesFlow tests the syncTrades data flow conceptually
-// Note: Full integration test requires mocking SDK, this tests the helper functions
-func TestSyncTradesFlow(t *testing.T) {
-	// Simulate trade data processing
-	trades := []struct {
-		ID      string
-		Size    string
-		Price   string
-		Outcome string
-		Side    string
-	}{
-		{"trade3", "5", "0.35", "Up", "BUY"},  // newest
-		{"trade2", "10", "0.30", "Up", "BUY"}, // middle
-		{"trade1", "15", "0.25", "Up", "BUY"}, // oldest (already seen)
-	}
-
-	lastSeenID := "trade1"
-	var processedCount int
-
-	// Process from oldest to newest (reverse order)
-	for i := len(trades) - 1; i >= 0; i-- {
-		trade := trades[i]
-
-		// Skip already processed
-		if trade.ID == lastSeenID {
-			continue
-		}
-
-		size, price, ok := parseTradeNumbers(trade.Size, trade.Price)
-		if !ok {
-			continue
-		}
-		outcome := normalizeOutcome(trade.Outcome)
-		if outcome == "" {
-			continue
-		}
-
-		t.Logf("Processing trade: id=%s, outcome=%s, side=%s, size=%d, price=%s",
-			trade.ID, outcome, trade.Side, size, price.String())
-		processedCount++
-	}
-
-	assert.Equal(t, 2, processedCount, "Should process 2 new trades (trade2 and trade3)")
-}
-
-// ============================================================================
 // validateFill 测试
 // ============================================================================
 
 func TestValidateFill(t *testing.T) {
-	// 创建最小化的 Engine 用于测试
 	e := &Engine{}
 
 	tests := []struct {
@@ -297,99 +115,357 @@ func TestValidateFill(t *testing.T) {
 }
 
 // ============================================================================
-// Engine 状态机测试
+// 状态转换辅助函数测试
 // ============================================================================
 
-func TestEngineStateTransitionBasic(t *testing.T) {
-	// 测试基本的状态转换逻辑
+func TestCheckInitTransition(t *testing.T) {
+	e := &Engine{
+		openWindow: 5 * time.Minute,
+	}
+
 	tests := []struct {
-		name        string
-		from        State
-		to          State
-		shouldAllow bool
+		name          string
+		now           time.Time
+		snapshot      MarketSnapshot
+		shouldTransit bool
+		expectedState State
 	}{
-		// Init 状态可以转换到的状态
-		{"Init -> Opening", StateInit, StateOpening, true},
-		{"Init -> WaitingNextMarket", StateInit, StateWaitingNextMarket, true},
-		{"Init -> Stopped", StateInit, StateStopped, true},
-		{"Init -> Running", StateInit, StateRunning, false},
-		{"Init -> Hedging", StateInit, StateHedging, false},
-
-		// Opening 状态可以转换到的状态
-		{"Opening -> Running", StateOpening, StateRunning, true},
-		{"Opening -> Hedging", StateOpening, StateHedging, true},
-		{"Opening -> EndGame", StateOpening, StateEndGame, true},
-		{"Opening -> Stopped", StateOpening, StateStopped, true},
-
-		// Running 状态可以转换到的状态
-		{"Running -> Hedging", StateRunning, StateHedging, true},
-		{"Running -> EndGame", StateRunning, StateEndGame, true},
-		{"Running -> Stopped", StateRunning, StateStopped, true},
-		{"Running -> Opening", StateRunning, StateOpening, false},
-
-		// Hedging 状态可以转换到的状态
-		{"Hedging -> Running", StateHedging, StateRunning, true},
-		{"Hedging -> EndGame", StateHedging, StateEndGame, true},
-		{"Hedging -> Stopped", StateHedging, StateStopped, true},
-		{"Hedging -> Opening", StateHedging, StateOpening, false},
-
-		// EndGame 状态可以转换到的状态
-		{"EndGame -> MarketSwitch", StateEndGame, StateMarketSwitch, true},
-		{"EndGame -> Stopped", StateEndGame, StateStopped, true},
-		{"EndGame -> Running", StateEndGame, StateRunning, false},
-
-		// MarketSwitch 状态可以转换到的状态
-		{"MarketSwitch -> Init", StateMarketSwitch, StateInit, true},
-		{"MarketSwitch -> Stopped", StateMarketSwitch, StateStopped, true},
-
-		// WaitingNextMarket 状态可以转换到的状态
-		{"WaitingNextMarket -> MarketSwitch", StateWaitingNextMarket, StateMarketSwitch, true},
-		{"WaitingNextMarket -> Stopped", StateWaitingNextMarket, StateStopped, true},
+		{
+			name: "市场未开始，不转换",
+			now:  time.Date(2024, 1, 1, 9, 55, 0, 0, time.UTC),
+			snapshot: MarketSnapshot{
+				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			},
+			shouldTransit: false,
+			expectedState: StateInit,
+		},
+		{
+			name: "市场已开始，在开仓窗口内，转换到 Opening",
+			now:  time.Date(2024, 1, 1, 10, 2, 0, 0, time.UTC),
+			snapshot: MarketSnapshot{
+				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			},
+			shouldTransit: true,
+			expectedState: StateOpening,
+		},
+		{
+			name: "市场已开始，超过开仓窗口，转换到 WaitingNextMarket",
+			now:  time.Date(2024, 1, 1, 10, 10, 0, 0, time.UTC),
+			snapshot: MarketSnapshot{
+				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			},
+			shouldTransit: true,
+			expectedState: StateWaitingNextMarket,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := tt.from.CanTransitionTo(tt.to)
-			assert.Equal(t, tt.shouldAllow, got, "from=%s to=%s", tt.from, tt.to)
+			shouldTransit, nextState := e.checkInitTransition(tt.now, tt.snapshot)
+			assert.Equal(t, tt.shouldTransit, shouldTransit)
+			if shouldTransit {
+				assert.Equal(t, tt.expectedState, nextState)
+			}
 		})
 	}
 }
 
-// TestEngineStateFlow 测试完整的状态流转
-func TestEngineStateFlow(t *testing.T) {
-	t.Log("正常流程: Init → Opening → Running → Hedging → Running → EndGame → MarketSwitch → Init")
+func TestCheckOpeningTransition(t *testing.T) {
+	tests := []struct {
+		name          string
+		now           time.Time
+		snapshot      MarketSnapshot
+		shouldTransit bool
+		expectedState State
+	}{
+		{
+			name: "接近收盘，优先转换到 EndGame",
+			now:  time.Date(2024, 1, 1, 10, 52, 0, 0, time.UTC),
+			snapshot: MarketSnapshot{
+				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			},
+			shouldTransit: true,
+			expectedState: StateEndGame,
+		},
+		{
+			name: "开仓窗口结束，净仓位为 0，转换到 Running",
+			now:  time.Date(2024, 1, 1, 10, 6, 0, 0, time.UTC),
+			snapshot: MarketSnapshot{
+				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			},
+			shouldTransit: true,
+			expectedState: StateRunning,
+		},
+		{
+			name: "仍在开仓窗口内，净仓位为 0，不转换",
+			now:  time.Date(2024, 1, 1, 10, 3, 0, 0, time.UTC),
+			snapshot: MarketSnapshot{
+				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			},
+			shouldTransit: false,
+			expectedState: StateOpening,
+		},
+	}
 
-	// 模拟状态转换
-	states := []State{StateInit, StateOpening, StateRunning, StateHedging, StateRunning, StateEndGame, StateMarketSwitch, StateInit}
-
-	for i := 0; i < len(states)-1; i++ {
-		from := states[i]
-		to := states[i+1]
-		assert.True(t, from.CanTransitionTo(to), "Step %d: %s -> %s should be allowed", i+1, from, to)
-		t.Logf("Step %d: %s → %s ✓", i+1, from, to)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := &Engine{
+				openWindow:  5 * time.Minute,
+				closeWindow: 10 * time.Minute,
+				position:    position.NewTracker(), // 初始净仓位为 0
+			}
+			shouldTransit, nextState := e.checkOpeningTransition(tt.now, tt.snapshot)
+			assert.Equal(t, tt.shouldTransit, shouldTransit)
+			if shouldTransit {
+				assert.Equal(t, tt.expectedState, nextState)
+			}
+		})
 	}
 }
 
-// TestEngineLatestartScenario 测试晚启动场景
-func TestEngineLatestartScenario(t *testing.T) {
-	t.Log("晚启动场景: Init → WaitingNextMarket → MarketSwitch → Init → Opening")
+func TestCheckOpeningTransitionWithNetPosition(t *testing.T) {
+	// 测试有净仓位时转换到 Hedging
+	e := &Engine{
+		openWindow:  5 * time.Minute,
+		closeWindow: 10 * time.Minute,
+		position:    position.NewTracker(),
+	}
 
-	states := []State{StateInit, StateWaitingNextMarket, StateMarketSwitch, StateInit, StateOpening}
+	// 模拟有净仓位 (买入 UP)
+	e.position.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.35))
 
-	for i := 0; i < len(states)-1; i++ {
-		from := states[i]
-		to := states[i+1]
-		assert.True(t, from.CanTransitionTo(to), "Step %d: %s -> %s should be allowed", i+1, from, to)
-		t.Logf("Step %d: %s → %s ✓", i+1, from, to)
+	snapshot := MarketSnapshot{
+		Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+		End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+	}
+	now := time.Date(2024, 1, 1, 10, 3, 0, 0, time.UTC)
+
+	shouldTransit, nextState := e.checkOpeningTransition(now, snapshot)
+	assert.True(t, shouldTransit, "有净仓位应该触发转换")
+	assert.Equal(t, StateHedging, nextState, "应该转换到 Hedging 状态")
+}
+
+func TestCheckRunningTransition(t *testing.T) {
+	tests := []struct {
+		name          string
+		now           time.Time
+		snapshot      MarketSnapshot
+		shouldTransit bool
+		expectedState State
+	}{
+		{
+			name: "接近收盘，转换到 EndGame",
+			now:  time.Date(2024, 1, 1, 10, 52, 0, 0, time.UTC),
+			snapshot: MarketSnapshot{
+				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			},
+			shouldTransit: true,
+			expectedState: StateEndGame,
+		},
+		{
+			name: "正常运行，净仓位为 0，不转换",
+			now:  time.Date(2024, 1, 1, 10, 30, 0, 0, time.UTC),
+			snapshot: MarketSnapshot{
+				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			},
+			shouldTransit: false,
+			expectedState: StateRunning,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := &Engine{
+				closeWindow: 10 * time.Minute,
+				position:    position.NewTracker(),
+			}
+			shouldTransit, nextState := e.checkRunningTransition(tt.now, tt.snapshot)
+			assert.Equal(t, tt.shouldTransit, shouldTransit)
+			if shouldTransit {
+				assert.Equal(t, tt.expectedState, nextState)
+			}
+		})
+	}
+}
+
+func TestCheckRunningTransitionWithNetPosition(t *testing.T) {
+	e := &Engine{
+		closeWindow: 10 * time.Minute,
+		position:    position.NewTracker(),
+	}
+
+	// 模拟有净仓位
+	e.position.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.35))
+
+	snapshot := MarketSnapshot{
+		Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+		End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+	}
+	now := time.Date(2024, 1, 1, 10, 30, 0, 0, time.UTC)
+
+	shouldTransit, nextState := e.checkRunningTransition(now, snapshot)
+	assert.True(t, shouldTransit, "有净仓位应该触发转换")
+	assert.Equal(t, StateHedging, nextState, "应该转换到 Hedging 状态")
+}
+
+func TestCheckHedgingTransition(t *testing.T) {
+	t.Run("接近收盘，优先转换到 EndGame", func(t *testing.T) {
+		e := &Engine{
+			closeWindow: 10 * time.Minute,
+			position:    position.NewTracker(),
+		}
+		// 即使有净仓位，接近收盘也优先转换到 EndGame
+		e.position.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.35))
+
+		snapshot := MarketSnapshot{
+			Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+			End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+		}
+		now := time.Date(2024, 1, 1, 10, 52, 0, 0, time.UTC)
+
+		shouldTransit, nextState := e.checkHedgingTransition(now, snapshot)
+		assert.True(t, shouldTransit)
+		assert.Equal(t, StateEndGame, nextState)
+	})
+
+	t.Run("仍有净仓位，不转换", func(t *testing.T) {
+		e := &Engine{
+			closeWindow: 10 * time.Minute,
+			position:    position.NewTracker(),
+		}
+		e.position.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.35))
+
+		snapshot := MarketSnapshot{
+			Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+			End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+		}
+		now := time.Date(2024, 1, 1, 10, 30, 0, 0, time.UTC)
+
+		shouldTransit, nextState := e.checkHedgingTransition(now, snapshot)
+		assert.False(t, shouldTransit)
+		assert.Equal(t, StateHedging, nextState)
+	})
+
+	t.Run("净仓位归零，转换回 Running", func(t *testing.T) {
+		e := &Engine{
+			closeWindow: 10 * time.Minute,
+			position:    position.NewTracker(),
+		}
+		// 净仓位为 0
+
+		snapshot := MarketSnapshot{
+			Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+			End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+		}
+		now := time.Date(2024, 1, 1, 10, 30, 0, 0, time.UTC)
+
+		shouldTransit, nextState := e.checkHedgingTransition(now, snapshot)
+		assert.True(t, shouldTransit)
+		assert.Equal(t, StateRunning, nextState)
+	})
+}
+
+func TestCheckEndGameTransition(t *testing.T) {
+	tests := []struct {
+		name          string
+		autoRotate    bool
+		now           time.Time
+		snapshot      MarketSnapshot
+		shouldTransit bool
+		expectedState State
+	}{
+		{
+			name:       "市场未结束，不转换",
+			autoRotate: true,
+			now:        time.Date(2024, 1, 1, 10, 58, 0, 0, time.UTC),
+			snapshot: MarketSnapshot{
+				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			},
+			shouldTransit: false,
+			expectedState: StateEndGame,
+		},
+		{
+			name:       "市场结束，无自动轮转，转换到 Stopped",
+			autoRotate: false,
+			now:        time.Date(2024, 1, 1, 11, 1, 0, 0, time.UTC),
+			snapshot: MarketSnapshot{
+				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			},
+			shouldTransit: true,
+			expectedState: StateStopped,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := &Engine{}
+			// lifecycleMgr 为 nil 时，autoRotate 为 false
+			shouldTransit, nextState := e.checkEndGameTransition(tt.now, tt.snapshot)
+			assert.Equal(t, tt.shouldTransit, shouldTransit)
+			if shouldTransit {
+				assert.Equal(t, tt.expectedState, nextState)
+			}
+		})
+	}
+}
+
+func TestCheckWaitingTransition(t *testing.T) {
+	tests := []struct {
+		name          string
+		now           time.Time
+		snapshot      MarketSnapshot
+		shouldTransit bool
+		expectedState State
+	}{
+		{
+			name: "市场未结束，继续等待",
+			now:  time.Date(2024, 1, 1, 10, 58, 0, 0, time.UTC),
+			snapshot: MarketSnapshot{
+				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			},
+			shouldTransit: false,
+			expectedState: StateWaitingNextMarket,
+		},
+		{
+			name: "市场结束，转换到 Stopped (无自动轮转)",
+			now:  time.Date(2024, 1, 1, 11, 1, 0, 0, time.UTC),
+			snapshot: MarketSnapshot{
+				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			},
+			shouldTransit: true,
+			expectedState: StateStopped,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := &Engine{}
+			shouldTransit, nextState := e.checkWaitingTransition(tt.now, tt.snapshot)
+			assert.Equal(t, tt.shouldTransit, shouldTransit)
+			if shouldTransit {
+				assert.Equal(t, tt.expectedState, nextState)
+			}
+		})
 	}
 }
 
 // ============================================================================
-// recordFailure / recordSuccess 测试
+// 熔断机制测试
 // ============================================================================
 
 func TestRecordFailureAndSuccess(t *testing.T) {
-	// 测试失败记录和熔断机制
 	t.Run("连续失败触发熔断", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		e := &Engine{
@@ -421,7 +497,7 @@ func TestRecordFailureAndSuccess(t *testing.T) {
 }
 
 // ============================================================================
-// Stats 测试
+// 统计方法测试
 // ============================================================================
 
 func TestEngineStats(t *testing.T) {
@@ -448,4 +524,35 @@ func TestEngineStats(t *testing.T) {
 
 	e.addOrdersPlaced(-1)
 	assert.Equal(t, 8, e.stats.OrdersPlaced, "负数不应该增加计数")
+}
+
+// ============================================================================
+// 状态管理测试
+// ============================================================================
+
+func TestGetSetState(t *testing.T) {
+	e := &Engine{state: StateInit}
+
+	assert.Equal(t, StateInit, e.getState())
+
+	e.setState(StateRunning)
+	assert.Equal(t, StateRunning, e.getState())
+
+	e.setState(StateStopped)
+	assert.Equal(t, StateStopped, e.getState())
+}
+
+// ============================================================================
+// SetLogDir 测试
+// ============================================================================
+
+func TestSetLogDir(t *testing.T) {
+	e := &Engine{}
+
+	e.SetLogDir("/custom/log/path")
+	// logDir 是私有字段，通过 WriteToFile 行为间接验证
+	// 这里主要测试方法不会 panic
+	assert.NotPanics(t, func() {
+		e.SetLogDir("/another/path")
+	})
 }

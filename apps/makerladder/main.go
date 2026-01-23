@@ -43,6 +43,7 @@ func main() {
 		logger.Error("failed to create engine", "error", err)
 		os.Exit(1)
 	}
+	eng.SetLogDir(*logDir)
 
 	if err := eng.Start(ctx); err != nil {
 		logger.Error("engine start failed", "error", err)
