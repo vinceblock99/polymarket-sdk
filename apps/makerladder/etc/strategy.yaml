@@ -22,9 +22,9 @@ grid:
   ladder_levels:
     - price: 0.32
       size: 5      # 成本: 1.6 USDC
-    - price: 0.30
+    - price: 0.28
       size: 8      # 成本: 2.4 USDC
-    - price: 0.25
+    - price: 0.24
       size: 12     # 成本: 3.0 USDC
     - price: 0.20
       size: 18     # 成本: 3.6 USDC

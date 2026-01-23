@@ -90,7 +90,7 @@ apps/makerladder/
 | 状态 | 说明 | 执行操作 |
 |------|------|----------|
 | **INIT** | 等待市场开始 | 不下单，监控市场时间 |
-| **OPENING** | 开盘铺单阶段 | 赎回上一盘残余 token，在 UP/DOWN 双边铺设网格买单；**铺单成交产生净仓位时立即进入 HEDGING** |
+| **OPENING** | 开盘铺单阶段 | 异步赎回上一盘残余 token，在 UP/DOWN 双边铺设网格买单；**铺单成交产生净仓位时立即进入 HEDGING**；openWindow 内双侧完全成交后自动重新铺单 |
 | **RUNNING** | 正常运行 | 监控成交、同步仓位、队列 merge（净仓=0） |
 | **HEDGING** | 对冲阶段 | 下对冲单减少净敞口（净仓≠0） |
 | **ENDGAME** | 收盘阶段 | 撤销所有订单，评估仓位盈亏 |
@@ -236,11 +236,12 @@ export POLYMARKET_PRIVATE_KEY="0x..."
 ## 核心流程
 
 ### 开盘 (OPENING)
-1. 赎回上一盘残余 token（如果存在）
+1. **异步**赎回上一盘残余 token（不阻塞铺单）
 2. 检查抵押品余额
 3. 生成 UP/DOWN 双边网格订单
 4. 校验价差安全性 (`UP + DOWN < 1 - spread`)
 5. 提交订单
+6. **双侧完全成交后自动重新铺单**（仅 openWindow 时间窗口内）
 
 ### 运行 (RUNNING)
 1. WebSocket 实时接收成交事件
@@ -249,11 +250,13 @@ export POLYMARKET_PRIVATE_KEY="0x..."
 4. 监控市场时间
 
 ### 对冲 (HEDGING)
-1. 计算对冲方向和数量
-2. 根据时间进度计算对冲价格
-3. 撤销对向网格单
-4. 提交对冲订单
+1. 计算对冲方向和数量 (hedgeSize = |net|)
+2. 根据时间进度计算对冲价格 (progress 越大价格越激进)
+3. 撤销旧对冲单 (如有)，下新对冲单
+4. **保留双侧网格单**：成交侧继续挂单，对冲侧防止价格下跌时吃不到低价铺单
 5. 净仓位归零后返回 RUNNING
+
+> 详细策略参见 [docs/order-strategy.md](docs/order-strategy.md)
 
 ### 收盘 (ENDGAME)
 1. 撤销所有订单
@@ -329,9 +332,9 @@ sequenceDiagram
     alt 净仓 ≠ 0
         ST->>ST: 转换到 HEDGING
         ST->>H: onStateEnter(HEDGING) → checkAndHedge()
-        H->>H: 计算对冲参数
-        H->>H: 撤销对向网格单
-        H->>H: 下对冲单
+        H->>H: 计算对冲参数 (方向/价格/数量)
+        H->>H: 撤销旧对冲单 (如有)
+        H->>H: 下新对冲单 (保留双侧网格单)
     end
 
     WS->>E: Trade MINED Event

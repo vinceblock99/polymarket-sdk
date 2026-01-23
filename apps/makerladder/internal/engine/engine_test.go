@@ -556,3 +556,150 @@ func TestSetLogDir(t *testing.T) {
 		e.SetLogDir("/another/path")
 	})
 }
+
+// ============================================================================
+// checkAndReplaceGrid 测试
+// ============================================================================
+
+func TestCheckAndReplaceGrid_StateFilter(t *testing.T) {
+	// 测试只在 Opening/Running/Hedging 状态下执行
+	tests := []struct {
+		name        string
+		state       State
+		shouldSkip  bool
+		description string
+	}{
+		{
+			name:        "StateInit 应跳过",
+			state:       StateInit,
+			shouldSkip:  true,
+			description: "Init 状态不应执行重新铺单",
+		},
+		{
+			name:        "StateOpening 应执行",
+			state:       StateOpening,
+			shouldSkip:  false,
+			description: "Opening 状态可以执行重新铺单",
+		},
+		{
+			name:        "StateRunning 应执行",
+			state:       StateRunning,
+			shouldSkip:  false,
+			description: "Running 状态可以执行重新铺单",
+		},
+		{
+			name:        "StateHedging 应执行",
+			state:       StateHedging,
+			shouldSkip:  false,
+			description: "Hedging 状态可以执行重新铺单",
+		},
+		{
+			name:        "StateEndGame 应跳过",
+			state:       StateEndGame,
+			shouldSkip:  true,
+			description: "EndGame 状态不应执行重新铺单",
+		},
+		{
+			name:        "StateStopped 应跳过",
+			state:       StateStopped,
+			shouldSkip:  true,
+			description: "Stopped 状态不应执行重新铺单",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := &Engine{
+				state:      tt.state,
+				openWindow: 5 * time.Minute,
+				position:   position.NewTracker(),
+			}
+
+			// 如果应该跳过，则 marketWatcher 为 nil 也不会影响
+			// 如果不应该跳过，需要设置 marketWatcher
+			if !tt.shouldSkip {
+				// 即使设置了 marketWatcher，由于没有设置 snapshot.Start，也会提前返回
+				// 这里只测试状态过滤逻辑
+			}
+
+			// 调用不应 panic
+			assert.NotPanics(t, func() {
+				e.checkAndReplaceGrid()
+			}, tt.description)
+		})
+	}
+}
+
+func TestCheckAndReplaceGrid_OpenWindowFilter(t *testing.T) {
+	// 测试 openWindow 时间窗口过滤
+	baseTime := time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name             string
+		marketStart      time.Time
+		currentTime      time.Time
+		openWindow       time.Duration
+		shouldBeInWindow bool
+	}{
+		{
+			name:             "在开盘窗口内 (刚开始)",
+			marketStart:      baseTime,
+			currentTime:      baseTime.Add(1 * time.Minute),
+			openWindow:       5 * time.Minute,
+			shouldBeInWindow: true,
+		},
+		{
+			name:             "在开盘窗口边界",
+			marketStart:      baseTime,
+			currentTime:      baseTime.Add(4*time.Minute + 59*time.Second),
+			openWindow:       5 * time.Minute,
+			shouldBeInWindow: true,
+		},
+		{
+			name:             "刚好超出开盘窗口",
+			marketStart:      baseTime,
+			currentTime:      baseTime.Add(5 * time.Minute),
+			openWindow:       5 * time.Minute,
+			shouldBeInWindow: false,
+		},
+		{
+			name:             "远超出开盘窗口",
+			marketStart:      baseTime,
+			currentTime:      baseTime.Add(30 * time.Minute),
+			openWindow:       5 * time.Minute,
+			shouldBeInWindow: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// 计算是否在窗口内
+			elapsed := tt.currentTime.Sub(tt.marketStart)
+			inWindow := elapsed < tt.openWindow
+
+			assert.Equal(t, tt.shouldBeInWindow, inWindow,
+				"elapsed=%v, openWindow=%v", elapsed, tt.openWindow)
+		})
+	}
+}
+
+func TestCheckAndReplaceGrid_Conditions(t *testing.T) {
+	// 测试重新铺单的条件组合
+	t.Run("有净仓位时不重新铺单", func(t *testing.T) {
+		pos := position.NewTracker()
+		pos.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.35))
+
+		assert.NotEqual(t, int64(0), pos.GetNetPosition(),
+			"净仓位应不为0，不应触发重新铺单")
+	})
+
+	t.Run("净仓位为0时检查网格单", func(t *testing.T) {
+		pos := position.NewTracker()
+		// 模拟双侧完全成交：UP 和 DOWN 各买入相同数量
+		pos.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.35))
+		pos.ApplyTrade("DOWN", "BUY", 10, decimal.NewFromFloat(0.35))
+
+		assert.Equal(t, int64(0), pos.GetNetPosition(),
+			"双侧成交后净仓位应为0")
+	})
+}

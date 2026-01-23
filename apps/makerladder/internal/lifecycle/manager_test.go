@@ -597,5 +597,5 @@ func TestManager_ConcurrentSwitchAndRead(t *testing.T) {
 
 // TestDefaultConstants tests default constant values
 func TestDefaultConstants(t *testing.T) {
-	assert.Equal(t, 3, defaultRedeemRetry)
+	assert.Equal(t, 1, defaultRedeemRetry)
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/polymarket/go-sdk/pkg/logger"
 )
@@ -223,16 +224,19 @@ func (e *Engine) handleOpeningEnter() {
 		return
 	}
 
+	// 异步赎回上一个市场的 token，不阻塞铺单流程
+	if e.lifecycleMgr != nil && e.lifecycleMgr.HasPreviousMarket() {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := e.lifecycleMgr.RedeemPreviousMarket(ctx); err != nil {
+				logger.Warn("[engine] previous market redeem failed (async)", "error", err)
+			}
+		}()
+	}
+
 	ctx, cancel := context.WithTimeout(e.ctx, 30*time.Second)
 	defer cancel()
-
-	// Redeem any remaining tokens from the previous market first
-	if e.lifecycleMgr != nil {
-		if err := e.lifecycleMgr.RedeemPreviousMarket(ctx); err != nil {
-			logger.Warn("[engine] previous market redeem failed", "error", err)
-			// Continue with opening even if redeem fails
-		}
-	}
 
 	placed, err := e.opening.PlaceGrid(ctx)
 	if err != nil {
@@ -375,4 +379,57 @@ func (e *Engine) checkAndHedge() {
 		e.recordSuccess()
 		e.addHedgeOrdersPlaced(placed)
 	}
+}
+
+// checkAndReplaceGrid 检查是否需要重新铺单
+// 在 openWindow 时间窗口内，当双侧网格单都已成交（净仓位=0 且无活跃网格单）时重新铺单
+func (e *Engine) checkAndReplaceGrid() {
+	// 1. 时间窗口检查
+	if e.marketWatcher == nil {
+		return
+	}
+	snapshot := e.marketWatcher.GetSnapshot()
+	if snapshot.Start.IsZero() {
+		return
+	}
+	if time.Since(snapshot.Start) >= e.openWindow {
+		return // 已超出开盘窗口，后续所有调用都会在这里返回
+	}
+
+	// 2. 状态检查
+	state := e.getState()
+	if state != StateOpening && state != StateRunning && state != StateHedging {
+		return
+	}
+
+	// 3. 净仓位检查
+	if e.position.GetNetPosition() != 0 {
+		return
+	}
+
+	// 4. 活跃网格单检查
+	gridOrders := e.orderMgr.ActiveOrdersByPurpose(order.PurposeGrid)
+	if len(gridOrders) > 0 {
+		return
+	}
+
+	// 5. opening 初始化检查
+	if e.opening == nil {
+		return
+	}
+
+	// 双侧网格单都已成交，重新铺单
+	logger.Info("[engine] grid orders fully filled within open window, placing new grid")
+
+	ctx, cancel := context.WithTimeout(e.ctx, 30*time.Second)
+	defer cancel()
+
+	placed, err := e.opening.PlaceGrid(ctx)
+	if err != nil {
+		logger.Error("[engine] replace grid failed", "error", err)
+		e.recordFailure("replace_grid", err)
+		return
+	}
+	e.recordSuccess()
+	e.addOrdersPlaced(placed)
 }

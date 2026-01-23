@@ -25,7 +25,7 @@ import (
 
 const (
 	// defaultRedeemRetry 默认赎回重试次数
-	defaultRedeemRetry = 3
+	defaultRedeemRetry = 1
 )
 
 // ============================================================================

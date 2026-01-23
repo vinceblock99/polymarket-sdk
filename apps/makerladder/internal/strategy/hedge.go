@@ -66,7 +66,7 @@ func NewHedgeManager(
 //  3. 计算对冲参数: 方向、均价、数量
 //  4. 计算 maxPrice = MaxTotalCost - entryPrice(已持有头寸的平均成本价)
 //  5. 生成对冲订单 (价格随 progress 递增)
-//  6. 撤销旧对冲单 + 对向网格单
+//  6. 撤销旧对冲单 (保留双侧网格单)
 //  7. 下新对冲单
 func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.Duration) (int, error) {
 	// 1. 净仓=0 无需对冲
@@ -105,16 +105,15 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 		return 0, err
 	}
 
-	// 6. 撤销旧单: 先撤所有对冲单(包括可能的反向对冲单)，再撤对向网格单
-	// 如果撤销失败，不下新对冲单，避免重复下单
+	// 6. 撤销旧对冲单，重新下单以提高成交率
+	// 随着时间推移 (progress 增大)，对冲单价格需要更激进才能成交
+	// 保留双侧网格单：
+	//   - 成交侧网格单继续挂单等待成交
+	//   - 对冲侧网格单也保留，防止价格快速下跌时吃不到低价铺单
 	if hasHedge {
-		// 撤销所有对冲单，包括可能因净仓位翻转而产生的反向对冲单
 		if err := m.cancelAllHedgeOrders(ctx); err != nil {
 			return 0, fmt.Errorf("cancel hedge orders failed: %w", err)
 		}
-	}
-	if err := m.cancelOppositeGridOrders(ctx, hedgeTokenID); err != nil {
-		return 0, fmt.Errorf("cancel opposite grid orders failed: %w", err)
 	}
 
 	// 7. 下新对冲单
@@ -170,40 +169,13 @@ func (m *HedgeManager) hedgeParams(net int64) (tokenID string, outcome string, e
 	return tokenID, outcome, entryPrice, size
 }
 
-// cancelOppositeGridOrders 撤销对向网格单
-// 当需要对冲时，对向的网格单不再需要，应该撤销以释放资金
-// 例如: 买了 UP 需要对冲 → 撤销 DOWN 的网格单
-func (m *HedgeManager) cancelOppositeGridOrders(ctx context.Context, hedgeTokenID string) error {
-	var oppositeTokenID string
-	if hedgeTokenID == m.market.UpTokenID {
-		oppositeTokenID = m.market.DownTokenID
-	} else {
-		oppositeTokenID = m.market.UpTokenID
-	}
-
-	gridOrders := m.orderMgr.ActiveOrdersByTokenAndPurpose(oppositeTokenID, order.PurposeGrid)
-	resp, err := m.orderMgr.CancelOrders(ctx, order.CollectOrderIDs(gridOrders))
-	if err != nil {
-		return err
-	}
-	if resp != nil {
-		if len(resp.Canceled) > 0 {
-			logger.Info("[hedge] canceled opposite grid orders", "canceled", resp.Canceled)
-		}
-		if len(resp.NotCanceled) > 0 {
-			logger.Warn("[hedge] failed to cancel opposite grid orders", "not_canceled", resp.NotCanceled)
-		}
-	}
-	return nil
-}
-
-// cancelAllHedgeOrders 撤销所有对冲单 (不区分 token)
+// cancelAllHedgeOrders 撤销所有对冲单，用于重新下单
 //
-// 重要: 当净仓位方向翻转时，需要撤销旧方向的对冲单
-// 例如:
-//  1. 初始 net=+30 → 买 DOWN 对冲
-//  2. DOWN 成交后 net=-10 → 需要买 UP 对冲
-//  3. 此时需要撤销所有 DOWN 对冲单，再下 UP 对冲单
+// 用途: 随着时间推移，需要重新计算对冲单档位以提高成交率
+// 流程: 撤销旧对冲单 → 根据新的 progress 计算更激进的价格 → 下新对冲单
+//
+// 注意: 净仓位翻转时不会有旧对冲单残留
+// 因为对冲单数量 = |net|，翻转意味着对冲单已全部成交
 func (m *HedgeManager) cancelAllHedgeOrders(ctx context.Context) error {
 	hedgeOrders := m.orderMgr.ActiveOrdersByPurpose(order.PurposeHedge)
 	if len(hedgeOrders) == 0 {

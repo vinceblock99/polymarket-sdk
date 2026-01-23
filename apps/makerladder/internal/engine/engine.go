@@ -270,6 +270,7 @@ func (e *Engine) run() {
 		select {
 		case <-ticker.C:
 			e.checkStateTransition()
+			e.checkAndReplaceGrid() // Opening 状态下检查是否需要重新铺单
 		case <-hedgeTicker.C:
 			e.checkAndHedge()
 		case <-positionTicker.C:

@@ -23,7 +23,7 @@ const (
 	// 此状态下净仓位 != 0
 	StateHedging
 
-	// StateEndGame 收盘状态，取消所有订单，评估仓位
+	// StateEndGame 收盘状态，取消所有挂单，评估仓位
 	StateEndGame
 
 	// StateWaitingNextMarket 等待下一市场状态
