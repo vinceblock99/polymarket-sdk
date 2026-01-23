@@ -13,11 +13,11 @@ import (
 	polymarket "github.com/polymarket/go-sdk"
 	appconfig "github.com/polymarket/go-sdk/apps/makerladder/internal/config"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/lifecycle"
-	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/merge"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/tracker"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
 	sdkconfig "github.com/polymarket/go-sdk/internal/config"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/polymarket/go-sdk/pkg/logger"
@@ -87,7 +87,7 @@ type Engine struct {
 	stats   EngineStats
 
 	marketMu   sync.RWMutex
-	marketInfo *marketinfo.MarketInfo
+	marketInfo *types.MarketInfo
 }
 
 func NewEngine(cfg *appconfig.Config) (*Engine, error) {
@@ -708,7 +708,7 @@ func (e *Engine) syncPositions() {
 	e.position.SyncFromBalances(upSize, downSize)
 }
 
-func (e *Engine) resolveMarketInfo(ctx context.Context) (*marketinfo.MarketInfo, error) {
+func (e *Engine) resolveMarketInfo(ctx context.Context) (*types.MarketInfo, error) {
 	baseSlug := e.cfg.Strategy.Market.BaseSlug
 	if strings.TrimSpace(baseSlug) == "" {
 		return nil, fmt.Errorf("market.base_slug is required")
@@ -719,10 +719,10 @@ func (e *Engine) resolveMarketInfo(ctx context.Context) (*marketinfo.MarketInfo,
 	if err != nil {
 		return nil, err
 	}
-	return marketinfo.MarketInfoFromMarket(mk)
+	return types.MarketInfoFromMarket(mk)
 }
 
-func (e *Engine) setMarketInfo(info *marketinfo.MarketInfo, funder string) {
+func (e *Engine) setMarketInfo(info *types.MarketInfo, funder string) {
 	if info == nil {
 		return
 	}
@@ -744,7 +744,7 @@ func (e *Engine) setMarketInfo(info *marketinfo.MarketInfo, funder string) {
 	}
 }
 
-func (e *Engine) getMarketInfo() *marketinfo.MarketInfo {
+func (e *Engine) getMarketInfo() *types.MarketInfo {
 	e.marketMu.RLock()
 	defer e.marketMu.RUnlock()
 	return e.marketInfo

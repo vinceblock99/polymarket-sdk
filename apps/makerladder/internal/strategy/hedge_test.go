@@ -5,9 +5,9 @@ import (
 	"time"
 
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
-	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/shopspring/decimal"
 )
@@ -178,7 +178,7 @@ func TestHedgeParams(t *testing.T) {
 				pos.ApplyTrade("DOWN", "BUY", tt.downSize, tt.downAvg)
 			}
 
-			market := &marketinfo.MarketInfo{
+			market := &types.MarketInfo{
 				UpTokenID:   "up-token-123",
 				DownTokenID: "down-token-456",
 			}
@@ -604,7 +604,7 @@ maxPrice = 0.95 - 0.35 = 0.60 (仍有充足对冲空间)
 			}
 
 			// 计算对冲参数
-			market := &marketinfo.MarketInfo{
+			market := &types.MarketInfo{
 				UpTokenID:   "up-token",
 				DownTokenID: "down-token",
 			}

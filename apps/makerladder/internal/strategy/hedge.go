@@ -9,9 +9,9 @@ import (
 
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
-	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/polymarket/go-sdk/pkg/logger"
 	"github.com/shopspring/decimal"
@@ -22,7 +22,7 @@ import (
 type HedgeManager struct {
 	cfg      *config.HedgeConfig
 	gridCfg  *config.GridConfig
-	market   *marketinfo.MarketInfo
+	market   *types.MarketInfo
 	orderMgr *order.Manager
 	position *position.Tracker
 	sdk      *polymarket.SDK
@@ -35,7 +35,7 @@ type HedgeManager struct {
 func NewHedgeManager(
 	cfg *config.HedgeConfig,
 	gridCfg *config.GridConfig,
-	market *marketinfo.MarketInfo,
+	market *types.MarketInfo,
 	orderMgr *order.Manager,
 	position *position.Tracker,
 	sdk *polymarket.SDK,

@@ -6,8 +6,8 @@ import (
 
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
-	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/polymarket/go-sdk/pkg/logger"
 	"github.com/shopspring/decimal"
@@ -24,13 +24,13 @@ import (
 //  5. 否则持有到到期
 type EndGameHandler struct {
 	cfg      *config.EndGameConfig
-	market   *marketinfo.MarketInfo
+	market   *types.MarketInfo
 	position *position.Tracker
 	sdk      *polymarket.SDK
 	funder   string
 }
 
-func NewEndGameHandler(cfg *config.EndGameConfig, market *marketinfo.MarketInfo, position *position.Tracker, sdk *polymarket.SDK, funder string) *EndGameHandler {
+func NewEndGameHandler(cfg *config.EndGameConfig, market *types.MarketInfo, position *position.Tracker, sdk *polymarket.SDK, funder string) *EndGameHandler {
 	return &EndGameHandler{
 		cfg:      cfg,
 		market:   market,

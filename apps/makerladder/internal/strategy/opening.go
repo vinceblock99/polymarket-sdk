@@ -8,8 +8,8 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
-	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/polymarket/go-sdk/pkg/logger"
 	"github.com/shopspring/decimal"
@@ -19,7 +19,7 @@ import (
 // 负责在市场开盘时下达网格订单
 type OpeningManager struct {
 	cfg      *config.GridConfig
-	market   *marketinfo.MarketInfo
+	market   *types.MarketInfo
 	orderMgr *order.Manager
 	sdk      *polymarket.SDK
 	// builder.address as funder and proxyAddress
@@ -31,7 +31,7 @@ type OpeningManager struct {
 	attempted  bool // 是否已尝试下单 (无论成功失败)
 }
 
-func NewOpeningManager(cfg *config.GridConfig, market *marketinfo.MarketInfo, orderMgr *order.Manager, sdk *polymarket.SDK, openWindow time.Duration, funder string) *OpeningManager {
+func NewOpeningManager(cfg *config.GridConfig, market *types.MarketInfo, orderMgr *order.Manager, sdk *polymarket.SDK, openWindow time.Duration, funder string) *OpeningManager {
 	var proxyAddr common.Address
 	if funder != "" {
 		proxyAddr = common.HexToAddress(funder)

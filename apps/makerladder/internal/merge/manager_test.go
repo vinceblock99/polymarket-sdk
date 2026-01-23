@@ -8,19 +8,23 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
-	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// createTestManager creates a Manager for testing without SDK
+// ============================================================================
+// 测试辅助函数
+// ============================================================================
+
+// createTestManager 创建测试用 Manager (无 SDK)
 func createTestManager(threshold int64) *Manager {
 	cfg := &config.MergeConfig{
 		MergeThreshold: threshold,
 	}
-	marketInfo := &marketinfo.MarketInfo{
+	marketInfo := &types.MarketInfo{
 		ConditionID: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
 		UpTokenID:   "12345",
 		DownTokenID: "67890",
@@ -31,7 +35,11 @@ func createTestManager(threshold int64) *Manager {
 	return NewManager(cfg, marketInfo, nil, pos, common.Address{})
 }
 
-// TestNewManager tests manager creation
+// ============================================================================
+// NewManager 测试
+// ============================================================================
+
+// TestNewManager_Basic tests manager creation
 func TestNewManager_Basic(t *testing.T) {
 	manager := createTestManager(50)
 
@@ -40,6 +48,7 @@ func TestNewManager_Basic(t *testing.T) {
 	assert.NotNil(t, manager.resultCh)
 	assert.NotNil(t, manager.closeCh)
 	assert.Equal(t, int64(0), manager.PendingSize())
+	assert.Equal(t, int64(50), manager.mergeThreshold)
 }
 
 // TestNewManager_DefaultThreshold tests default threshold when config is zero
@@ -47,7 +56,7 @@ func TestNewManager_DefaultThreshold(t *testing.T) {
 	cfg := &config.MergeConfig{
 		MergeThreshold: 0, // Should use default
 	}
-	marketInfo := &marketinfo.MarketInfo{
+	marketInfo := &types.MarketInfo{
 		ConditionID: "0x1234",
 		UpTokenID:   "12345",
 		DownTokenID: "67890",
@@ -55,9 +64,53 @@ func TestNewManager_DefaultThreshold(t *testing.T) {
 
 	manager := NewManager(cfg, marketInfo, nil, position.NewTracker(), common.Address{})
 
-	// QueueMerge should use defaultMergeThreshold (50)
-	assert.NotNil(t, manager)
+	require.NotNil(t, manager)
+	assert.Equal(t, int64(defaultMergeThreshold), manager.mergeThreshold)
 }
+
+// ============================================================================
+// UpdateMarketInfo 测试
+// ============================================================================
+
+// TestManager_UpdateMarketInfo tests market info update
+func TestManager_UpdateMarketInfo(t *testing.T) {
+	manager := createTestManager(50)
+
+	// Add some pending size
+	manager.QueueMerge(20, false)
+	assert.Equal(t, int64(20), manager.PendingSize())
+
+	// Update market info
+	newMarket := &types.MarketInfo{
+		ConditionID: "0xnewcondition",
+		UpTokenID:   "11111",
+		DownTokenID: "22222",
+		NegRisk:     true,
+	}
+	manager.UpdateMarketInfo(newMarket)
+
+	// Verify market info is updated
+	assert.Equal(t, newMarket, manager.market)
+	assert.Equal(t, common.HexToHash("0xnewcondition"), manager.conditionID)
+
+	// Pending size should be reset after market switch
+	assert.Equal(t, int64(0), manager.PendingSize())
+}
+
+// TestManager_UpdateMarketInfo_Nil tests nil market info handling
+func TestManager_UpdateMarketInfo_Nil(t *testing.T) {
+	manager := createTestManager(50)
+	originalMarket := manager.market
+
+	manager.UpdateMarketInfo(nil)
+
+	// Should not change anything
+	assert.Equal(t, originalMarket, manager.market)
+}
+
+// ============================================================================
+// QueueMerge 测试
+// ============================================================================
 
 // TestManager_QueueMerge_BelowThreshold tests that small merges are deferred
 func TestManager_QueueMerge_BelowThreshold(t *testing.T) {
@@ -119,6 +172,10 @@ func TestManager_QueueMerge_NegativeSize(t *testing.T) {
 	assert.Equal(t, int64(0), manager.PendingSize())
 }
 
+// ============================================================================
+// ForceFlush 测试
+// ============================================================================
+
 // TestManager_ForceFlush tests force flush with pending size
 func TestManager_ForceFlush(t *testing.T) {
 	manager := createTestManager(100)
@@ -145,6 +202,10 @@ func TestManager_ForceFlush_NoPending(t *testing.T) {
 	assert.False(t, flushed, "should not flush when nothing is pending")
 }
 
+// ============================================================================
+// Stats 测试
+// ============================================================================
+
 // TestManager_Stats_Initial tests initial statistics
 func TestManager_Stats_Initial(t *testing.T) {
 	manager := createTestManager(50)
@@ -155,6 +216,10 @@ func TestManager_Stats_Initial(t *testing.T) {
 	assert.True(t, totalProfit.IsZero())
 	assert.Equal(t, 0, mergeCount)
 }
+
+// ============================================================================
+// 生命周期测试
+// ============================================================================
 
 // TestManager_Stop tests graceful shutdown
 func TestManager_Stop(t *testing.T) {
@@ -176,6 +241,10 @@ func TestManager_Results(t *testing.T) {
 
 	assert.NotNil(t, resultCh)
 }
+
+// ============================================================================
+// 类型测试
+// ============================================================================
 
 // TestRequest_Fields tests Request struct
 func TestRequest_Fields(t *testing.T) {
@@ -217,6 +286,10 @@ func TestResult_WithError(t *testing.T) {
 	assert.Error(t, result.Err)
 	assert.Equal(t, ErrPolygonNotInitialized, result.Err)
 }
+
+// ============================================================================
+// calcProfit 测试
+// ============================================================================
 
 // TestManager_CalcProfit tests profit calculation
 func TestManager_CalcProfit(t *testing.T) {
@@ -278,6 +351,10 @@ func TestManager_CalcProfit_Unprofitable(t *testing.T) {
 		"merge should be unprofitable when total cost > 1.0")
 }
 
+// ============================================================================
+// executeMerge 测试
+// ============================================================================
+
 // TestManager_ExecuteMerge_NoSDK tests merge execution without SDK
 func TestManager_ExecuteMerge_NoSDK(t *testing.T) {
 	manager := createTestManager(50)
@@ -288,6 +365,10 @@ func TestManager_ExecuteMerge_NoSDK(t *testing.T) {
 	assert.Equal(t, ErrPolygonNotInitialized, result.Err)
 	assert.Equal(t, int64(10), result.Size)
 }
+
+// ============================================================================
+// handleResult 测试
+// ============================================================================
 
 // TestManager_HandleResult_Success tests successful result handling
 func TestManager_HandleResult_Success(t *testing.T) {
@@ -341,6 +422,10 @@ func TestManager_HandleResult_Error(t *testing.T) {
 	assert.Equal(t, int64(0), totalMerged)
 	assert.Equal(t, 0, mergeCount)
 }
+
+// ============================================================================
+// 并发测试
+// ============================================================================
 
 // TestManager_ConcurrentQueueMerge tests concurrent merge queueing
 func TestManager_ConcurrentQueueMerge(t *testing.T) {
@@ -402,6 +487,10 @@ func TestManager_StartStop(t *testing.T) {
 	// Should not panic or deadlock
 	assert.NotNil(t, manager)
 }
+
+// ============================================================================
+// 错误测试
+// ============================================================================
 
 // TestErrors tests error constants
 func TestErrors(t *testing.T) {
