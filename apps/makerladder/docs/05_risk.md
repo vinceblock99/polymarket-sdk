@@ -1,5 +1,8 @@
 # Maker Ladder 策略 - 风控机制
 
+> **注意**: 此文档为风控设计规范，部分代码示例为概念演示。
+> 实际风控逻辑分布在 `engine/`、`strategy/hedge.go` 和 `strategy/endgame.go` 中。
+
 ## 1. 风控概述
 
 ### 1.1 风险类型

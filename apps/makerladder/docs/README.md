@@ -31,22 +31,21 @@
 
 ```
 ┌─────────────────────────────────────────┐
-│           Strategy Engine               │
+│              Engine                     │
 │  ┌─────────┐ ┌──────┐ ┌─────────────┐  │
 │  │ Opening │ │Hedge │ │   EndGame   │  │
-│  │  Grid   │ │Mgr   │ │   Handler   │  │
+│  │  Mgr    │ │Mgr   │ │   Handler   │  │
 │  └────┬────┘ └──┬───┘ └──────┬──────┘  │
 │       └─────────┼────────────┘         │
 │                 ▼                      │
 │  ┌────────────────────────────────┐   │
-│  │   Position & Risk Manager      │   │
+│  │   Position Tracker + Merge     │   │
 │  └────────────────────────────────┘   │
 │                 │                      │
 │                 ▼                      │
 │  ┌────────────────────────────────┐   │
 │  │     SDK Integration Layer      │   │
-│  │ (Market/OrderBook/Trading/     │   │
-│  │  Polygon)                      │   │
+│  │ (Market/Trading/Polygon)       │   │
 │  └────────────────────────────────┘   │
 └─────────────────────────────────────────┘
 ```
@@ -61,11 +60,14 @@ apps/makerladder/
 │   └── strategy.yaml          # 策略配置
 ├── internal/
 │   ├── config/                # 配置加载
-│   ├── strategy/              # 策略引擎
-│   ├── position/              # 持仓跟踪
+│   ├── engine/                # 策略引擎 (状态机、生命周期)
+│   ├── strategy/              # 策略组件 (Opening, Hedge, EndGame)
+│   ├── position/              # 持仓跟踪 (MATCHED/MINED 双层)
 │   ├── order/                 # 订单管理
-│   ├── risk/                  # 风控逻辑
-│   └── market/                # 市场检测
+│   ├── tracker/               # WebSocket 成交监听
+│   ├── merge/                 # Gasless Merge 管理
+│   ├── lifecycle/             # 市场生命周期管理
+│   └── types/                 # 公共类型定义
 └── docs/                      # 设计文档
 ```
 
@@ -82,8 +84,7 @@ apps/makerladder/
 ### SDK 依赖
 
 - **Market 模块**: 获取市场信息
-- **OrderBook 模块**: WebSocket 实时订单簿
-- **Trading 模块**: CLOB 下单/取消
+- **Trading 模块**: CLOB 下单/取消、WebSocket 成交推送
 - **Polygon 模块**: Gasless Merge
 
 ---

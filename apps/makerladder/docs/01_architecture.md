@@ -220,34 +220,35 @@ apps/makerladder/
 │   ├── account.yaml           # 账户配置 (私钥、API凭证)
 │   └── strategy.yaml          # 策略配置
 ├── internal/
-│   ├── config/
-│   │   ├── config.go          # 配置加载
-│   │   └── types.go           # 配置类型定义
-│   ├── strategy/
-│   │   ├── engine.go          # 策略引擎主循环
+│   ├── config/                # 配置加载与类型定义
+│   │   ├── config.go
+│   │   └── types.go
+│   ├── engine/                # 策略引擎 (状态机、生命周期)
+│   │   ├── engine.go          # 核心定义、构造器、Start/Stop
+│   │   ├── engine_state.go    # 状态机逻辑 (状态转换、处理)
+│   │   ├── engine_trade.go    # WebSocket 成交处理
+│   │   ├── engine_internal.go # 内部辅助方法
+│   │   ├── state.go           # 状态枚举定义
+│   │   ├── stats.go           # 运行统计
+│   │   └── market_watcher.go  # 市场状态监控
+│   ├── strategy/              # 策略组件
 │   │   ├── opening.go         # 开盘铺单逻辑
 │   │   ├── hedge.go           # 对冲逻辑
-│   │   ├── endgame.go         # 收盘处理
-│   │   └── state.go           # 状态管理
-│   ├── position/
-│   │   ├── tracker.go         # 持仓跟踪
-│   │   └── types.go           # 持仓数据结构
-│   ├── order/
-│   │   ├── manager.go         # 订单管理器
-│   │   ├── ladder.go          # 阶梯单生成
-│   │   └── types.go           # 订单数据结构
-│   ├── risk/
-│   │   ├── control.go         # 风控逻辑
-│   │   └── limits.go          # 限制参数
-│   └── market/
-│       ├── detector.go        # 市场检测
-│       └── lifecycle.go       # 市场生命周期
-└── docs/
-    ├── 01_architecture.md     # 本文件
-    ├── 02_modules.md          # 模块详解
-    ├── 03_config.md           # 配置说明
-    ├── 04_flow.md             # 执行流程
-    └── 05_risk.md             # 风控机制
+│   │   └── endgame.go         # 收盘处理
+│   ├── position/              # 持仓跟踪 (MATCHED/MINED 双层)
+│   │   └── tracker.go
+│   ├── order/                 # 订单管理
+│   │   └── manager.go
+│   ├── tracker/               # WebSocket 成交监听
+│   │   ├── watcher.go         # 连接管理、消息分发
+│   │   └── types.go           # Fill 等类型定义
+│   ├── merge/                 # Gasless Merge 管理
+│   │   └── manager.go
+│   ├── lifecycle/             # 市场生命周期管理
+│   │   └── manager.go
+│   └── types/                 # 公共类型定义
+│       └── market.go
+└── docs/                      # 设计文档
 ```
 
 ---

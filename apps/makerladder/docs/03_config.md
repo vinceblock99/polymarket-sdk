@@ -1,5 +1,12 @@
 # Maker Ladder 策略 - 配置文件说明
 
+> **注意**: 此文档为设计阶段的配置说明，部分字段已调整。
+> 当前实际配置请参考 [README.md](../README.md) 中的配置示例。
+>
+> 主要变化:
+> - `market_id`、`up_token_id`、`down_token_id`、`condition_id` 无需手动配置，由 `base_slug` 自动解析
+> - `merge.force_merge_before_close` 和 `lifecycle.resolution_timeout` 已移除
+
 ## 1. 配置文件概览
 
 策略使用两个 YAML 配置文件：

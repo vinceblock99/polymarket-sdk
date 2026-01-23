@@ -19,9 +19,6 @@ Gasless Merge 操作有次数限制（rate limit），频繁调用可能触发�
 merge:
   # 合并阈值：当配平的 token 数量 >= 此值时才触发 Merge
   merge_threshold: 50
-
-  # 强制合并时间：收盘前 X 秒，无论数量都执行 Merge
-  force_merge_before_close: "30s"
 ```
 
 ### 1.3 Merge 管理器设计
@@ -294,91 +291,30 @@ func (e *Engine) run() {
 
 ---
 
-## 3. WebSocket 订单簿的必要性分析
+## 3. WebSocket 成交监听 (已实现)
 
-### 3.1 分析结论
+> 注意：此优化已在当前版本实现
 
-**WebSocket 实时订单簿对本策略 不是核心依赖**，可以简化为轮询模式。
+### 3.1 实现方案
 
-### 3.2 原因分析
+策略使用 WebSocket User Channel 实时监听成交事件，替代了原来的轮询模式：
 
-| 使用场景 | WebSocket 实时数据 | 轮询 API | 结论 |
-|----------|-------------------|----------|------|
-| 检测订单成交 | 不需要（用 Trading API 查询） | ✓ | 轮询足够 |
-| 对冲定价参考 | 可选 | ✓ (GetPrice API) | 轮询足够 |
-| 市场深度分析 | 可选（高级优化） | ✓ | 初版不需要 |
-| 订单状态同步 | 不需要 | ✓ (GetOrders API) | 轮询足够 |
+- **Trade MATCHED**: 更新 MATCHED 仓位，用于 hedge 计算
+- **Trade MINED**: 更新 MINED 仓位，用于 merge 计算
+- **Order Event**: 订单状态变更通知
 
-### 3.3 简化方案
+### 3.2 双层仓位设计
 
-```go
-// 方案 A: 纯轮询模式 (推荐初版使用)
+| 仓位类型 | 更新时机 | 用途 | 说明 |
+|---------|---------|------|------|
+| **MATCHED 仓位** | Trade MATCHED 事件 | Hedge 计算 | 实时，用于 GetNetPosition() |
+| **MINED 仓位** | Trade MINED 事件 | Merge 计算 | 链上确认后，用于 MergeableSize() |
 
-type PricePoller struct {
-    sdk         *polymarket.SDK
-    pollInterval time.Duration  // e.g., 1s
-}
+### 3.3 相关模块
 
-func (p *PricePoller) Start(ctx context.Context) {
-    ticker := time.NewTicker(p.pollInterval)
-    defer ticker.Stop()
-
-    for {
-        select {
-        case <-ticker.C:
-            // 获取最新价格
-            upPrice, _ := p.sdk.Trading.GetPrice(ctx, p.upTokenID, "BUY")
-            downPrice, _ := p.sdk.Trading.GetPrice(ctx, p.downTokenID, "BUY")
-
-            // 获取订单状态
-            orders, _ := p.sdk.Trading.GetOpenOrders(ctx)
-            p.checkOrderFills(orders)
-
-        case <-ctx.Done():
-            return
-        }
-    }
-}
-```
-
-```go
-// 方案 B: 混合模式 (后续优化时可引入)
-
-type HybridDataSource struct {
-    orderbook   *orderbook.Client  // WebSocket (可选)
-    trading     *trading.Client    // HTTP API (必须)
-    useWebSocket bool
-}
-
-func (h *HybridDataSource) GetBestBid(tokenID string) (decimal.Decimal, error) {
-    if h.useWebSocket && h.orderbook.IsInitialized(tokenID) {
-        bid, err := h.orderbook.GetBestBid(tokenID)
-        if err == nil {
-            return bid.Price, nil
-        }
-    }
-    // 降级到 HTTP API
-    return h.trading.GetPrice(ctx, tokenID, "BUY")
-}
-```
-
-### 3.4 配置选项
-
-```yaml
-# strategy.yaml
-system:
-  # 数据源模式
-  # - "polling": 纯轮询 (推荐初版)
-  # - "websocket": WebSocket 实时数据
-  # - "hybrid": 混合模式 (WebSocket + 轮询降级)
-  data_source: "polling"
-
-  # 轮询间隔 (仅 polling 模式)
-  poll_interval: "1s"
-
-  # 订单状态同步间隔
-  order_sync_interval: "2s"
-```
+- `internal/tracker/watcher.go` - WebSocket 连接管理
+- `internal/position/tracker.go` - 双层仓位跟踪
+- `internal/engine/engine_trade.go` - 成交事件处理
 
 ---
 
@@ -678,12 +614,6 @@ market:
 lifecycle:
   # 是否自动轮换到下一个市场
   auto_rotate: true
-
-  # 市场结算等待超时
-  resolution_timeout: "10m"
-
-  # Redeem 重试次数
-  redeem_retry: 3
 ```
 
 ---
@@ -790,12 +720,12 @@ system:
 
 ## 7. 总结
 
-| 优化项 | 原设计 | 新设计 |
+| 优化项 | 原设计 | 当前实现 |
 |--------|--------|--------|
-| **Merge 策略** | 每次配平立即 Merge | 批量 Merge (threshold=50) |
+| **Merge 策略** | 每次配平立即 Merge | 批量 Merge (threshold 可配置) |
 | **状态触发** | 未明确 | 时间+事件双驱动 |
-| **数据源** | WebSocket | 轮询模式 (简化初版) |
-| **市场轮换** | 未设计 | 完整生命周期管理 + Redeem |
+| **数据源** | 轮询 | WebSocket 成交推送 (已实现) |
+| **市场轮换** | 未设计 | 完整生命周期管理 |
 
 这些优化使策略更加健壮、可维护，并且避免了 Gasless Merge 的限流问题。
 

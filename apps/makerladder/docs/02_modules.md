@@ -1,5 +1,13 @@
 # Maker Ladder 策略 - 核心模块详解
 
+> **注意**: 此文档为设计阶段的接口规范，部分内容已在实现过程中调整。
+> 当前实际项目结构请参考 [README.md](./README.md) 和源代码。
+>
+> 主要变化:
+> - `risk/` 和 `market/` 模块未单独实现，相关功能整合到 `engine/` 和 `lifecycle/`
+> - `strategy/` 模块拆分：状态机逻辑移到 `engine/`，策略组件保留在 `strategy/`
+> - 新增 `tracker/` 模块处理 WebSocket 成交监听
+
 ## 1. Config 模块 (`internal/config/`)
 
 ### 1.1 配置加载
