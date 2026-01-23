@@ -10,18 +10,18 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/polymarket/go-sdk/internal/market"
+	"github.com/polymarket/go-sdk/internal/polygon"
+	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/shopspring/decimal"
 
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/internal/config"
-	"github.com/polymarket/go-sdk/market"
-	"github.com/polymarket/go-sdk/polygon"
-	"github.com/polymarket/go-sdk/trading"
 )
 
 const (
 	// Bitcoin Up or Down 15m 配置
-	BaseSlug    = "btc-updown-15m-1768760100"
+	BaseSlug    = "btc-updown-15m-1769014800"
 	StepSeconds = int64(900) // 15 分钟 = 900 秒
 )
 
@@ -40,10 +40,10 @@ func main() {
 		log.Fatal("配置文件中未设置 EOA 私钥")
 	}
 
-	// 2. 创建 SDK
+	// 2. 创建 SDK（自动获取 API 凭证）
 	fmt.Println("=== 初始化 SDK ===")
-	sdkConfig := polymarket.DefaultConfig()
-	sdk, err := polymarket.NewSDK(sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
+	sdkConfig := config.DefaultConfig()
+	sdk, err := polymarket.NewSDK(ctx, sdkConfig, cfg.EOA.PrivateKey, cfg.EOA.SignatureType, &cfg.Builder)
 	if err != nil {
 		log.Fatalf("创建 SDK 失败: %v", err)
 	}
@@ -61,12 +61,9 @@ func main() {
 		log.Fatalf("配置错误: 配置文件中的地址 (%s) 与私钥派生地址 (%s) 不一致", cfg.EOA.Address, sdk.GetAddress())
 	}
 
-	// 3. 初始化 Trading 凭证
-	fmt.Println("\n=== 初始化 Trading 凭证 ===")
-	creds, err := sdk.Trading.CreateOrDeriveAPICredentials(ctx)
-	if err != nil {
-		log.Fatalf("获取 Trading 凭证失败: %v", err)
-	}
+	// 3. 获取 Trading 凭证（NewSDK 已自动获取）
+	fmt.Println("\n=== Trading 凭证 ===")
+	creds := sdk.Trading.GetCredentials()
 	fmt.Printf("✓ Trading API Key: %s\n", creds.APIKey)
 
 	// 4. 查询初始余额
@@ -242,7 +239,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("创建 YES 买单失败: %v", err)
 	}
-	fmt.Printf("✓ YES 订单创建成功 (Order ID: %s)\n", yesResp.OrderID)
+	fmt.Printf("✓ YES 订单创建成功 (OrderQuery ID: %s)\n", yesResp.OrderID)
 
 	// 等待 YES 订单成交
 	fmt.Println("等待 YES 订单成交...")
@@ -289,7 +286,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("创建 NO 买单失败: %v", err)
 	}
-	fmt.Printf("✓ NO 订单创建成功 (Order ID: %s)\n", noResp.OrderID)
+	fmt.Printf("✓ NO 订单创建成功 (OrderQuery ID: %s)\n", noResp.OrderID)
 
 	// 等待 NO 订单成交
 	fmt.Println("等待 NO 订单成交...")
@@ -395,6 +392,19 @@ func main() {
 			formatDecimal(diff))
 	}
 
+	// 12. 获取验证交易记录
+	fmt.Println("\n=== 获取验证交易记录 ===")
+	trades, err := sdk.Trading.GetTradesByMarket(ctx, selectedMarket.ConditionID, 10)
+	if err != nil {
+		log.Printf("获取交易记录失败: %v", err)
+	} else {
+		for i := 0; i < len(trades); i++ {
+			trade := trades[i]
+			fmt.Printf("交易 # %d, price=%s, size=%s, side=%s, status=%s\n", i, trade.Price, trade.Size, trade.Side, trade.Status)
+		}
+	}
+	fmt.Println()
+
 	// 12. 测试总结
 	fmt.Println("\n=== 测试总结 ===")
 	fmt.Println("✓ YES 买入成功")
@@ -440,7 +450,7 @@ func findCurrentMarketBySlug(ctx context.Context, sdk *polymarket.SDK, baseSlug 
 	if err != nil {
 		return nil, fmt.Errorf("base slug not found: %w", err)
 	}
-	baseEnd, err := base.GetEndDate()
+	baseEnd, err := base.GetEndTime()
 	if err != nil {
 		return nil, fmt.Errorf("base end date invalid: %w", err)
 	}
@@ -494,7 +504,7 @@ func parseSlugEpoch(slug string) (int64, string, error) {
 
 // getMarketWindow 获取市场的开盘和收盘时间
 func getMarketWindow(m *market.Market) (time.Time, time.Time) {
-	endDate, _ := m.GetEndDate()
+	endDate, _ := m.GetEndTime()
 	var startDate time.Time
 	if m.EventStartTime != "" {
 		if t, err := m.GetEventStartTime(); err == nil {
@@ -502,7 +512,7 @@ func getMarketWindow(m *market.Market) (time.Time, time.Time) {
 		}
 	}
 	if startDate.IsZero() {
-		if t, err := m.GetStartDate(); err == nil {
+		if t, err := m.GetStartTime(); err == nil {
 			startDate = t
 		}
 	}
@@ -513,7 +523,7 @@ func getMarketWindow(m *market.Market) (time.Time, time.Time) {
 }
 
 // waitForOrderFill 等待订单成交，返回订单状态
-func waitForOrderFill(ctx context.Context, client trading.Client, orderID string, timeout time.Duration) (*trading.Order, error) {
+func waitForOrderFill(ctx context.Context, client trading.Client, orderID string, timeout time.Duration) (*trading.OrderQuery, error) {
 	deadline := time.Now().Add(timeout)
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()

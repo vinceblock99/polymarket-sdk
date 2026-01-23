@@ -7,14 +7,28 @@
 ```text
 polymarket-sdk/
 ├── sdk.go              # 统一 SDK 入口
-├── config.go           # 全局配置
-├── auth/               # 认证模块 (L1 EIP-712 / L2 HMAC)
-├── market/             # 市场数据模块 (Public API)
-├── orderbook/          # 订单簿模块 (WebSocket)
-├── trading/            # 交易模块 (CLOB API)
-├── polygon/            # 链上操作模块 (USDC/CTF)
-├── common/             # 公共工具与错误定义
-└── examples/           # 使用示例代码
+├── go.mod              # Go 模块定义
+├── go.sum              # 依赖锁定
+├── Makefile            # 构建脚本
+├── internal/           # 内部实现包
+│   ├── auth/           # 认证模块 (L1 EIP-712 / L2 HMAC)
+│   ├── config/         # 配置管理
+│   ├── market/         # 市场数据模块 (Public API)
+│   ├── orderbook/      # 订单簿模块 (WebSocket)
+│   ├── polygon/        # 链上操作模块 (USDC/CTF)
+│   ├── trading/        # 交易模块 (CLOB API)
+│   └── websocket/      # WebSocket 模块 (订单簿/订单/成交)
+├── pkg/                # 公共工具包
+│   ├── common/         # 公共常量与端点
+│   ├── errors/         # 错误定义
+│   ├── http/           # HTTP 客户端
+│   ├── logger/         # 日志工具
+│   └── utils/          # 通用工具函数
+├── apps/               # 应用程序
+│   ├── makerladder/    # MakerLadder 做市策略
+│   ├── examples/       # 使用示例代码
+│   └── confidential/   # 机密应用
+└── docs/               # 文档
 ```
 
 ## 架构概览
@@ -28,6 +42,10 @@ sdk, _ := polymarket.NewSDK(config, privateKey)
 // sdk.Trading   - 交易执行 (L2 Auth CLOB API)
 // sdk.Polygon   - 链上操作 (L1 Auth / Gasless)
 // Auth 模块虽然主要由 Trading 内部调用，但也可用于独立的签名和凭证管理
+
+// WebSocket 模块可独立使用:
+// websocket.MarketManager - 订单簿实时数据 (Public)
+// websocket.UserManager   - 订单/成交事件 (Private, 需 API Key)
 ```
 
 ## 模块功能说明
@@ -58,7 +76,73 @@ sdk, _ := polymarket.NewSDK(config, privateKey)
 
 *接口定义参考: `orderbook/types.go` - `ClientAPI`*
 
-### 3. Trading 模块
+### 3. WebSocket 模块
+> 提供实时 WebSocket 订阅，包含公开订单簿数据和私有订单/成交事件。
+
+#### Market Channel (公开)
+订阅实时订单簿更新，无需认证。
+
+| 功能 | 方法示例 | 说明 |
+| :--- | :--- | :--- |
+| **订阅** | `Subscribe(tokenIDs)` | 订阅多个 Token 的订单簿 |
+| **订单簿** | `GetOrderBook(tokenID)` | 获取指定 Token 的订单簿 |
+| **状态** | `IsInitialized(tokenID)` | 检查订单簿是否初始化 |
+| **更新** | `Updates()` | 获取更新通知 Channel |
+
+```go
+manager := websocket.NewMarketManager(config)
+manager.Subscribe([]string{tokenID1, tokenID2})
+
+for update := range manager.Updates() {
+    ob := manager.GetOrderBook(update.TokenID)
+    bbo := ob.GetBBO()
+    logger.Info("BBO", "bid", bbo.Bid, "ask", bbo.Ask)
+}
+```
+
+#### User Channel (私有)
+订阅订单状态和成交事件，需要 API Key 认证。
+
+| 功能 | 方法示例 | 说明 |
+| :--- | :--- | :--- |
+| **订阅** | `Subscribe(conditionIDs)` | 订阅市场的订单/成交事件 |
+| **订单更新** | `OrderUpdates()` | 获取订单事件 Channel |
+| **成交更新** | `TradeUpdates()` | 获取成交事件 Channel |
+| **回调** | `OnOrder`, `OnTrade` | 设置事件回调 |
+
+```go
+auth := &websocket.WSAuthPayload{
+    APIKey:     creds.APIKey,
+    Secret:     creds.Secret,
+    Passphrase: creds.Passphrase,
+}
+manager := websocket.NewUserManager(config, auth)
+manager.Subscribe([]string{conditionID})
+
+// 订单事件: PLACEMENT, UPDATE, CANCELLATION
+for order := range manager.OrderUpdates() {
+    logger.Info("order", "type", order.Type, "id", order.ID, "price", order.Price)
+}
+
+// 成交事件: MATCHED, MINED, CONFIRMED
+for trade := range manager.TradeUpdates() {
+    logger.Info("trade", "status", trade.Status, "price", trade.Price, "size", trade.Size)
+}
+```
+
+#### 日志
+WebSocket 模块使用全局 logger，日志输出到 `ws.log`：
+```go
+// 初始化全局 logger
+cleanup := logger.Init("info", "logs")
+defer cleanup()
+
+// WebSocket 日志自动写入 logs/ws.log
+```
+
+*接口定义参考: `websocket/types.go`, `websocket/market_manager.go`, `websocket/user_manager.go`*
+
+### 4. Trading 模块
 > 核心交易功能，需 L2 (API Key) 认证。SDK 会自动处理签名。
 
 | 功能 | 方法示例 | 说明 |
@@ -70,7 +154,7 @@ sdk, _ := polymarket.NewSDK(config, privateKey)
 
 *接口定义参考: `trading/types.go` - `Client` (interface)*
 
-### 4. Polygon 模块
+### 5. Polygon 模块
 > 链上合约交互，需 L1 (私钥) 认证。支持 Gasless 模式。
 
 | 功能 | 方法示例 | 说明 |
@@ -82,7 +166,7 @@ sdk, _ := polymarket.NewSDK(config, privateKey)
 
 *接口定义参考: `polygon/types.go` - `Client` (interface)*
 
-### 5. Auth 模块
+### 6. Auth 模块
 > 基础认证服务，负责签名和凭证管理。通常由 SDK 自动处理，但也可独立使用。
 
 | 功能 | 方法示例 | 说明 |
@@ -172,6 +256,6 @@ go run examples/trading/main.go
 ```
 
 ### 文档资源
-*   [API Endpoints 参考](./zDocs/ENDPOINTS.md) - 官方 API 端点完整列表
-*   [认证鉴权详解 (Auth & Methods)](./zDocs/AUTH_AND_METHODS.md)
-*   [Gasless 交易指南](./zDocs/GASLESS_TRANSACTIONS.md)
+*   [API Endpoints 参考](docs/ENDPOINTS.md) - 官方 API 端点完整列表
+*   [认证鉴权详解 (Auth & Methods)](docs/AUTH_AND_METHODS.md)
+*   [Gasless 交易指南](docs/GASLESS_TRANSACTIONS.md)

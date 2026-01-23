@@ -9,12 +9,12 @@ import (
 	"time"
 
 	polymarket "github.com/polymarket/go-sdk"
-	"github.com/polymarket/go-sdk/market"
+	"github.com/polymarket/go-sdk/internal/market"
 )
 
 const (
 	// Strategy Config
-	BaseSlug            = "btc-updown-15m-1768747500"
+	BaseSlug            = "btc-updown-15m-1768930200"
 	StepSeconds         = int64(900)
 	StrategyName        = "Bitcoin Up or Down 15m"
 	OpenWindowDuration  = 5 * time.Minute
@@ -63,21 +63,12 @@ func analyzeMarket(m market.Market, label string, isCurrent bool) {
 	fmt.Printf("   Slug:     %s\n", m.Slug)
 	fmt.Printf("   ID:       %s\n", m.ID)
 
-	endDate, _ := m.GetEndDate()
+	endDate, _ := m.GetEndTime()
 
 	// StartDate logic: 优先使用 EventStartTime，然后是 StartDate，最后回退到估算
 	var startDate time.Time
-	if m.EventStartTime != "" {
-		// EventStartTime 更准确（如 "2026-01-15T15:30:00Z"）
-		if t, err := m.GetEventStartTime(); err == nil {
-			startDate = t
-		}
-	}
-	// 如果 EventStartTime 不可用，尝试 StartDate
-	if startDate.IsZero() {
-		if t, err := m.GetStartDate(); err == nil {
-			startDate = t
-		}
+	if t, err := m.GetStartTime(); err == nil {
+		startDate = t
 	}
 	// Fallback: 对于 15m 市场，如果无法解析，使用 EndDate - 15m 估算
 	if startDate.IsZero() || endDate.Sub(startDate) > 20*time.Minute {
@@ -88,7 +79,7 @@ func analyzeMarket(m market.Market, label string, isCurrent bool) {
 	timeLeft := endDate.Sub(now)
 	timeSinceStart := now.Sub(startDate)
 
-	fmt.Printf("   Time Range: %s -> %s\n", startDate.Format("15:04:05"), endDate.Format("15:04:05"))
+	fmt.Printf("   Time Range: %s -> %s\n", startDate.Format(time.RFC3339), endDate.Format(time.RFC3339))
 	fmt.Printf("   Remaining:  %s\n", timeLeft.Round(time.Second))
 
 	// Determine Phase
@@ -140,7 +131,7 @@ func findCurrentMarketBySlug(ctx context.Context, sdk *polymarket.SDK, baseSlug 
 	if err != nil {
 		return nil, fmt.Errorf("base slug not found: %w", err)
 	}
-	baseEnd, err := base.GetEndDate()
+	baseEnd, err := base.GetEndTime()
 	if err != nil {
 		return nil, fmt.Errorf("base end date invalid: %w", err)
 	}
@@ -191,7 +182,7 @@ func parseSlugEpoch(slug string) (int64, string, error) {
 }
 
 func getMarketWindow(m *market.Market) (time.Time, time.Time) {
-	endDate, _ := m.GetEndDate()
+	endDate, _ := m.GetEndTime()
 	var startDate time.Time
 	if m.EventStartTime != "" {
 		if t, err := m.GetEventStartTime(); err == nil {
@@ -199,7 +190,7 @@ func getMarketWindow(m *market.Market) (time.Time, time.Time) {
 		}
 	}
 	if startDate.IsZero() {
-		if t, err := m.GetStartDate(); err == nil {
+		if t, err := m.GetStartTime(); err == nil {
 			startDate = t
 		}
 	}
