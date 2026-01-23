@@ -2,7 +2,6 @@ package merge
 
 import (
 	"context"
-	"log/slog"
 	"math/big"
 	"sync"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
+	"github.com/polymarket/go-sdk/pkg/logger"
 	"github.com/shopspring/decimal"
 )
 
@@ -145,7 +145,7 @@ func (m *Manager) QueueMerge(size int64, force bool) bool {
 
 	shouldMerge := force || pending >= threshold
 	if !shouldMerge {
-		slog.Debug("[merge][QueueMerge] deferred",
+		logger.Debug("[merge][QueueMerge] deferred",
 			"pending", pending,
 			"threshold", threshold,
 		)
@@ -157,13 +157,13 @@ func (m *Manager) QueueMerge(size int64, force bool) bool {
 		m.mu.Lock()
 		m.pendingSize = 0
 		m.mu.Unlock()
-		slog.Info("[merge][QueueMerge] request queued",
+		logger.Info("[merge][QueueMerge] request queued",
 			"size", pending,
 			"force", force,
 		)
 		return true
 	default:
-		slog.Warn("[merge][QueueMerge] channel full, skipping")
+		logger.Warn("[merge][QueueMerge] channel full, skipping")
 		return false
 	}
 }
@@ -207,7 +207,7 @@ func (m *Manager) worker(ctx context.Context) {
 			select {
 			case m.resultCh <- result:
 			default:
-				slog.Warn("[merge][worker] result channel full")
+				logger.Warn("[merge][worker] result channel full")
 			}
 		case <-m.closeCh:
 			return
@@ -250,12 +250,12 @@ func (m *Manager) executeMerge(_ context.Context, size int64) Result {
 	// 检查实际 token 余额，确保有足够的 token 来 merge
 	upBal, err := m.sdk.Polygon.GetTokenBalance(m.upTokenID, m.proxyAddr)
 	if err != nil {
-		slog.Warn("[merge][executeMerge] failed to get UP balance", "error", err)
+		logger.Warn("[merge][executeMerge] failed to get UP balance", "error", err)
 		return Result{Size: size, Timestamp: time.Now(), Err: err}
 	}
 	downBal, err := m.sdk.Polygon.GetTokenBalance(m.downTokenID, m.proxyAddr)
 	if err != nil {
-		slog.Warn("[merge][executeMerge] failed to get DOWN balance", "error", err)
+		logger.Warn("[merge][executeMerge] failed to get DOWN balance", "error", err)
 		return Result{Size: size, Timestamp: time.Now(), Err: err}
 	}
 
@@ -274,7 +274,7 @@ func (m *Manager) executeMerge(_ context.Context, size int64) Result {
 
 	// 如果实际可 merge 数量为 0，跳过
 	if actualSize <= 0 {
-		slog.Debug("[merge][executeMerge] skipped, no tokens to merge",
+		logger.Debug("[merge][executeMerge] skipped, no tokens to merge",
 			"requested", size,
 			"up_balance", upSize,
 			"down_balance", downSize,
@@ -286,7 +286,7 @@ func (m *Manager) executeMerge(_ context.Context, size int64) Result {
 		}
 	}
 
-	slog.Info("[merge][executeMerge] starting",
+	logger.Info("[merge][executeMerge] starting",
 		"requested_size", size,
 		"actual_size", actualSize,
 		"up_balance", upSize,
@@ -324,7 +324,7 @@ func (m *Manager) executeMerge(_ context.Context, size int64) Result {
 	}
 
 	if err != nil {
-		slog.Error("[merge][executeMerge] failed",
+		logger.Error("[merge][executeMerge] failed",
 			"size", actualSize,
 			"error", err,
 		)
@@ -337,7 +337,7 @@ func (m *Manager) executeMerge(_ context.Context, size int64) Result {
 
 	profit := m.calcProfit(actualSize)
 
-	slog.Info("[merge][executeMerge] completed",
+	logger.Info("[merge][executeMerge] completed",
 		"tx_hash", txHash,
 		"size", actualSize,
 		"profit", profit.String(),
@@ -355,7 +355,7 @@ func (m *Manager) handleResult(result Result) {
 	// 失败时不再将 size 加回 pendingSize，避免死循环
 	// 下次成交时会重新计算可 merge 的数量
 	if result.Err != nil {
-		slog.Warn("[merge][handleResult] merge failed, discarding",
+		logger.Warn("[merge][handleResult] merge failed, discarding",
 			"size", result.Size,
 			"error", result.Err,
 		)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math/big"
 	"strings"
 	"sync"
@@ -20,6 +19,7 @@ import (
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	sdkconfig "github.com/polymarket/go-sdk/internal/config"
 	"github.com/polymarket/go-sdk/internal/trading"
+	"github.com/polymarket/go-sdk/pkg/logger"
 	"github.com/shopspring/decimal"
 )
 
@@ -128,7 +128,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	if e.cfg.Strategy.System.GaslessMerge && e.sdk.Polygon != nil {
 		e.mergeMgr = merge.NewManager(&e.cfg.Strategy.Merge, e.getMarketInfo(), e.sdk, e.position, e.proxyAddr)
 		e.mergeMgr.Start(e.ctx)
-		slog.Info("[engine] merge manager started", "threshold", e.cfg.Strategy.Merge.MergeThreshold)
+		logger.Info("[engine] merge manager started", "threshold", e.cfg.Strategy.Merge.MergeThreshold)
 	}
 
 	// Initialize lifecycle manager for market rotation
@@ -137,7 +137,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	// If auto-rotate is enabled and base_slug is set, find current market
 	if e.lifecycleMgr.IsAutoRotateEnabled() && e.cfg.Strategy.Market.BaseSlug != "" {
 		if info, err := e.lifecycleMgr.FindCurrentMarket(e.ctx); err != nil {
-			slog.Warn("[engine] failed to find current market, using config values", "error", err)
+			logger.Warn("[engine] failed to find current market, using config values", "error", err)
 		} else {
 			e.setMarketInfo(info, funder)
 		}
@@ -156,7 +156,7 @@ func (e *Engine) Start(ctx context.Context) error {
 		e.run()
 	}()
 
-	slog.Info("[engine] started", "market_id", e.getMarketInfo().MarketID)
+	logger.Info("[engine] started", "market_id", e.getMarketInfo().MarketID)
 	e.logProxyWalletBalance()
 	return nil
 }
@@ -183,7 +183,7 @@ func (e *Engine) stop(reason string) error {
 		e.sdk.Close()
 	}
 	e.setState(StateStopped)
-	slog.Info("[engine] stopped", "reason", reason)
+	logger.Info("[engine] stopped", "reason", reason)
 	e.writeStats(reason)
 	return nil
 }
@@ -221,7 +221,7 @@ func (e *Engine) run() {
 func (e *Engine) checkStateTransition() {
 	snapshot := e.marketWatcher.GetSnapshot()
 	if snapshot.Err != nil {
-		slog.Warn("[engine] market snapshot error", "market_id", snapshot.MarketID, "error", snapshot.Err)
+		logger.Warn("[engine] market snapshot error", "market_id", snapshot.MarketID, "error", snapshot.Err)
 		return
 	}
 
@@ -232,7 +232,7 @@ func (e *Engine) checkStateTransition() {
 	// Verify snapshot belongs to current market
 	info := e.getMarketInfo()
 	if info != nil && snapshot.MarketID != info.MarketID {
-		slog.Debug("[engine] ignoring stale snapshot", "got", snapshot.MarketID, "expected", info.MarketID)
+		logger.Debug("[engine] ignoring stale snapshot", "got", snapshot.MarketID, "expected", info.MarketID)
 		return
 	}
 
@@ -250,7 +250,7 @@ func (e *Engine) checkStateTransition() {
 				// Still within opening window - proceed to place orders
 				next = StateOpening
 				shouldTransition = true
-				slog.Info("[engine] within opening window, proceeding to open",
+				logger.Info("[engine] within opening window, proceeding to open",
 					"time_since_start", timeSinceStart,
 					"open_window", e.openWindow,
 				)
@@ -258,7 +258,7 @@ func (e *Engine) checkStateTransition() {
 				// Too late for opening - skip this market and wait for next one
 				next = StateWaitingNextMarket
 				shouldTransition = true
-				slog.Warn("[engine] started too late for current market opening, waiting for next market",
+				logger.Warn("[engine] started too late for current market opening, waiting for next market",
 					"time_since_start", timeSinceStart,
 					"open_window", e.openWindow,
 					"market_end", snapshot.End,
@@ -315,7 +315,7 @@ func (e *Engine) checkStateTransition() {
 				next = StateStopped
 			}
 			shouldTransition = true
-			slog.Info("[engine] current market ended, transitioning from waiting state",
+			logger.Info("[engine] current market ended, transitioning from waiting state",
 				"next_state", next,
 			)
 		}
@@ -334,13 +334,13 @@ func (e *Engine) transitionTo(next State) {
 	defer e.stateMu.Unlock()
 
 	if !e.state.CanTransitionTo(next) {
-		slog.Warn("[engine] invalid state transition", "from", e.state, "to", next)
+		logger.Warn("[engine] invalid state transition", "from", e.state, "to", next)
 		return
 	}
 
 	prev := e.state
 	e.state = next
-	slog.Info("[engine] state transition", "from", prev, "to", next)
+	logger.Info("[engine] state transition", "from", prev, "to", next)
 
 	go e.onStateEnter(next)
 }
@@ -354,14 +354,14 @@ func (e *Engine) onStateEnter(state State) {
 		// Redeem any remaining tokens from the previous market first
 		if e.lifecycleMgr != nil {
 			if err := e.lifecycleMgr.RedeemPreviousMarket(ctx); err != nil {
-				slog.Warn("[engine] previous market redeem failed", "error", err)
+				logger.Warn("[engine] previous market redeem failed", "error", err)
 				// Continue with opening even if redeem fails
 			}
 		}
 
 		placed, err := e.opening.PlaceGrid(ctx)
 		if err != nil {
-			slog.Error("[engine] opening grid failed", "error", err)
+			logger.Error("[engine] opening grid failed", "error", err)
 			e.recordFailure("opening", err)
 			return
 		}
@@ -371,7 +371,7 @@ func (e *Engine) onStateEnter(state State) {
 		ctx, cancel := context.WithTimeout(e.ctx, 30*time.Second)
 		defer cancel()
 		if err := e.endgame.Handle(ctx); err != nil {
-			slog.Error("[engine] endgame failed", "error", err)
+			logger.Error("[engine] endgame failed", "error", err)
 			e.recordFailure("endgame", err)
 			return
 		}
@@ -387,7 +387,7 @@ func (e *Engine) onStateEnter(state State) {
 }
 
 func (e *Engine) handleMarketSwitch() {
-	slog.Info("[engine] handling market switch")
+	logger.Info("[engine] handling market switch")
 	e.writeStats("market_rotation")
 
 	// 超时设置为 10 秒，因为 HandleMarketEnd 现在是快速返回的
@@ -408,13 +408,13 @@ func (e *Engine) handleMarketSwitch() {
 
 	// Handle market end (cancel orders, merge, wait for resolution, redeem)
 	if err := e.lifecycleMgr.HandleMarketEnd(ctx, cancelOrders, forceFlush); err != nil {
-		slog.Error("[engine] market end handling failed", "error", err)
+		logger.Error("[engine] market end handling failed", "error", err)
 		e.recordFailure("market_switch", err)
 	}
 
 	// Prepare next market
 	if _, err := e.lifecycleMgr.PrepareNextMarket(ctx); err != nil {
-		slog.Error("[engine] failed to prepare next market", "error", err)
+		logger.Error("[engine] failed to prepare next market", "error", err)
 		e.transitionTo(StateStopped)
 		return
 	}
@@ -422,7 +422,7 @@ func (e *Engine) handleMarketSwitch() {
 	// Switch to next market
 	nextInfo, err := e.lifecycleMgr.SwitchToNextMarket()
 	if err != nil {
-		slog.Error("[engine] failed to switch to next market", "error", err)
+		logger.Error("[engine] failed to switch to next market", "error", err)
 		e.transitionTo(StateStopped)
 		return
 	}
@@ -436,7 +436,7 @@ func (e *Engine) handleMarketSwitch() {
 	e.marketWatcher.UpdateMarketID(e.getMarketInfo().MarketID)
 	e.orderMgr.Reset()
 
-	slog.Info("[engine] switched to next market",
+	logger.Info("[engine] switched to next market",
 		"market_id", e.getMarketInfo().MarketID,
 		"slug", e.getMarketInfo().Slug,
 	)
@@ -461,7 +461,7 @@ func (e *Engine) checkAndHedge() {
 	defer cancel()
 	placed, err := e.hedge.CheckAndHedge(ctx, remaining, total)
 	if err != nil {
-		slog.Warn("[engine] hedge check failed", "error", err)
+		logger.Warn("[engine] hedge check failed", "error", err)
 		e.recordFailure("hedge", err)
 		return
 	}
@@ -492,7 +492,7 @@ func (e *Engine) syncTrades() {
 	conditionId := e.getMarketInfo().ConditionID
 	trades, err := e.sdk.Trading.GetTradesByMarket(reqCtx, conditionId, 50)
 	if err != nil {
-		slog.Warn("[engine] sync trades failed", "error", err)
+		logger.Warn("[engine] sync trades failed", "error", err)
 		return
 	}
 	if len(trades) == 0 {
@@ -542,7 +542,7 @@ func (e *Engine) syncTrades() {
 			}
 
 			// 记录新成交日志
-			slog.Info("[engine] new trade",
+			logger.Info("[engine] new trade",
 				"conditionId", conditionId,
 				"outcome", outcome,
 				"side", strings.ToUpper(trade.Side),
@@ -578,7 +578,7 @@ func (e *Engine) syncTrades() {
 
 	// 6. 有新成交时立即触发状态检查（Opening -> Hedging 会自动触发对冲）
 	if newTradesCount > 0 {
-		slog.Debug("[engine] new trades detected, triggering state check", "count", newTradesCount)
+		logger.Debug("[engine] new trades detected, triggering state check", "count", newTradesCount)
 		e.checkStateTransition()
 	}
 }
@@ -592,7 +592,7 @@ func (e *Engine) syncOrders() {
 
 	orders, err := e.sdk.Trading.GetOpenOrders(reqCtx)
 	if err != nil {
-		slog.Warn("[engine] sync orders failed", "error", err)
+		logger.Warn("[engine] sync orders failed", "error", err)
 		return
 	}
 	e.orderMgr.SyncFromOpenOrders(orders)
@@ -611,12 +611,12 @@ func (e *Engine) syncPositions() {
 
 	upBal, err := e.sdk.Polygon.GetTokenBalance(upTokenID, e.proxyAddr)
 	if err != nil {
-		slog.Warn("[engine] sync up position failed", "error", err)
+		logger.Warn("[engine] sync up position failed", "error", err)
 		return
 	}
 	downBal, err := e.sdk.Polygon.GetTokenBalance(downTokenID, e.proxyAddr)
 	if err != nil {
-		slog.Warn("[engine] sync down position failed", "error", err)
+		logger.Warn("[engine] sync down position failed", "error", err)
 		return
 	}
 
@@ -674,10 +674,10 @@ func (e *Engine) recordFailure(stage string, err error) {
 
 	e.failures++
 	e.lastFailureAt = time.Now().UTC()
-	slog.Warn("[engine] failure recorded", "stage", stage, "count", e.failures, "error", err)
+	logger.Warn("[engine] failure recorded", "stage", stage, "count", e.failures, "error", err)
 	if e.failures >= defaultFailureThreshold && !e.paused {
 		e.paused = true
-		slog.Error("[engine] circuit breaker triggered", "failures", e.failures)
+		logger.Error("[engine] circuit breaker triggered", "failures", e.failures)
 		e.writeStats("circuit_breaker")
 		e.cancel()
 	}
@@ -757,18 +757,18 @@ func (e *Engine) logProxyWalletBalance() {
 		return
 	}
 	if e.cfg.Account.Builder == nil || e.cfg.Account.Builder.Address == "" {
-		slog.Warn("[engine] proxy wallet address not configured")
+		logger.Warn("[engine] proxy wallet address not configured")
 		return
 	}
 
 	balanceWei, err := e.sdk.Polygon.GetUSDCBalance(e.proxyAddr)
 	if err != nil {
-		slog.Warn("[engine] proxy wallet balance check failed", "error", err)
+		logger.Warn("[engine] proxy wallet balance check failed", "error", err)
 		return
 	}
 	// USDC has 6 decimals
 	balance := decimal.NewFromBigInt(balanceWei, -6)
-	slog.Info("[engine] proxy wallet balance", "address", e.proxyAddr.Hex(), "usdc", balance.String())
+	logger.Info("[engine] proxy wallet balance", "address", e.proxyAddr.Hex(), "usdc", balance.String())
 }
 
 func parseTradeNumbers(sizeStr, priceStr string) (int64, decimal.Decimal, bool) {

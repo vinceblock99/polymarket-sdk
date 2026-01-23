@@ -2,11 +2,11 @@ package strategy
 
 import (
 	"context"
-	"log/slog"
 	"sync"
 	"time"
 
 	polymarket "github.com/polymarket/go-sdk"
+	"github.com/polymarket/go-sdk/pkg/logger"
 )
 
 // MarketSnapshot caches market timing and status.
@@ -101,7 +101,7 @@ func (w *MarketWatcher) refresh(ctx context.Context) {
 			UpdatedAt: time.Now().UTC(),
 			Err:       err,
 		})
-		slog.Warn("[market_watcher] fetch failed", "market_id", currentID, "error", err)
+		logger.Warn("[market_watcher] fetch failed", "market_id", currentID, "error", err)
 		return
 	}
 
@@ -109,7 +109,7 @@ func (w *MarketWatcher) refresh(ctx context.Context) {
 	end, endErr := market.GetEndTime()
 
 	if startErr != nil {
-		slog.Warn("[market_watcher] start date missing, defaulting to now", "market_id", currentID, "error", startErr)
+		logger.Warn("[market_watcher] start date missing, defaulting to now", "market_id", currentID, "error", startErr)
 		start = time.Now().UTC()
 	}
 	var parseErr error

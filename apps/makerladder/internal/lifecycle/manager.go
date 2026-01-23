@@ -3,7 +3,6 @@ package lifecycle
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"math/big"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	"github.com/polymarket/go-sdk/internal/market"
 	"github.com/polymarket/go-sdk/internal/trading"
+	"github.com/polymarket/go-sdk/pkg/logger"
 )
 
 const (
@@ -113,7 +113,7 @@ func (m *Manager) FindCurrentMarket(ctx context.Context) (*marketinfo.MarketInfo
 				}
 				m.currentInfo = info
 
-				slog.Info("[lifecycle] found current market",
+				logger.Info("[lifecycle] found current market",
 					"slug", slug,
 					"market_id", mk.ID,
 					"start", start,
@@ -158,7 +158,7 @@ func (m *Manager) PrepareNextMarket(ctx context.Context) (*market.Market, error)
 	m.nextMarket = mk
 	m.mu.Unlock()
 
-	slog.Info("[lifecycle] prepared next market",
+	logger.Info("[lifecycle] prepared next market",
 		"slug", nextSlug,
 		"market_id", mk.ID,
 	)
@@ -169,18 +169,18 @@ func (m *Manager) PrepareNextMarket(ctx context.Context) (*market.Market, error)
 // HandleMarketEnd handles cleanup when current market expires.
 // 只执行取消订单和 flush merge，赎回操作延迟到下一盘 Opening 时通过 RedeemPreviousMarket 执行。
 func (m *Manager) HandleMarketEnd(ctx context.Context, cancelOrders func(context.Context) (*trading.CancelResponse, error), forceFlush func()) error {
-	slog.Info("[lifecycle] handling market end")
+	logger.Info("[lifecycle] handling market end")
 
 	// 1. Cancel all open orders
 	if cancelOrders != nil {
 		if resp, err := cancelOrders(ctx); err != nil {
-			slog.Warn("[lifecycle] failed to cancel orders", "error", err)
+			logger.Warn("[lifecycle] failed to cancel orders", "error", err)
 		} else if resp != nil {
 			if len(resp.Canceled) > 0 {
-				slog.Info("[lifecycle] cancel orders", "canceled", resp.Canceled)
+				logger.Info("[lifecycle] cancel orders", "canceled", resp.Canceled)
 			}
 			if len(resp.NotCanceled) > 0 {
-				slog.Warn("[lifecycle] cancel orders", "not_canceled", resp.NotCanceled)
+				logger.Warn("[lifecycle] cancel orders", "not_canceled", resp.NotCanceled)
 			}
 		}
 	}
@@ -208,7 +208,7 @@ func (m *Manager) SwitchToNextMarket() (*marketinfo.MarketInfo, error) {
 		m.prevConditionID = m.currentMarket.ConditionID
 		m.prevNegRisk = m.currentMarket.NegRisk
 		m.prevMarketInfo = m.currentInfo
-		slog.Info("[lifecycle] saved previous market for redeem",
+		logger.Info("[lifecycle] saved previous market for redeem",
 			"condition_id", m.prevConditionID,
 			"neg_risk", m.prevNegRisk,
 		)
@@ -222,7 +222,7 @@ func (m *Manager) SwitchToNextMarket() (*marketinfo.MarketInfo, error) {
 	// Reset position tracker
 	m.position.Reset()
 
-	slog.Info("[lifecycle] switched to next market",
+	logger.Info("[lifecycle] switched to next market",
 		"market_id", m.currentMarket.ID,
 		"slug", m.currentSlug,
 	)
@@ -265,16 +265,16 @@ func (m *Manager) RedeemPreviousMarket(ctx context.Context) error {
 	m.mu.Unlock()
 
 	if conditionID == "" {
-		slog.Debug("[lifecycle] no previous market to redeem")
+		logger.Debug("[lifecycle] no previous market to redeem")
 		return nil
 	}
 
 	if m.sdk == nil || m.sdk.Polygon == nil {
-		slog.Warn("[lifecycle] polygon client not available for redeem")
+		logger.Warn("[lifecycle] polygon client not available for redeem")
 		return nil
 	}
 
-	slog.Info("[lifecycle] redeeming previous market tokens",
+	logger.Info("[lifecycle] redeeming previous market tokens",
 		"condition_id", conditionID,
 		"neg_risk", negRisk,
 	)
@@ -303,7 +303,7 @@ func (m *Manager) RedeemPreviousMarket(ctx context.Context) error {
 		}
 
 		if err == nil {
-			slog.Info("[lifecycle] previous market redeem completed", "condition_id", conditionID)
+			logger.Info("[lifecycle] previous market redeem completed", "condition_id", conditionID)
 			// Clear previous condition ID after successful redeem
 			m.mu.Lock()
 			m.prevConditionID = ""
@@ -313,7 +313,7 @@ func (m *Manager) RedeemPreviousMarket(ctx context.Context) error {
 		}
 
 		lastErr = err
-		slog.Warn("[lifecycle] previous market redeem attempt failed",
+		logger.Warn("[lifecycle] previous market redeem attempt failed",
 			"attempt", i+1,
 			"condition_id", conditionID,
 			"error", err,
@@ -353,17 +353,17 @@ func (m *Manager) waitForResolution(ctx context.Context) error {
 		case <-ticker.C:
 			mk, err := m.sdk.Markets.GetMarket(ctx, marketID)
 			if err != nil {
-				slog.Warn("[lifecycle] failed to check market status", "error", err)
+				logger.Warn("[lifecycle] failed to check market status", "error", err)
 				continue
 			}
 
 			if mk.Closed {
-				slog.Info("[lifecycle] market resolved", "market_id", marketID)
+				logger.Info("[lifecycle] market resolved", "market_id", marketID)
 				return nil
 			}
 
 		case <-timeoutCh:
-			slog.Warn("[lifecycle] resolution timeout, proceeding anyway")
+			logger.Warn("[lifecycle] resolution timeout, proceeding anyway")
 			return nil
 
 		case <-ctx.Done():
@@ -374,7 +374,7 @@ func (m *Manager) waitForResolution(ctx context.Context) error {
 
 func (m *Manager) redeemResidual(ctx context.Context) error {
 	if m.sdk == nil || m.sdk.Polygon == nil {
-		slog.Warn("[lifecycle] polygon client not available for redeem")
+		logger.Warn("[lifecycle] polygon client not available for redeem")
 		return nil
 	}
 
@@ -382,7 +382,7 @@ func (m *Manager) redeemResidual(ctx context.Context) error {
 	downSize := m.position.DownSize()
 
 	if upSize == 0 && downSize == 0 {
-		slog.Info("[lifecycle] no residual positions to redeem")
+		logger.Info("[lifecycle] no residual positions to redeem")
 		return nil
 	}
 
@@ -390,7 +390,7 @@ func (m *Manager) redeemResidual(ctx context.Context) error {
 		return fmt.Errorf("current market info missing for redeem")
 	}
 
-	slog.Info("[lifecycle] redeeming residual positions",
+	logger.Info("[lifecycle] redeeming residual positions",
 		"up_size", upSize,
 		"down_size", downSize,
 	)
@@ -417,13 +417,13 @@ func (m *Manager) redeemResidual(ctx context.Context) error {
 		}
 
 		if err == nil {
-			slog.Info("[lifecycle] redeem completed")
+			logger.Info("[lifecycle] redeem completed")
 			m.position.Reset()
 			return nil
 		}
 
 		lastErr = err
-		slog.Warn("[lifecycle] redeem attempt failed",
+		logger.Warn("[lifecycle] redeem attempt failed",
 			"attempt", i+1,
 			"error", err,
 		)

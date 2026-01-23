@@ -86,12 +86,6 @@ type WSAuthPayload struct {
 // WebSocket 配置
 // =============================================================================
 
-// Logger 日志接口
-// 可以使用标准 log.Logger 或自定义实现
-type Logger interface {
-	Printf(format string, v ...any)
-}
-
 // Config WebSocket 模块配置
 type Config struct {
 	// Market Channel 端点
@@ -117,12 +111,6 @@ type Config struct {
 	// 缓冲区配置
 	MessageBufferSize int // 消息缓冲区大小
 	UpdateChannelSize int // 更新通知 channel 大小
-
-	// 日志配置
-	// LogDir 设置后会自动创建 ws.log 文件，使用 slog 格式
-	// 如果 LogDir 为空，则使用标准 log 输出到 stderr
-	LogDir   string // 日志目录（如 "./logs"）
-	LogLevel string // 日志级别（debug/info/warn/error），默认 info
 }
 
 // DefaultConfig 默认配置

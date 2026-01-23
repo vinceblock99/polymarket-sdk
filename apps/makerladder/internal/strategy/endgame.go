@@ -3,13 +3,13 @@ package strategy
 import (
 	"context"
 	"fmt"
-	"log/slog"
 
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	"github.com/polymarket/go-sdk/internal/trading"
+	"github.com/polymarket/go-sdk/pkg/logger"
 	"github.com/shopspring/decimal"
 )
 
@@ -34,19 +34,19 @@ func NewEndGameHandler(cfg *config.EndGameConfig, market *marketinfo.MarketInfo,
 
 func (h *EndGameHandler) Handle(ctx context.Context) error {
 	if cResp, err := h.sdk.Trading.CancelAllOrders(ctx); err != nil {
-		slog.Warn("[endgame] failed to cancel orders", "error", err)
+		logger.Warn("[endgame] failed to cancel orders", "error", err)
 	} else {
 		if len(cResp.Canceled) > 0 {
-			slog.Info("[endgame] cancel orders", "canceled", cResp.Canceled)
+			logger.Info("[endgame] cancel orders", "canceled", cResp.Canceled)
 		}
 		if len(cResp.NotCanceled) > 0 {
-			slog.Warn("[endgame] cancel orders", "not_canceled", cResp.NotCanceled)
+			logger.Warn("[endgame] cancel orders", "not_canceled", cResp.NotCanceled)
 		}
 	}
 
 	net := h.position.GetNetPosition()
 	if net == 0 {
-		slog.Info("[endgame] balanced")
+		logger.Info("[endgame] balanced")
 		return nil
 	}
 
@@ -57,17 +57,17 @@ func (h *EndGameHandler) Handle(ctx context.Context) error {
 	}
 
 	if h.shouldPanicSell(current) {
-		slog.Warn("[endgame] panic sell", "outcome", outcome, "size", size, "price", current)
+		logger.Warn("[endgame] panic sell", "outcome", outcome, "size", size, "price", current)
 		return h.sellPosition(ctx, tokenID, size, current)
 	}
 
 	entry := h.entryPrice(outcome)
 	if current.GreaterThan(entry) {
-		slog.Info("[endgame] sell for profit", "outcome", outcome, "size", size, "price", current)
+		logger.Info("[endgame] sell for profit", "outcome", outcome, "size", size, "price", current)
 		return h.sellPosition(ctx, tokenID, size, current)
 	}
 
-	slog.Info("[endgame] hold to expiry", "outcome", outcome, "size", size, "entry", entry, "price", current)
+	logger.Info("[endgame] hold to expiry", "outcome", outcome, "size", size, "entry", entry, "price", current)
 	return nil
 }
 

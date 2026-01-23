@@ -3,7 +3,6 @@ package strategy
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"math"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	"github.com/polymarket/go-sdk/internal/trading"
+	"github.com/polymarket/go-sdk/pkg/logger"
 	"github.com/shopspring/decimal"
 )
 
@@ -122,11 +122,11 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 
 	// 下单成功后输出每个对冲订单的详细信息
 	for _, req := range orders {
-		slog.Info("[hedge] order placed", "outcome", outcome, "side", req.Side, "price", req.Price.String(), "size", req.Size)
+		logger.Info("[hedge] order placed", "outcome", outcome, "side", req.Side, "price", req.Price.String(), "size", req.Size)
 	}
 
 	m.lastHedgeAt = time.Now()
-	slog.Info("[hedge] orders placed", "outcome", outcome, "total_size", hedgeSize, "count", len(orders), "progress", fmt.Sprintf("%.2f", progress))
+	logger.Info("[hedge] orders placed", "outcome", outcome, "total_size", hedgeSize, "count", len(orders), "progress", fmt.Sprintf("%.2f", progress))
 	return len(orders), nil
 }
 
@@ -149,7 +149,7 @@ func (m *HedgeManager) hedgeParams(net int64) (tokenID string, outcome string, e
 	}
 
 	if m.cfg.MaxPositionSize > 0 && size > m.cfg.MaxPositionSize {
-		slog.Warn("[hedge] size capped", "size", size, "max", m.cfg.MaxPositionSize)
+		logger.Warn("[hedge] size capped", "size", size, "max", m.cfg.MaxPositionSize)
 		size = m.cfg.MaxPositionSize
 	}
 
@@ -171,10 +171,10 @@ func (m *HedgeManager) cancelOppositeGridOrders(ctx context.Context, hedgeTokenI
 	}
 	if resp != nil {
 		if len(resp.Canceled) > 0 {
-			slog.Info("[hedge] cancel hedge orders", "canceled", resp.Canceled)
+			logger.Info("[hedge] cancel hedge orders", "canceled", resp.Canceled)
 		}
 		if len(resp.NotCanceled) > 0 {
-			slog.Warn("[endgame] cancel hedge orders", "not_canceled", resp.NotCanceled)
+			logger.Warn("[endgame] cancel hedge orders", "not_canceled", resp.NotCanceled)
 		}
 	}
 	return nil
@@ -188,10 +188,10 @@ func (m *HedgeManager) cancelHedgeOrders(ctx context.Context, hedgeTokenID strin
 	}
 	if resp != nil {
 		if len(resp.Canceled) > 0 {
-			slog.Info("[hedge] cancel hedge orders", "canceled", resp.Canceled)
+			logger.Info("[hedge] cancel hedge orders", "canceled", resp.Canceled)
 		}
 		if len(resp.NotCanceled) > 0 {
-			slog.Warn("[endgame] cancel hedge orders", "not_canceled", resp.NotCanceled)
+			logger.Warn("[endgame] cancel hedge orders", "not_canceled", resp.NotCanceled)
 		}
 	}
 	return nil

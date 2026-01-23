@@ -21,7 +21,7 @@
 | 测试项 | 状态 | 核心验证点 |
 |--------|------|------------|
 | Market Channel | ✅ 通过 | 订单簿实时推送，~295 条/秒 |
-| User Channel - Order | ✅ 通过 | PLACEMENT/CANCELLATION 消息正常 |
+| User Channel - Order | ✅ 通过 | PLACEMENT/UPDATE/CANCELLATION 消息正常 |
 | User Channel - Trade | ✅ 通过 | Maker/Taker 成交消息均可接收 |
 
 ### 目录结构
@@ -100,7 +100,7 @@ marketClient.Subscribe(tokenIDs)
 
 | 类型 | 触发时机 | 关键字段 |
 |------|----------|----------|
-| `PLACEMENT` | 订单创建成功 | order_id, price, size, side |
+| `PLACEMENT` | 订单创建成功（订单簿挂单成功） | order_id, price, size, side |
 | `UPDATE` | 订单状态变化 (部分/全部成交) | size_matched, associate_trades |
 | `CANCELLATION` | 订单取消成功 | order_id |
 

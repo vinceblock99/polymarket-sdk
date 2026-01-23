@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/polymarket/go-sdk/pkg/logger"
 )
 
 // WSClient WebSocket客户端（单连接）
@@ -21,7 +22,6 @@ type WSClient struct {
 	tokenIDs    []string    // 订阅的token列表 (Market Channel)
 	markets     []string    // 订阅的市场列表 (User Channel)
 	config      *Config
-	logger      Logger
 
 	// User Channel 认证
 	authPayload *WSAuthPayload
@@ -64,7 +64,6 @@ func NewWSClient(id string, endpoint string, tokenIDs []string, config *Config) 
 		channelType: ChannelTypeMarket,
 		tokenIDs:    tokenIDs,
 		config:      config,
-		logger:      getLogger(config),
 		state:       StateDisconnected,
 		ctx:         ctx,
 		cancel:      cancel,
@@ -85,7 +84,6 @@ func NewWSClientForUser(id string, endpoint string, markets []string, config *Co
 		markets:     markets,
 		authPayload: auth,
 		config:      config,
-		logger:      getLogger(config),
 		state:       StateDisconnected,
 		ctx:         ctx,
 		cancel:      cancel,
@@ -275,7 +273,7 @@ func (c *WSClient) readLoop() {
 		_, message, err := conn.ReadMessage()
 		if err != nil {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
-				c.logger.Printf("[WSClient %s] read error: %v", c.id, err)
+				logger.WS("[WSClient %s] read error: %v", c.id, err)
 			}
 			return
 		}
@@ -317,7 +315,7 @@ func (c *WSClient) writeLoop() {
 
 			conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
-				c.logger.Printf("[WSClient %s] write error: %v", c.id, err)
+				logger.WS("[WSClient %s] write error: %v", c.id, err)
 				return
 			}
 		}
@@ -355,14 +353,14 @@ func (c *WSClient) heartbeatLoop() {
 
 			// 检查pong超时
 			if time.Since(lastPong) > time.Duration(c.config.PingInterval+c.config.PongTimeout)*time.Second {
-				c.logger.Printf("[WSClient %s] pong timeout, reconnecting...", c.id)
+				logger.WS("[WSClient %s] pong timeout, reconnecting...", c.id)
 				return
 			}
 
 			// 发送ping
 			conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
-				c.logger.Printf("[WSClient %s] ping error: %v", c.id, err)
+				logger.WS("[WSClient %s] ping error: %v", c.id, err)
 				return
 			}
 		}
@@ -440,7 +438,7 @@ func (c *WSClient) reconnect() {
 
 		// 检查最大重连次数
 		if c.config.ReconnectMaxAttempts > 0 && int(attempts) > c.config.ReconnectMaxAttempts {
-			c.logger.Printf("[WSClient %s] max reconnect attempts reached", c.id)
+			logger.WS("[WSClient %s] max reconnect attempts reached", c.id)
 			c.setState(StateDisconnected)
 			atomic.StoreInt32(&c.reconnecting, 0)
 			return
@@ -448,7 +446,7 @@ func (c *WSClient) reconnect() {
 
 		// 计算退避时间（指数退避 + 抖动）
 		backoff := c.calculateBackoff(int(attempts))
-		c.logger.Printf("[WSClient %s] reconnecting in %v (attempt %d)", c.id, backoff, attempts)
+		logger.WS("[WSClient %s] reconnecting in %v (attempt %d)", c.id, backoff, attempts)
 
 		select {
 		case <-time.After(backoff):
@@ -460,11 +458,11 @@ func (c *WSClient) reconnect() {
 
 		// 尝试重连
 		if err := c.Connect(); err != nil {
-			c.logger.Printf("[WSClient %s] reconnect failed: %v", c.id, err)
+			logger.WS("[WSClient %s] reconnect failed: %v", c.id, err)
 			continue
 		}
 
-		c.logger.Printf("[WSClient %s] reconnected successfully", c.id)
+		logger.WS("[WSClient %s] reconnected successfully", c.id)
 		return
 	}
 }

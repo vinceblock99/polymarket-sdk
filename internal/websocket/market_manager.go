@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strconv"
 	"sync"
+
+	"github.com/polymarket/go-sdk/pkg/logger"
 )
 
 // MarketManager Market Channel 订单簿管理器
@@ -12,7 +14,6 @@ type MarketManager struct {
 
 	config *Config
 	pool   *WSPool
-	logger Logger
 
 	// tokenID -> OrderBook
 	orderBooks map[string]*OrderBook
@@ -42,7 +43,6 @@ func NewMarketManager(config *Config) *MarketManager {
 
 	m := &MarketManager{
 		config:         config,
-		logger:         getLogger(config),
 		orderBooks:     make(map[string]*OrderBook),
 		updateChan:     make(chan OrderBookUpdate, config.UpdateChannelSize),
 		pendingChanges: make(map[string][]*pendingPriceChange),
@@ -74,7 +74,7 @@ func (m *MarketManager) Subscribe(tokenIDs []string) error {
 
 	// 设置状态变更回调
 	m.pool.SetStateChangeHandler(func(clientID string, state ConnectionState) {
-		m.logger.Printf("[MarketManager] client %s state changed to %s", clientID, state)
+		logger.WS("[MarketManager] client %s state changed to %s", clientID, state)
 
 		// 如果断开连接，清除相关订单簿的初始化状态
 		if state == StateReconnecting || state == StateDisconnected {
@@ -102,7 +102,7 @@ func (m *MarketManager) handleClientDisconnect(clientID string) {
 			// 重置订单簿状态（保留对象引用，避免外部持有旧引用的问题）
 			ob.Reset()
 			m.pendingChanges[tokenID] = make([]*pendingPriceChange, 0)
-			m.logger.Printf("[MarketManager] reset orderbook for token %s due to client %s disconnect", tokenID, clientID)
+			logger.WS("[MarketManager] reset orderbook for token %s due to client %s disconnect", tokenID, clientID)
 		}
 	}
 }
@@ -126,11 +126,11 @@ func (m *MarketManager) handleMessage(data []byte) {
 func (m *MarketManager) handleMessageArray(data []byte) {
 	var rawMessages []json.RawMessage
 	if err := json.Unmarshal(data, &rawMessages); err != nil {
-		m.logger.Printf("[MarketManager] failed to unmarshal message array: %v", err)
+		logger.WS("[MarketManager] failed to unmarshal message array: %v", err)
 		return
 	}
 
-	m.logger.Printf("[MarketManager] received batch of %d messages", len(rawMessages))
+	logger.WS("[MarketManager] received batch of %d messages", len(rawMessages))
 
 	for _, rawMsg := range rawMessages {
 		m.handleSingleMessage(rawMsg)
@@ -142,7 +142,7 @@ func (m *MarketManager) handleSingleMessage(data []byte) {
 	// 首先解析消息类型
 	var raw RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
-		m.logger.Printf("[MarketManager] failed to unmarshal raw message: %v", err)
+		logger.WS("[MarketManager] failed to unmarshal raw message: %v", err)
 		return
 	}
 
@@ -153,12 +153,12 @@ func (m *MarketManager) handleSingleMessage(data []byte) {
 		m.handlePriceChangeMessage(data)
 	case EventTypeTickSizeChange:
 		// 暂不处理tick size变更
-		//m.logger.Printf("[MarketManager] received tick_size_change message")
+		//logger.WS("[MarketManager] received tick_size_change message")
 	case EventTypeLastTradePrice:
 		// 暂不处理最后成交价
-		//m.logger.Printf("[MarketManager] received last_trade_price message")
+		//logger.WS("[MarketManager] received last_trade_price message")
 	default:
-		//m.logger.Printf("[MarketManager] unknown event type: %s", raw.EventType)
+		//logger.WS("[MarketManager] unknown event type: %s", raw.EventType)
 	}
 }
 
@@ -166,14 +166,14 @@ func (m *MarketManager) handleSingleMessage(data []byte) {
 func (m *MarketManager) handleBookMessage(data []byte) {
 	var msg BookMessage
 	if err := json.Unmarshal(data, &msg); err != nil {
-		m.logger.Printf("[MarketManager] failed to unmarshal book message: %v", err)
+		logger.WS("[MarketManager] failed to unmarshal book message: %v", err)
 		return
 	}
 
 	// 解析时间戳
 	ts, err := strconv.ParseInt(msg.Timestamp, 10, 64)
 	if err != nil {
-		m.logger.Printf("[MarketManager] failed to parse timestamp: %v", err)
+		logger.WS("[MarketManager] failed to parse timestamp: %v", err)
 		return
 	}
 
@@ -182,13 +182,13 @@ func (m *MarketManager) handleBookMessage(data []byte) {
 
 	ob, exists := m.orderBooks[msg.AssetID]
 	if !exists {
-		m.logger.Printf("[MarketManager] received book for unknown token: %s", msg.AssetID)
+		logger.WS("[MarketManager] received book for unknown token: %s", msg.AssetID)
 		return
 	}
 
 	// 应用快照
 	if ob.ApplyBookSnapshot(&msg, ts) {
-		//m.logger.Printf("[MarketManager] applied book snapshot for token %s, bids: %d, asks: %d",
+		//logger.WS("[MarketManager] applied book snapshot for token %s, bids: %d, asks: %d",
 		//	msg.AssetID, len(msg.Bids), len(msg.Asks))
 
 		// 应用待处理的price_change消息
@@ -202,7 +202,7 @@ func (m *MarketManager) handleBookMessage(data []byte) {
 			}
 		}
 		if appliedCount > 0 {
-			m.logger.Printf("[MarketManager] applied %d pending price changes for token %s", appliedCount, msg.AssetID)
+			logger.WS("[MarketManager] applied %d pending price changes for token %s", appliedCount, msg.AssetID)
 		}
 
 		// 清空待处理消息
@@ -221,14 +221,14 @@ func (m *MarketManager) handleBookMessage(data []byte) {
 func (m *MarketManager) handlePriceChangeMessage(data []byte) {
 	var msg PriceChangeMessage
 	if err := json.Unmarshal(data, &msg); err != nil {
-		m.logger.Printf("[MarketManager] failed to unmarshal price_change message: %v", err)
+		logger.WS("[MarketManager] failed to unmarshal price_change message: %v", err)
 		return
 	}
 
 	// 解析时间戳
 	ts, err := strconv.ParseInt(msg.Timestamp, 10, 64)
 	if err != nil {
-		m.logger.Printf("[MarketManager] failed to parse timestamp: %v", err)
+		logger.WS("[MarketManager] failed to parse timestamp: %v", err)
 		return
 	}
 
@@ -241,7 +241,7 @@ func (m *MarketManager) handlePriceChangeMessage(data []byte) {
 
 		ob, exists := m.orderBooks[change.AssetID]
 		if !exists {
-			m.logger.Printf("[MarketManager] received price_change for unknown token: %s", change.AssetID)
+			logger.WS("[MarketManager] received price_change for unknown token: %s", change.AssetID)
 			continue
 		}
 
