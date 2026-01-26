@@ -212,11 +212,6 @@ func TestManager_SwitchToNextMarket_Success(t *testing.T) {
 	// Verify next market is cleared
 	assert.Nil(t, manager.GetNextMarket())
 
-	// Verify previous condition ID is saved
-	condID, negRisk := manager.GetPreviousConditionID()
-	assert.Equal(t, "0x1234567890abcdef", condID)
-	assert.True(t, negRisk)
-
 	// Verify position is reset
 	assert.Equal(t, int64(0), pos.UpSize())
 }
@@ -240,9 +235,8 @@ func TestManager_SwitchToNextMarket_NoPreviousMarket(t *testing.T) {
 
 	require.NoError(t, err)
 
-	// No previous condition ID should be saved
-	condID, _ := manager.GetPreviousConditionID()
-	assert.Empty(t, condID)
+	// Verify current market is now next market
+	assert.Equal(t, "next-market", manager.GetCurrentMarket().ID)
 }
 
 // ============================================================================
@@ -296,74 +290,6 @@ func TestManager_HandleMarketEnd_CancelError(t *testing.T) {
 	err := manager.HandleMarketEnd(context.Background(), cancelOrders, nil)
 
 	assert.NoError(t, err)
-}
-
-// ============================================================================
-// GetPreviousConditionID / HasPreviousMarket 测试
-// ============================================================================
-
-// TestManager_GetPreviousConditionID tests getting previous condition ID
-func TestManager_GetPreviousConditionID(t *testing.T) {
-	manager := NewManager(nil, &config.MarketConfig{BaseSlug: "test"}, nil, position.NewTracker())
-
-	// Initially empty
-	condID, negRisk := manager.GetPreviousConditionID()
-	assert.Empty(t, condID)
-	assert.False(t, negRisk)
-
-	// Set previous condition ID
-	manager.mu.Lock()
-	manager.prevConditionID = "0x1234567890abcdef"
-	manager.prevNegRisk = true
-	manager.mu.Unlock()
-
-	condID, negRisk = manager.GetPreviousConditionID()
-	assert.Equal(t, "0x1234567890abcdef", condID)
-	assert.True(t, negRisk)
-}
-
-// TestManager_HasPreviousMarket tests checking for previous market
-func TestManager_HasPreviousMarket(t *testing.T) {
-	manager := NewManager(nil, &config.MarketConfig{BaseSlug: "test"}, nil, position.NewTracker())
-
-	// Initially no previous market
-	assert.False(t, manager.HasPreviousMarket())
-
-	// Set previous condition ID
-	manager.mu.Lock()
-	manager.prevConditionID = "0x1234"
-	manager.mu.Unlock()
-
-	assert.True(t, manager.HasPreviousMarket())
-}
-
-// ============================================================================
-// RedeemPreviousMarket 测试
-// ============================================================================
-
-// TestManager_RedeemPreviousMarket_NoPreviousMarket tests redeem with no previous market
-func TestManager_RedeemPreviousMarket_NoPreviousMarket(t *testing.T) {
-	manager := NewManager(nil, &config.MarketConfig{BaseSlug: "test"}, nil, position.NewTracker())
-
-	err := manager.RedeemPreviousMarket(context.Background())
-
-	assert.NoError(t, err)
-}
-
-// TestManager_RedeemPreviousMarket_NoSDK tests redeem without SDK
-func TestManager_RedeemPreviousMarket_NoSDK(t *testing.T) {
-	manager := NewManager(nil, &config.MarketConfig{BaseSlug: "test"}, nil, position.NewTracker())
-
-	manager.mu.Lock()
-	manager.prevConditionID = "0x1234"
-	manager.mu.Unlock()
-
-	// Should not return error, just log warning
-	err := manager.RedeemPreviousMarket(context.Background())
-
-	assert.NoError(t, err)
-	// Previous condition ID should still be set
-	assert.True(t, manager.HasPreviousMarket())
 }
 
 // ============================================================================
@@ -524,7 +450,7 @@ func TestManager_ConcurrentAccess(t *testing.T) {
 	manager := NewManager(cfg, marketCfg, nil, position.NewTracker())
 
 	var wg sync.WaitGroup
-	wg.Add(4)
+	wg.Add(3)
 
 	// Concurrent readers - GetCurrentMarket
 	go func() {
@@ -542,21 +468,12 @@ func TestManager_ConcurrentAccess(t *testing.T) {
 		}
 	}()
 
-	// Concurrent readers - GetPreviousConditionID
-	go func() {
-		defer wg.Done()
-		for range 100 {
-			_, _ = manager.GetPreviousConditionID()
-		}
-	}()
-
 	// Concurrent writers
 	go func() {
 		defer wg.Done()
 		for i := range 100 {
 			manager.mu.Lock()
 			manager.currentSlug = fmt.Sprintf("updated-slug-%d", i)
-			manager.prevConditionID = fmt.Sprintf("condition-%d", i)
 			manager.mu.Unlock()
 		}
 	}()
@@ -580,7 +497,7 @@ func TestManager_ConcurrentSwitchAndRead(t *testing.T) {
 		for range 100 {
 			_ = manager.GetCurrentMarket()
 			_ = manager.GetNextMarket()
-			_ = manager.HasPreviousMarket()
+			_ = manager.IsAutoRotateEnabled()
 		}
 	}()
 
@@ -597,13 +514,4 @@ func TestManager_ConcurrentSwitchAndRead(t *testing.T) {
 	wg.Wait()
 
 	assert.NotNil(t, manager)
-}
-
-// ============================================================================
-// 常量测试
-// ============================================================================
-
-// TestDefaultConstants tests default constant values
-func TestDefaultConstants(t *testing.T) {
-	assert.Equal(t, 1, defaultRedeemRetry)
 }

@@ -224,16 +224,9 @@ func (e *Engine) handleOpeningEnter() {
 		return
 	}
 
-	// 异步赎回上一个市场的 token，不阻塞铺单流程
-	if e.lifecycleMgr != nil && e.lifecycleMgr.HasPreviousMarket() {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			if err := e.lifecycleMgr.RedeemPreviousMarket(ctx); err != nil {
-				logger.Warn("[engine] previous market redeem failed (async)", "error", err)
-			}
-		}()
-	}
+	// 使用铺单锁防止与 checkAndReplaceGrid 并发重复铺单
+	e.gridPlaceMu.Lock()
+	defer e.gridPlaceMu.Unlock()
 
 	ctx, cancel := context.WithTimeout(e.ctx, 30*time.Second)
 	defer cancel()
@@ -244,6 +237,7 @@ func (e *Engine) handleOpeningEnter() {
 		e.recordFailure("opening", err)
 		return
 	}
+	e.lastGridPlacedAt = time.Now()
 	e.recordSuccess()
 	e.addOrdersPlaced(placed)
 }
@@ -325,7 +319,8 @@ func (e *Engine) handleMarketSwitch() {
 	e.setMarketInfo(nextInfo, funder)
 	e.marketWatcher.UpdateMarketID(ctx, e.getMarketInfo().MarketID)
 	e.orderMgr.Reset()
-	e.position.Reset() // 重置仓位追踪器，清除旧市场数据
+	e.position.Reset()               // 重置仓位追踪器，清除旧市场数据
+	e.lastGridPlacedAt = time.Time{} // 重置铺单时间戳，允许新市场铺单
 
 	// 重新订阅 WebSocket 到新市场
 	if e.tradeWatcher != nil {
@@ -418,6 +413,19 @@ func (e *Engine) checkAndReplaceGrid() {
 		return
 	}
 
+	// 6. 铺单去重: 使用互斥锁防止并发，检查时间间隔防止重复
+	// TryLock 避免阻塞，如果锁被占用说明正在铺单，直接返回
+	if !e.gridPlaceMu.TryLock() {
+		return
+	}
+	defer e.gridPlaceMu.Unlock()
+
+	// 距离上次铺单不足 30 秒，跳过 (防止刚铺完单又立即重铺)
+	const minGridInterval = 30 * time.Second
+	if time.Since(e.lastGridPlacedAt) < minGridInterval {
+		return
+	}
+
 	// 双侧网格单都已成交，重新铺单
 	logger.Info("[engine] grid orders fully filled within open window, placing new grid")
 
@@ -430,6 +438,7 @@ func (e *Engine) checkAndReplaceGrid() {
 		e.recordFailure("replace_grid", err)
 		return
 	}
+	e.lastGridPlacedAt = time.Now()
 	e.recordSuccess()
 	e.addOrdersPlaced(placed)
 }

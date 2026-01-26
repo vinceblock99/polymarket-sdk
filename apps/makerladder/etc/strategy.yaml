@@ -1,12 +1,21 @@
 # ===========================================
-# Strategy config for 200 USDC (Moderate-Conservative)
+# Strategy config for 200 USDC (Conservative - Easy to Balance)
 # ===========================================
 #
+# 设计目标: 容易两腿配平，降低单边敞口风险
+#
 # 资金规划 (200 USDC):
-#   - 单轮 UP 网格成本: ~18 USDC (9%)
-#   - 预留对冲资金: ~20 USDC (10%)
-#   - 流动资金: ~162 USDC (81%)
-#   - 单轮最大风险: ~38 USDC (19%)
+#   - 单轮单侧网格成本: ~10 USDC (5%)
+#   - 预留对冲资金: ~15 USDC (7.5%)
+#   - 流动资金: ~175 USDC (87.5%)
+#   - 单轮最大风险: ~25 USDC (12.5%)
+#
+# 关键改进:
+#   1. 减少网格单总量 (40 shares vs 73)
+#   2. max_position_size > 网格单总量 (确保能完全对冲)
+#   3. max_total_cost 接近 1.0 (提高对冲成交率)
+#   4. 缩短开盘窗口 (减少单边累积)
+#   5. 最低档价格提高 (避免被大单吃掉)
 #
 # ===========================================
 
@@ -17,52 +26,49 @@ market:
 
 grid:
   # 网格档位 (价格降序, 数量升序)
-  # 总成本: 1.6 + 2.4 + 3.6 + 4.5 + 6.0 = 18.1 USDC
-  # 总数量: 5 + 8 + 12 + 18 + 30 = 73 shares
+  # 总成本: 1.2 + 1.8 + 2.75 + 4.0 = 9.75 USDC
+  # 总数量: 5 + 7 + 11 + 17 = 40 shares (减少敞口)
   ladder_levels:
-    - price: 0.32
-      size: 5      # 成本: 1.6 USDC
-    - price: 0.28
-      size: 8      # 成本: 2.4 USDC
-    - price: 0.24
-      size: 12     # 成本: 3.0 USDC
-    - price: 0.20
-      size: 18     # 成本: 3.6 USDC
-    - price: 0.15
-      size: 30     # 成本: 4.5 USDC
-  open_window_duration: "5m"
-  # 初始价差: 较大的价差更保守，等待更好的入场价格
-  initial_spread: 0.30
+    - price: 0.30
+      size: 5      # 成本: 1.50 USDC
+    - price: 0.26
+      size: 7      # 成本: 1.82 USDC
+    - price: 0.22
+      size: 11     # 成本: 2.42 USDC
+    - price: 0.18
+      size: 17     # 成本: 3.06 USDC (最低档提高到 0.18)
+  # 缩短开盘窗口，减少单边行情下的累积敞口
+  open_window_duration: "3m"
+  # 初始价差: 更大的价差更保守
+  # UP@0.30 + DOWN@0.30 = 0.60 < 1 - 0.40 = 0.60 ✓
+  initial_spread: 0.40
 
 hedge:
-  # 最大总成本: UP均价 + DOWN对冲价 <= 0.92
-  # 保守设置，确保 8% 利润空间
-  max_total_cost: 0.92
-  # 线性衰减更平稳，指数衰减在临近结束时更激进
-  hedge_price_decay: "linear"
-  # 对冲重试间隔
-  hedge_retry_interval: "30s"
-  # 单边最大持仓 (200 USDC 资金下的保守限制)
-  # 假设平均价格 0.25，最大持仓成本 = 60 * 0.25 = 15 USDC
-  max_position_size: 60
+  # 最大总成本: 接近 1.0 以提高对冲成交率
+  # 即使入场价 0.18，对冲价最高可达 0.99-0.18=0.81
+  max_total_cost: 0.99
+  # 指数衰减: 在接近收盘时更激进地提高对冲价格
+  hedge_price_decay: "exponential"
+  # 对冲重试间隔: 缩短以更快响应价格变化
+  hedge_retry_interval: "15s"
+  # 单边最大持仓: 必须 >= 网格单总量 (40)
+  # 设为 50 留有余量
+  max_position_size: 50
 
 endgame:
-  # 收盘窗口: 最后 1 分钟进入收盘模式
-  close_window: "1m"
-  # 恐慌卖出阈值: 价格低于 8% 时止损
-  # 保守设置，避免在极端行情下的大额亏损
-  panic_sell_threshold: 0.08
+  # 收盘窗口: 最后 2 分钟进入收盘模式 (增加清仓时间)
+  close_window: "2m"
+  # 恐慌卖出阈值: 价格低于 5% 时止损
+  panic_sell_threshold: 0.05
 
 merge:
-  # Merge 阈值: 累积 20 shares 后触发 merge
-  # 较小的阈值更频繁 merge，回收资金更快
-  merge_threshold: 20
+  # Merge 阈值: 累积 15 shares 后触发 merge
+  # 更频繁 merge，快速回收资金用于对冲
+  merge_threshold: 15
 
 lifecycle:
   # 自动轮换到下一个市场
   auto_rotate: true
-  # 赎回重试次数
-  redeem_retry: 3
 
 system:
   # 轮询间隔

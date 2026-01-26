@@ -3,13 +3,11 @@ package lifecycle
 import (
 	"context"
 	"fmt"
-	"math/big"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/ethereum/go-ethereum/common"
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
@@ -17,15 +15,6 @@ import (
 	"github.com/polymarket/go-sdk/internal/market"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/polymarket/go-sdk/pkg/logger"
-)
-
-// ============================================================================
-// 常量
-// ============================================================================
-
-const (
-	// defaultRedeemRetry 默认赎回重试次数
-	defaultRedeemRetry = 1
 )
 
 // ============================================================================
@@ -39,13 +28,11 @@ const (
 //   - 准备下一个市场 (PrepareNextMarket)
 //   - 处理市场结束 (HandleMarketEnd)
 //   - 切换到下一个市场 (SwitchToNextMarket)
-//   - 赎回上一个市场的残余 token (RedeemPreviousMarket)
 //
 // 市场轮换流程:
 //  1. 当前市场即将结束时，调用 PrepareNextMarket 预加载下一个市场
 //  2. 市场结束时，调用 HandleMarketEnd 取消订单并 flush merge
 //  3. 调用 SwitchToNextMarket 切换到下一个市场
-//  4. 新市场 Opening 阶段，调用 RedeemPreviousMarket 赎回上一个市场的 token
 //
 // 线程安全: 所有公开方法都是线程安全的
 type Manager struct {
@@ -59,14 +46,8 @@ type Manager struct {
 	currentMarket *market.Market
 	nextMarket    *market.Market
 
-	// 当前市场信息 (用于赎回)
+	// 当前市场信息
 	currentInfo *types.MarketInfo
-
-	// 上一个市场信息 (用于延迟赎回)
-	prevConditionID string
-	prevNegRisk     bool
-	prevUpTokenID   string
-	prevDownTokenID string
 }
 
 // NewManager 创建生命周期管理器
@@ -228,9 +209,6 @@ func (m *Manager) PrepareNextMarket(ctx context.Context) (*market.Market, error)
 //  1. 取消所有未成交订单
 //  2. 强制 flush 待合并的 token
 //
-// 注意: 赎回操作延迟到下一个市场 Opening 阶段执行
-// 通过 RedeemPreviousMarket 方法完成
-//
 // 参数:
 //   - ctx: 上下文
 //   - cancelOrders: 取消订单回调函数 (可为 nil)
@@ -271,9 +249,8 @@ func (m *Manager) HandleMarketEnd(
 // SwitchToNextMarket 切换到下一个市场
 //
 // 执行以下操作:
-//  1. 保存当前市场的 conditionID (用于后续赎回)
-//  2. 将 nextMarket 设为 currentMarket
-//  3. 重置仓位追踪器
+//  1. 将 nextMarket 设为 currentMarket
+//  2. 重置仓位追踪器
 //
 // 前提条件: 必须先调用 PrepareNextMarket
 //
@@ -286,20 +263,6 @@ func (m *Manager) SwitchToNextMarket() (*types.MarketInfo, error) {
 
 	if m.nextMarket == nil {
 		return nil, fmt.Errorf("next market not prepared")
-	}
-
-	// 保存上一个市场的信息，用于下一盘 Opening 时赎回
-	if m.currentMarket != nil && m.currentInfo != nil {
-		m.prevConditionID = m.currentMarket.ConditionID
-		m.prevNegRisk = m.currentMarket.NegRisk
-		m.prevUpTokenID = m.currentInfo.UpTokenID
-		m.prevDownTokenID = m.currentInfo.DownTokenID
-		logger.Info("[lifecycle] saved previous market for redeem",
-			"condition_id", m.prevConditionID,
-			"neg_risk", m.prevNegRisk,
-			"up_token", m.prevUpTokenID,
-			"down_token", m.prevDownTokenID,
-		)
 	}
 
 	// 轮换市场
@@ -321,163 +284,6 @@ func (m *Manager) SwitchToNextMarket() (*types.MarketInfo, error) {
 	}
 	m.currentInfo = info
 	return info, nil
-}
-
-// ============================================================================
-// 赎回操作
-// ============================================================================
-
-// RedeemPreviousMarket 赎回上一个市场的残余 token
-//
-// 在新市场 Opening 阶段调用，赎回上一个市场结算后的 token
-//
-// 流程:
-//  1. 检查 token 余额
-//  2. 如果余额为 0，跳过赎回 (避免 relayer 返回 STATE_FAILED)
-//  3. 调用 relayer 执行赎回
-//
-// 返回:
-//   - 错误信息 (如果赎回失败)
-func (m *Manager) RedeemPreviousMarket(ctx context.Context) error {
-	m.mu.RLock()
-	conditionID := m.prevConditionID
-	negRisk := m.prevNegRisk
-	upTokenID := m.prevUpTokenID
-	downTokenID := m.prevDownTokenID
-	m.mu.RUnlock()
-
-	if conditionID == "" {
-		logger.Debug("[lifecycle] no previous market to redeem")
-		return nil
-	}
-
-	if m.sdk == nil || m.sdk.Polygon == nil {
-		logger.Warn("[lifecycle] polygon client not available for redeem")
-		return nil
-	}
-
-	// 检查 token 余额，如果两侧余额都为 0，跳过赎回
-	hasTokens, upBalance, downBalance, err := m.checkTokenBalances(upTokenID, downTokenID)
-	if err != nil {
-		logger.Warn("[lifecycle] failed to check token balances, proceeding with redeem",
-			"condition_id", conditionID,
-			"error", err,
-		)
-		// 余额检查失败时仍然尝试赎回，避免遗漏
-	} else if !hasTokens {
-		logger.Info("[lifecycle] no tokens to redeem, skipping",
-			"condition_id", conditionID,
-		)
-		// 清除上一个市场信息
-		m.clearPreviousMarket()
-		return nil
-	}
-
-	// 输出余额信息
-	var upBalStr, downBalStr string
-	if upBalance != nil {
-		upBalStr = upBalance.String()
-	}
-	if downBalance != nil {
-		downBalStr = downBalance.String()
-	}
-	logger.Info("[lifecycle] redeeming previous market tokens",
-		"condition_id", conditionID,
-		"neg_risk", negRisk,
-		"up_balance", upBalStr,
-		"down_balance", downBalStr,
-	)
-
-	conditionHash := common.HexToHash(conditionID)
-
-	retryCount := defaultRedeemRetry
-	if m.cfg != nil && m.cfg.RedeemRetry > 0 {
-		retryCount = m.cfg.RedeemRetry
-	}
-
-	var lastErr error
-	for i := 0; i < retryCount; i++ {
-		var err error
-
-		if negRisk {
-			// NegRisk 市场需要传入 amounts
-			// 使用大数值确保赎回所有可能的 token
-			amounts := []*big.Int{
-				new(big.Int).SetUint64(1e18),
-				new(big.Int).SetUint64(1e18),
-			}
-			_, err = m.sdk.Polygon.RedeemPositionGaslessNegRisk(conditionHash, amounts)
-		} else {
-			_, err = m.sdk.Polygon.RedeemPositionGasless(conditionHash)
-		}
-
-		if err == nil {
-			logger.Info("[lifecycle] previous market redeem completed", "condition_id", conditionID)
-			m.clearPreviousMarket()
-			return nil
-		}
-
-		lastErr = err
-		logger.Warn("[lifecycle] previous market redeem attempt failed",
-			"attempt", i+1,
-			"condition_id", conditionID,
-			"error", err,
-		)
-		time.Sleep(time.Duration(i+1) * time.Second)
-	}
-
-	return fmt.Errorf("previous market redeem failed after %d attempts: %w", retryCount, lastErr)
-}
-
-// checkTokenBalances 检查 token 余额
-// 返回 (hasTokens, upBalance, downBalance, error)
-// hasTokens: true 如果任一侧有余额，false 如果两侧余额都为 0
-func (m *Manager) checkTokenBalances(upTokenID, downTokenID string) (bool, *big.Int, *big.Int, error) {
-	if upTokenID == "" && downTokenID == "" {
-		// 没有 token ID 信息，无法检查余额
-		return true, nil, nil, fmt.Errorf("no token IDs available")
-	}
-
-	proxyAddr := m.sdk.Polygon.GetProxyWalletAddress()
-
-	var upBalance, downBalance *big.Int
-
-	// 检查 UP token 余额
-	if upTokenID != "" {
-		upID, ok := new(big.Int).SetString(upTokenID, 10)
-		if ok {
-			balance, err := m.sdk.Polygon.GetTokenBalance(upID, proxyAddr)
-			if err != nil {
-				return true, nil, nil, fmt.Errorf("failed to get UP token balance: %w", err)
-			}
-			upBalance = balance
-		}
-	}
-
-	// 检查 DOWN token 余额
-	if downTokenID != "" {
-		downID, ok := new(big.Int).SetString(downTokenID, 10)
-		if ok {
-			balance, err := m.sdk.Polygon.GetTokenBalance(downID, proxyAddr)
-			if err != nil {
-				return true, nil, nil, fmt.Errorf("failed to get DOWN token balance: %w", err)
-			}
-			downBalance = balance
-		}
-	}
-
-	hasTokens := (upBalance != nil && upBalance.Sign() > 0) || (downBalance != nil && downBalance.Sign() > 0)
-	return hasTokens, upBalance, downBalance, nil
-}
-
-// clearPreviousMarket 清除上一个市场信息
-func (m *Manager) clearPreviousMarket() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.prevConditionID = ""
-	m.prevNegRisk = false
-	m.prevUpTokenID = ""
-	m.prevDownTokenID = ""
 }
 
 // ============================================================================
@@ -508,24 +314,6 @@ func (m *Manager) GetNextMarket() *market.Market {
 // IsAutoRotateEnabled 检查是否启用自动轮换
 func (m *Manager) IsAutoRotateEnabled() bool {
 	return m.cfg != nil && m.cfg.AutoRotate
-}
-
-// GetPreviousConditionID 获取上一个市场的 conditionID
-//
-// 返回:
-//   - conditionID: 上一个市场的条件 ID (空字符串表示无)
-//   - negRisk: 是否为 NegRisk 市场
-func (m *Manager) GetPreviousConditionID() (string, bool) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.prevConditionID, m.prevNegRisk
-}
-
-// HasPreviousMarket 检查是否有待赎回的上一个市场
-func (m *Manager) HasPreviousMarket() bool {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.prevConditionID != ""
 }
 
 // ============================================================================

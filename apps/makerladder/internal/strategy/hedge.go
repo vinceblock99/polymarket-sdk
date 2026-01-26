@@ -29,6 +29,7 @@ type HedgeManager struct {
 	funder   string
 
 	retryInterval time.Duration
+	closeWindow   time.Duration // 收盘窗口，用于计算有效对冲时间
 	lastHedgeAt   time.Time
 }
 
@@ -40,6 +41,7 @@ func NewHedgeManager(
 	position *position.Tracker,
 	sdk *polymarket.SDK,
 	retryInterval time.Duration,
+	closeWindow time.Duration,
 	funder string,
 ) *HedgeManager {
 	return &HedgeManager{
@@ -50,6 +52,7 @@ func NewHedgeManager(
 		position:      position,
 		sdk:           sdk,
 		retryInterval: retryInterval,
+		closeWindow:   closeWindow,
 		funder:        funder,
 	}
 }
@@ -97,8 +100,8 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 		return 0, fmt.Errorf("max hedge price <= 0 (entry=%s)", entryPrice)
 	}
 
-	// 5. 生成对冲订单，progress 越大价格越激进
-	progress := calcProgress(m.cfg.HedgePriceDecay, remaining, total)
+	// 5. 生成对冲订单，progress 越大价格越高（更容易成交）
+	progress := calcProgress(m.cfg.HedgePriceDecay, remaining, total, m.closeWindow)
 	orders := order.GenerateHedgeOrders(hedgeSize, maxPrice, progress, trading.OrderSideBuy, hedgeTokenID)
 
 	if err := m.enrichOrderParams(ctx, orders, hedgeTokenID); err != nil {
@@ -223,16 +226,26 @@ func (m *HedgeManager) enrichOrderParams(ctx context.Context, orders []*trading.
 }
 
 // calcProgress 计算对冲价格进度
-// 返回值范围 [0, 1]，值越大价格越激进
+//
+// 返回值范围 [0, 1]，值越大价格越高（更容易成交）
+//
+// 时间语义:
+//   - remaining 小（剩余时间少）→ progress 大 → 价格高 → 确保成交
+//   - remaining 大（剩余时间多）→ progress 小 → 价格低 → 争取利润
+//
+// closeWindow 修正:
+//   - 当 remaining <= closeWindow 时，引擎进入 EndGame，不再对冲
+//   - 因此有效对冲时间 = total - closeWindow
+//   - 当 remaining = closeWindow 时，progress 应该 = 1（最高价确保成交）
 //
 // 衰减模式:
-//   - linear: 线性衰减，进度随时间线性增长
-//   - exponential: 指数衰减，后期进度增长更快
+//   - linear: 线性增长，进度随时间均匀增长
+//   - exponential: 指数增长，后期进度增长更快
 //
 // 价格区间由 GenerateHedgeOrders 根据 progress 计算:
-//   - progress=0: 价格范围 [maxPrice*0.6, maxPrice*0.8] (保守)
-//   - progress=1: 价格范围 [maxPrice*0.9, maxPrice*1.0] (激进)
-func calcProgress(decay string, remaining, total time.Duration) float64 {
+//   - progress=0: 价格范围 [maxPrice*0.6, maxPrice*0.8] (低价，争取利润)
+//   - progress=1: 价格范围 [maxPrice*0.9, maxPrice*1.0] (高价，确保成交)
+func calcProgress(decay string, remaining, total, closeWindow time.Duration) float64 {
 	if total <= 0 {
 		return 1
 	}
@@ -240,8 +253,21 @@ func calcProgress(decay string, remaining, total time.Duration) float64 {
 		return 1
 	}
 
-	// 计算已过去时间比例
-	elapsedRatio := 1 - (float64(remaining) / float64(total))
+	// 有效对冲时间窗口 = 总时间 - 收盘窗口
+	// 当 remaining = closeWindow 时，progress 应该 = 1
+	effectiveTotal := total - closeWindow
+	effectiveRemaining := remaining - closeWindow
+
+	// 边界处理
+	if effectiveTotal <= 0 {
+		return 1 // 没有有效对冲时间，直接用最高价
+	}
+	if effectiveRemaining <= 0 {
+		return 1 // 已经到达收盘窗口边界，用最高价
+	}
+
+	// 计算已过去时间比例 (基于有效对冲时间)
+	elapsedRatio := 1 - (float64(effectiveRemaining) / float64(effectiveTotal))
 	if elapsedRatio < 0 {
 		elapsedRatio = 0
 	}
@@ -251,12 +277,12 @@ func calcProgress(decay string, remaining, total time.Duration) float64 {
 
 	switch strings.ToLower(strings.TrimSpace(decay)) {
 	case "exponential":
-		// 指数衰减: progress = 1 - e^(-k*t)
-		// k=3 时，市场结束时 progress ≈ 0.95
+		// 指数增长: progress = 1 - e^(-k*t)
+		// k=3 时，在有效时间结束时 progress ≈ 0.95
 		const k = 3.0
 		return 1 - math.Exp(-k*elapsedRatio)
 	default:
-		// 线性衰减
+		// 线性增长
 		return elapsedRatio
 	}
 }

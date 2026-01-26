@@ -191,9 +191,6 @@ type MergeConfig struct {
 type LifecycleConfig struct {
 	// AutoRotate 是否自动轮换市场
 	AutoRotate bool `yaml:"auto_rotate"`
-
-	// RedeemRetry 赎回重试次数
-	RedeemRetry int `yaml:"redeem_retry"`
 }
 
 // ============================================================================
