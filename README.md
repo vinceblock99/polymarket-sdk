@@ -236,32 +236,6 @@ type Config struct {
 
 ---
 
-## MakerLadder 做市策略
-
-MakerLadder 是一个自动化做市策略应用，支持网格挂单、对冲和市场轮换。
-
-### 运行方式
-
-```bash
-# 本地配置文件
-./makerladder -account etc/account.yaml -strategy etc/strategy.yaml
-
-# AWS Secrets Manager (推荐生产环境)
-./makerladder -account-source aws -account-secret "polymarket/account" -strategy etc/strategy.yaml
-```
-
-### 命令行参数
-
-| 参数 | 默认值 | 说明 |
-| :--- | :--- | :--- |
-| `-account-source` | `local` | 账户配置来源: `local` 或 `aws` |
-| `-account` | `etc/account.yaml` | 本地账户配置文件路径 (source=local) |
-| `-account-secret` | - | AWS Secrets Manager 密钥名称 (source=aws) |
-| `-strategy` | `etc/strategy.yaml` | 策略配置文件路径 |
-| `-logDir` | `apps/makerladder/logs` | 日志目录 |
-
----
-
 ## 开发调试
 
 ### 常用指令

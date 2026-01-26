@@ -39,7 +39,7 @@ LOG_DIR  ?= $(MAKERLADDER)/logs
 PID_FILE := $(LOG_DIR)/makerladder.pid
 
 # AWS 模式配置
-AWS_SECRET ?= polymarket-markerladder-qa
+AWS_SECRET ?= YOUR_AWS_SECRET
 
 # ============================================================================
 # 构建 & 测试
