@@ -147,21 +147,30 @@ func (w *Watcher) Resubscribe(markets []string) error {
 		return ErrEmptyMarkets
 	}
 
-	// 关闭旧连接
-	if w.userClient != nil {
-		w.userClient.Close()
-		w.userClient = nil
-	}
-
 	// 重置追踪器 (保留 tokenOutcomes)
 	w.tracker.Reset()
 
 	// 更新市场列表
 	w.markets = markets
 
-	// 重新连接
-	if err := w.connect(); err != nil {
-		return err
+	// 使用 UserClient.Resubscribe 接口（内部关闭旧连接并创建新连接，channel 保持不变）
+	if w.userClient != nil {
+		if err := w.userClient.Resubscribe(markets); err != nil {
+			w.logger.Error("[watcher] resubscribe failed, falling back to reconnect",
+				"error", err,
+			)
+			// Fallback: 关闭旧 client 并创建新 client
+			w.userClient.Close()
+			w.userClient = nil
+			if err := w.connect(); err != nil {
+				return err
+			}
+		}
+	} else {
+		// 没有现有 client，创建新的
+		if err := w.connect(); err != nil {
+			return err
+		}
 	}
 
 	w.logger.Info("[watcher] resubscribed",
@@ -202,6 +211,19 @@ func (w *Watcher) IsConnected() bool {
 
 	status := w.userClient.GetConnectionStatus()
 	return status == websocket.StateActive
+}
+
+// IsHealthy 检查 Watcher 是否健康
+// 健康条件：已启动、未关闭、连接处于 Active 状态
+func (w *Watcher) IsHealthy() bool {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+
+	if w.closed || !w.started || w.userClient == nil {
+		return false
+	}
+
+	return w.userClient.IsHealthy()
 }
 
 // GetConnectionStatus 获取连接状态
@@ -425,13 +447,19 @@ func (w *Watcher) reconnect() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	// 关闭旧连接
+	// 使用 UserClient.Resubscribe 接口重连（channel 保持不变）
 	if w.userClient != nil {
-		w.userClient.Close()
-		w.userClient = nil
+		if err := w.userClient.Resubscribe(w.markets); err != nil {
+			// Resubscribe 失败，fallback 到创建新 client
+			w.userClient.Close()
+			w.userClient = nil
+			return w.connect()
+		}
+		w.reconnectCount = 0
+		return nil
 	}
 
-	// 创建新连接
+	// 没有现有 client，创建新的
 	return w.connect()
 }
 

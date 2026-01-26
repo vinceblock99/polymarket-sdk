@@ -8,6 +8,10 @@ import (
 	"github.com/polymarket/go-sdk/pkg/logger"
 )
 
+// ============================================================================
+// MarketManager - Market Channel 订单簿管理器
+// ============================================================================
+
 // MarketManager Market Channel 订单簿管理器
 type MarketManager struct {
 	mu sync.RWMutex
@@ -35,22 +39,31 @@ type pendingPriceChange struct {
 	timestamp int64
 }
 
+// maxPendingChanges 每个 token 最大待处理消息数，防止内存泄漏
+const maxPendingChanges = 500
+
+// ============================================================================
+// 构造函数
+// ============================================================================
+
 // NewMarketManager 创建新的订单簿管理器
 func NewMarketManager(config *Config) *MarketManager {
 	if config == nil {
 		config = DefaultConfig()
 	}
 
-	m := &MarketManager{
+	return &MarketManager{
 		config:         config,
 		orderBooks:     make(map[string]*OrderBook),
 		updateChan:     make(chan OrderBookUpdate, config.UpdateChannelSize),
 		pendingChanges: make(map[string][]*pendingPriceChange),
 		closeChan:      make(chan struct{}),
 	}
-
-	return m
 }
+
+// ============================================================================
+// 生命周期方法
+// ============================================================================
 
 // Subscribe 订阅token列表
 func (m *MarketManager) Subscribe(tokenIDs []string) error {
@@ -86,6 +99,134 @@ func (m *MarketManager) Subscribe(tokenIDs []string) error {
 	return m.pool.Subscribe(tokenIDs)
 }
 
+// Resubscribe 重新订阅新的 token 列表
+// 内部会关闭旧连接并建立新连接
+func (m *MarketManager) Resubscribe(tokenIDs []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	// 关闭旧连接池
+	if m.pool != nil {
+		m.pool.Close()
+		m.pool = nil
+	}
+
+	// 重置订单簿
+	m.orderBooks = make(map[string]*OrderBook)
+	m.pendingChanges = make(map[string][]*pendingPriceChange)
+
+	// 初始化新的订单簿
+	for _, tokenID := range tokenIDs {
+		m.orderBooks[tokenID] = NewOrderBook(tokenID)
+		m.pendingChanges[tokenID] = make([]*pendingPriceChange, 0)
+	}
+
+	// 创建新的连接池
+	m.pool = NewWSPool(m.config)
+
+	// 设置消息处理回调
+	m.pool.SetMessageHandler(m.handleMessage)
+
+	// 设置状态变更回调
+	m.pool.SetStateChangeHandler(func(clientID string, state ConnectionState) {
+		logger.WS("[MarketManager] connection state changed", "client", clientID, "state", state.String())
+
+		if state == StateReconnecting || state == StateDisconnected {
+			m.handleClientDisconnect(clientID)
+		}
+	})
+
+	// 建立连接并订阅
+	return m.pool.Subscribe(tokenIDs)
+}
+
+// Close 关闭管理器
+func (m *MarketManager) Close() {
+	m.closeOnce.Do(func() {
+		close(m.closeChan)
+
+		if m.pool != nil {
+			m.pool.Close()
+		}
+
+		close(m.updateChan)
+	})
+}
+
+// ============================================================================
+// 状态查询方法
+// ============================================================================
+
+// GetConnectionStatus 获取连接状态
+func (m *MarketManager) GetConnectionStatus() map[string]ConnectionState {
+	if m.pool == nil {
+		return nil
+	}
+	return m.pool.GetStatus()
+}
+
+// IsInitialized 检查指定token的订单簿是否已初始化
+func (m *MarketManager) IsInitialized(tokenID string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	ob, exists := m.orderBooks[tokenID]
+	if !exists {
+		return false
+	}
+	return ob.IsInitialized()
+}
+
+// IsAllInitialized 检查所有订单簿是否都已初始化
+func (m *MarketManager) IsAllInitialized() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	for _, ob := range m.orderBooks {
+		if !ob.IsInitialized() {
+			return false
+		}
+	}
+
+	return len(m.orderBooks) > 0
+}
+
+// ============================================================================
+// 订单簿查询方法
+// ============================================================================
+
+// GetOrderBook 获取指定token的订单簿
+func (m *MarketManager) GetOrderBook(tokenID string) *OrderBook {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.orderBooks[tokenID]
+}
+
+// GetAllOrderBooks 获取所有订单簿
+func (m *MarketManager) GetAllOrderBooks() map[string]*OrderBook {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	result := make(map[string]*OrderBook)
+	for k, v := range m.orderBooks {
+		result[k] = v
+	}
+	return result
+}
+
+// ============================================================================
+// 事件通道方法
+// ============================================================================
+
+// Updates 获取更新通知channel
+func (m *MarketManager) Updates() <-chan OrderBookUpdate {
+	return m.updateChan
+}
+
+// ============================================================================
+// 内部连接处理
+// ============================================================================
+
 // handleClientDisconnect 处理客户端断开连接
 func (m *MarketManager) handleClientDisconnect(clientID string) {
 	m.mu.Lock()
@@ -106,6 +247,10 @@ func (m *MarketManager) handleClientDisconnect(clientID string) {
 		}
 	}
 }
+
+// ============================================================================
+// 内部消息处理方法
+// ============================================================================
 
 // handleMessage 处理WebSocket消息
 // 支持两种格式：
@@ -153,12 +298,10 @@ func (m *MarketManager) handleSingleMessage(data []byte) {
 		m.handlePriceChangeMessage(data)
 	case EventTypeTickSizeChange:
 		// 暂不处理tick size变更
-		//logger.WS("[MarketManager] received tick_size_change message")
 	case EventTypeLastTradePrice:
 		// 暂不处理最后成交价
-		//logger.WS("[MarketManager] received last_trade_price message")
 	default:
-		//logger.WS("[MarketManager] unknown event type: %s", raw.EventType)
+		// 忽略未知消息类型
 	}
 }
 
@@ -188,9 +331,6 @@ func (m *MarketManager) handleBookMessage(data []byte) {
 
 	// 应用快照
 	if ob.ApplyBookSnapshot(&msg, ts) {
-		//logger.WS("[MarketManager] applied book snapshot for token %s, bids: %d, asks: %d",
-		//	msg.AssetID, len(msg.Bids), len(msg.Asks))
-
 		// 应用待处理的price_change消息
 		pending := m.pendingChanges[msg.AssetID]
 		appliedCount := 0
@@ -245,12 +385,16 @@ func (m *MarketManager) handlePriceChangeMessage(data []byte) {
 			continue
 		}
 
-		// 如果订单簿未初始化，缓存消息
+		// 如果订单簿未初始化，缓存消息（设置上限防止内存泄漏）
 		if !ob.IsInitialized() {
-			m.pendingChanges[change.AssetID] = append(m.pendingChanges[change.AssetID], &pendingPriceChange{
-				change:    &changeCopy,
-				timestamp: ts,
-			})
+			pending := m.pendingChanges[change.AssetID]
+			if len(pending) < maxPendingChanges {
+				m.pendingChanges[change.AssetID] = append(pending, &pendingPriceChange{
+					change:    &changeCopy,
+					timestamp: ts,
+				})
+			}
+			// 超过上限则丢弃，等待 book snapshot 重新同步
 			continue
 		}
 
@@ -266,10 +410,22 @@ func (m *MarketManager) handlePriceChangeMessage(data []byte) {
 	}
 }
 
+// ============================================================================
+// 内部发送方法
+// ============================================================================
+
 // sendUpdate 发送更新通知
 func (m *MarketManager) sendUpdate(update OrderBookUpdate) {
 	select {
+	case <-m.closeChan:
+		return
+	default:
+	}
+
+	select {
 	case m.updateChan <- update:
+	case <-m.closeChan:
+		return
 	default:
 		// channel满了，丢弃旧消息
 		select {
@@ -278,78 +434,8 @@ func (m *MarketManager) sendUpdate(update OrderBookUpdate) {
 		}
 		select {
 		case m.updateChan <- update:
+		case <-m.closeChan:
 		default:
 		}
 	}
-}
-
-// Updates 获取更新通知channel
-func (m *MarketManager) Updates() <-chan OrderBookUpdate {
-	return m.updateChan
-}
-
-// GetOrderBook 获取指定token的订单簿
-func (m *MarketManager) GetOrderBook(tokenID string) *OrderBook {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.orderBooks[tokenID]
-}
-
-// GetAllOrderBooks 获取所有订单簿
-func (m *MarketManager) GetAllOrderBooks() map[string]*OrderBook {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	result := make(map[string]*OrderBook)
-	for k, v := range m.orderBooks {
-		result[k] = v
-	}
-	return result
-}
-
-// IsInitialized 检查指定token的订单簿是否已初始化
-func (m *MarketManager) IsInitialized(tokenID string) bool {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	ob, exists := m.orderBooks[tokenID]
-	if !exists {
-		return false
-	}
-	return ob.IsInitialized()
-}
-
-// IsAllInitialized 检查所有订单簿是否都已初始化
-func (m *MarketManager) IsAllInitialized() bool {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	for _, ob := range m.orderBooks {
-		if !ob.IsInitialized() {
-			return false
-		}
-	}
-
-	return len(m.orderBooks) > 0
-}
-
-// GetConnectionStatus 获取连接状态
-func (m *MarketManager) GetConnectionStatus() map[string]ConnectionState {
-	if m.pool == nil {
-		return nil
-	}
-	return m.pool.GetStatus()
-}
-
-// Close 关闭管理器
-func (m *MarketManager) Close() {
-	m.closeOnce.Do(func() {
-		close(m.closeChan)
-
-		if m.pool != nil {
-			m.pool.Close()
-		}
-
-		close(m.updateChan)
-	})
 }

@@ -13,13 +13,15 @@ import (
 // MarketClientAPI Market Channel 客户端接口
 type MarketClientAPI interface {
 	// 生命周期
-	Subscribe(tokenIDs []string) error // 订阅 token 列表（使用 token_id）
+	Subscribe(tokenIDs []string) error   // 订阅 token 列表（使用 token_id）
+	Resubscribe(tokenIDs []string) error // 重新订阅新的 token 列表
 	Updates() <-chan OrderBookUpdate
 	Close()
 
 	// 状态
 	IsInitialized(tokenID string) bool
 	IsAllInitialized() bool
+	IsHealthy() bool
 	GetConnectionStatus() map[string]ConnectionState
 
 	// 报价

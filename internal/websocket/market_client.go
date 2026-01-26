@@ -72,6 +72,23 @@ func (s *MarketClient) Updates() <-chan OrderBookUpdate {
 	return s.manager.Updates()
 }
 
+// Resubscribe 重新订阅新的 token 列表
+// 可用于切换到新市场而无需重建客户端
+func (s *MarketClient) Resubscribe(tokenIDs []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !s.started || s.manager == nil {
+		return errors.New("client not started, call Subscribe first")
+	}
+
+	if len(tokenIDs) == 0 {
+		return errors.New("tokenIDs cannot be empty")
+	}
+
+	return s.manager.Resubscribe(tokenIDs)
+}
+
 // Close 关闭SDK
 func (s *MarketClient) Close() {
 	s.mu.Lock()
@@ -103,6 +120,28 @@ func (s *MarketClient) IsAllInitialized() bool {
 	if s.manager == nil {
 		return false
 	}
+	return s.manager.IsAllInitialized()
+}
+
+// IsHealthy 检查客户端是否健康
+// 健康条件：已启动、所有连接处于 Active 状态、所有订单簿已初始化
+func (s *MarketClient) IsHealthy() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if !s.started || s.manager == nil {
+		return false
+	}
+
+	// 检查所有连接是否 Active
+	status := s.manager.GetConnectionStatus()
+	for _, state := range status {
+		if state != StateActive {
+			return false
+		}
+	}
+
+	// 检查所有订单簿是否初始化
 	return s.manager.IsAllInitialized()
 }
 

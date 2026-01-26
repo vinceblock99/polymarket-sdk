@@ -267,8 +267,9 @@ func (c *WSClient) readLoop() {
 			return
 		}
 
-		// 设置读取超时
-		conn.SetReadDeadline(time.Now().Add(time.Duration(c.config.PingInterval+c.config.PongTimeout) * time.Second))
+		// 不设置读取超时，依靠 heartbeatLoop 检测死连接
+		// 如果设置读取超时，当市场空闲（无交易）时会导致不必要的重连
+		conn.SetReadDeadline(time.Time{})
 
 		_, message, err := conn.ReadMessage()
 		if err != nil {

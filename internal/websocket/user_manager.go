@@ -8,6 +8,10 @@ import (
 	"github.com/polymarket/go-sdk/pkg/logger"
 )
 
+// ============================================================================
+// UserManager - User Channel 管理器
+// ============================================================================
+
 // UserManager User Channel 管理器
 type UserManager struct {
 	mu sync.RWMutex
@@ -33,6 +37,10 @@ type UserManager struct {
 	closeOnce sync.Once
 }
 
+// ============================================================================
+// 构造函数
+// ============================================================================
+
 // NewUserManager 创建新的 User Channel 管理器
 func NewUserManager(config *Config, authPayload *WSAuthPayload) *UserManager {
 	if config == nil {
@@ -48,6 +56,10 @@ func NewUserManager(config *Config, authPayload *WSAuthPayload) *UserManager {
 		closeChan:   make(chan struct{}),
 	}
 }
+
+// ============================================================================
+// 生命周期方法
+// ============================================================================
 
 // Subscribe 订阅市场列表
 func (m *UserManager) Subscribe(markets []string) error {
@@ -75,6 +87,110 @@ func (m *UserManager) Subscribe(markets []string) error {
 	// 建立连接
 	return m.wsClient.Connect()
 }
+
+// Resubscribe 重新订阅新的市场列表
+// 内部会关闭旧连接并建立新连接
+func (m *UserManager) Resubscribe(markets []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	// 关闭旧连接
+	if m.wsClient != nil {
+		m.wsClient.Close()
+		m.wsClient = nil
+	}
+
+	// 更新市场列表
+	m.markets = markets
+
+	// 创建新的 WebSocket 客户端
+	m.wsClient = NewWSClientForUser(
+		"user-client",
+		m.config.UserWSEndpoint,
+		markets,
+		m.config,
+		m.authPayload,
+	)
+
+	// 设置消息处理回调
+	m.wsClient.SetMessageHandler(m.handleMessage)
+
+	// 设置状态变更回调
+	m.wsClient.SetStateChangeHandler(func(state ConnectionState) {
+		logger.WS("[UserManager] connection state changed", "state", state.String())
+	})
+
+	// 建立连接
+	return m.wsClient.Connect()
+}
+
+// Close 关闭管理器
+func (m *UserManager) Close() {
+	m.closeOnce.Do(func() {
+		close(m.closeChan)
+
+		if m.wsClient != nil {
+			m.wsClient.Close()
+		}
+
+		close(m.orderChan)
+		close(m.tradeChan)
+		close(m.updateChan)
+	})
+}
+
+// ============================================================================
+// 状态查询方法
+// ============================================================================
+
+// GetConnectionStatus 获取连接状态
+func (m *UserManager) GetConnectionStatus() ConnectionState {
+	if m.wsClient == nil {
+		return StateDisconnected
+	}
+	return m.wsClient.GetState()
+}
+
+// ============================================================================
+// 事件通道方法
+// ============================================================================
+
+// OrderUpdates 获取订单更新通道
+func (m *UserManager) OrderUpdates() <-chan *OrderMessage {
+	return m.orderChan
+}
+
+// TradeUpdates 获取成交更新通道
+func (m *UserManager) TradeUpdates() <-chan *TradeMessage {
+	return m.tradeChan
+}
+
+// AllUpdates 获取所有更新通道
+func (m *UserManager) AllUpdates() <-chan *UserChannelUpdate {
+	return m.updateChan
+}
+
+// ============================================================================
+// 回调注册方法
+// ============================================================================
+
+// OnOrder 设置订单回调
+func (m *UserManager) OnOrder(callback func(*OrderMessage)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onOrderCallback = callback
+}
+
+// OnTrade 设置成交回调
+func (m *UserManager) OnTrade(callback func(*TradeMessage)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onTradeCallback = callback
+}
+
+// ============================================================================
+// 内部消息处理方法
+// ============================================================================
 
 // handleMessage 处理 WebSocket 消息
 func (m *UserManager) handleMessage(data []byte) {
@@ -130,7 +246,15 @@ func (m *UserManager) handleOrderMessage(data []byte) {
 		return
 	}
 
-	logger.WS("[UserManager] order event", "type", msg.Type, "id", msg.ID, "market", msg.Market, "price", msg.Price, "placed", msg.OriginalSize, "matched", msg.SizeMatched, "side", msg.Side)
+	logger.WS("[UserManager] order event",
+		"type", msg.Type,
+		"id", msg.ID,
+		"market", msg.Market,
+		"price", msg.Price,
+		"placed", msg.OriginalSize,
+		"matched", msg.SizeMatched,
+		"side", msg.Side,
+	)
 
 	// 解析时间戳
 	var ts int64
@@ -165,7 +289,14 @@ func (m *UserManager) handleTradeMessage(data []byte) {
 		return
 	}
 
-	logger.WS("[UserManager] trade event", "status", msg.Status, "id", msg.ID, "market", msg.Market, "price", msg.Price, "size", msg.Size, "side", msg.Side)
+	logger.WS("[UserManager] trade event",
+		"status", msg.Status,
+		"id", msg.ID,
+		"market", msg.Market,
+		"price", msg.Price,
+		"size", msg.Size,
+		"side", msg.Side,
+	)
 
 	// 解析时间戳
 	var ts int64
@@ -192,10 +323,22 @@ func (m *UserManager) handleTradeMessage(data []byte) {
 	}
 }
 
+// ============================================================================
+// 内部发送方法
+// ============================================================================
+
 // sendOrderUpdate 发送订单更新
 func (m *UserManager) sendOrderUpdate(msg *OrderMessage) {
 	select {
+	case <-m.closeChan:
+		return // 已关闭，不再发送
+	default:
+	}
+
+	select {
 	case m.orderChan <- msg:
+	case <-m.closeChan:
+		return
 	default:
 		// channel满了，丢弃旧消息
 		select {
@@ -204,6 +347,7 @@ func (m *UserManager) sendOrderUpdate(msg *OrderMessage) {
 		}
 		select {
 		case m.orderChan <- msg:
+		case <-m.closeChan:
 		default:
 		}
 	}
@@ -212,7 +356,15 @@ func (m *UserManager) sendOrderUpdate(msg *OrderMessage) {
 // sendTradeUpdate 发送成交更新
 func (m *UserManager) sendTradeUpdate(msg *TradeMessage) {
 	select {
+	case <-m.closeChan:
+		return
+	default:
+	}
+
+	select {
 	case m.tradeChan <- msg:
+	case <-m.closeChan:
+		return
 	default:
 		// channel满了，丢弃旧消息
 		select {
@@ -221,6 +373,7 @@ func (m *UserManager) sendTradeUpdate(msg *TradeMessage) {
 		}
 		select {
 		case m.tradeChan <- msg:
+		case <-m.closeChan:
 		default:
 		}
 	}
@@ -229,7 +382,15 @@ func (m *UserManager) sendTradeUpdate(msg *TradeMessage) {
 // sendUpdate 发送统一更新
 func (m *UserManager) sendUpdate(update *UserChannelUpdate) {
 	select {
+	case <-m.closeChan:
+		return
+	default:
+	}
+
+	select {
 	case m.updateChan <- update:
+	case <-m.closeChan:
+		return
 	default:
 		// channel满了，丢弃旧消息
 		select {
@@ -238,59 +399,8 @@ func (m *UserManager) sendUpdate(update *UserChannelUpdate) {
 		}
 		select {
 		case m.updateChan <- update:
+		case <-m.closeChan:
 		default:
 		}
 	}
-}
-
-// OrderUpdates 获取订单更新通道
-func (m *UserManager) OrderUpdates() <-chan *OrderMessage {
-	return m.orderChan
-}
-
-// TradeUpdates 获取成交更新通道
-func (m *UserManager) TradeUpdates() <-chan *TradeMessage {
-	return m.tradeChan
-}
-
-// AllUpdates 获取所有更新通道
-func (m *UserManager) AllUpdates() <-chan *UserChannelUpdate {
-	return m.updateChan
-}
-
-// OnOrder 设置订单回调
-func (m *UserManager) OnOrder(callback func(*OrderMessage)) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.onOrderCallback = callback
-}
-
-// OnTrade 设置成交回调
-func (m *UserManager) OnTrade(callback func(*TradeMessage)) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.onTradeCallback = callback
-}
-
-// GetConnectionStatus 获取连接状态
-func (m *UserManager) GetConnectionStatus() ConnectionState {
-	if m.wsClient == nil {
-		return StateDisconnected
-	}
-	return m.wsClient.GetState()
-}
-
-// Close 关闭管理器
-func (m *UserManager) Close() {
-	m.closeOnce.Do(func() {
-		close(m.closeChan)
-
-		if m.wsClient != nil {
-			m.wsClient.Close()
-		}
-
-		close(m.orderChan)
-		close(m.tradeChan)
-		close(m.updateChan)
-	})
 }

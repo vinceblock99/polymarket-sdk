@@ -1,11 +1,32 @@
 package websocket
 
 // ============================================================================
-// User Channel Types
 // 官方文档: https://docs.polymarket.com/developers/CLOB/websocket/user-channel
 // ============================================================================
 
+// UserClientAPI User Channel 客户端接口
+type UserClientAPI interface {
+	// 生命周期
+	Subscribe(markets []string) error
+	Resubscribe(markets []string) error
+	Close()
+
+	// 状态
+	GetConnectionStatus() ConnectionState
+	IsHealthy() bool
+
+	// 事件通道
+	OrderUpdates() <-chan *OrderMessage
+	TradeUpdates() <-chan *TradeMessage
+	AllUpdates() <-chan *UserChannelUpdate
+
+	// 回调注册
+	OnOrder(callback func(*OrderMessage))
+	OnTrade(callback func(*TradeMessage))
+}
+
 // ----------------------------------------------------------------------------
+// User Channel Types
 // Event Types & Constants
 // ----------------------------------------------------------------------------
 
