@@ -16,7 +16,7 @@ import (
 
 const (
 	// TODO: set the market slug you want to redeem
-	MarketSlug = "btc-updown-15m-1769016600"
+	MarketSlug = "btc-updown-15m-1769198400"
 )
 
 func main() {
@@ -95,8 +95,7 @@ func main() {
 
 	fmt.Println("Redeem submitted")
 	fmt.Printf("  TxHash: %s\n", resp.TxHash.Hex())
-	fmt.Printf("  GasUsed: %d\n", resp.GasUsed)
-	fmt.Printf("  BlockNumber: %d\n", resp.BlockNumber)
+	fmt.Printf("  Status: %s\n", resp.Status)
 
 	// 3. 等待并查询最终余额
 	fmt.Println("\nWaiting 5 seconds for block updates...")

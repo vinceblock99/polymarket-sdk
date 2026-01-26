@@ -76,16 +76,6 @@ func encodeSplitPosition(
 	partition []uint256,
 	amount *big.Int,
 ) ([]byte, error) {
-	// For now, return a simplified encoding
-	// In production, use generated ABI bindings
-
-	// This is a placeholder - in a real implementation, you would:
-	// 1. Generate ABI bindings using `abigen`
-	// 2. Use the generated contract binding to call the function
-
-	// Simplified encoding (INCORRECT - for illustration only)
-	// Actual implementation should use proper ABI encoding
-
 	uint256Ty, _ := abi.NewType("uint256", "", nil)
 	addressTy, _ := abi.NewType("address", "", nil)
 	bytes32Ty, _ := abi.NewType("bytes32", "", nil)

@@ -19,7 +19,7 @@ import (
 
 // BaseSlug 配置 - Bitcoin Up or Down 15m 市场
 const (
-	BaseSlug    = "btc-updown-15m-1769094000"
+	BaseSlug    = "btc-updown-15m-1769180400"
 	StepSeconds = int64(900) // 15 分钟
 )
 
@@ -148,6 +148,7 @@ func main() {
 				}
 				fmt.Printf("\n[TRADE] status=%s id=%s price=%s size=%s side=%s owner=%s\n",
 					trade.Status, trade.ID, trade.Price, trade.Size, trade.Side, trade.TradeOwner)
+				fmt.Printf("        TakerOrderID=%s\n", trade.TakerOrderID)
 
 				mu.Lock()
 				// 根据 Side 区分 Maker (买入) 和 Taker (卖出)
@@ -491,6 +492,7 @@ func main() {
 
 	// 验证 Taker 成交
 	fmt.Println("\n--- Taker 卖单成交验证 ---")
+	fmt.Printf("下单 OrderID: %s\n", takerResp.OrderID)
 	if len(takerTrades) == 0 {
 		fmt.Println("FAIL: 未收到 Taker 成交消息")
 	} else {
@@ -501,6 +503,14 @@ func main() {
 			fmt.Printf("    Price: %s\n", trade.Price)
 			fmt.Printf("    Size: %s\n", trade.Size)
 			fmt.Printf("    Side: %s\n", trade.Side)
+			fmt.Printf("    TakerOrderID: %s\n", trade.TakerOrderID)
+
+			// 校验 TakerOrderID 是否和下单 OrderID 一致
+			if trade.TakerOrderID == takerResp.OrderID {
+				fmt.Printf("    PASS: TakerOrderID == 下单OrderID (%s)\n", takerResp.OrderID)
+			} else {
+				fmt.Printf("    FAIL: TakerOrderID=%s != 下单OrderID=%s\n", trade.TakerOrderID, takerResp.OrderID)
+			}
 
 			// 校验 Side
 			if trade.Side == "SELL" {

@@ -1,89 +1,164 @@
 package config
 
-// Config is the root configuration for makerladder.
+// ============================================================================
+// 根配置
+// ============================================================================
+
+// Config makerladder 根配置
 type Config struct {
-	Account  AccountConfig
-	Strategy StrategyConfig
+	Account  AccountConfig  // 账户配置
+	Strategy StrategyConfig // 策略配置
 }
 
-// AccountConfig holds sensitive account credentials.
+// ============================================================================
+// 账户配置
+// ============================================================================
+
+// AccountConfig 账户凭证配置
 type AccountConfig struct {
+	// PrivateKey 钱包私钥 (可通过环境变量 POLYMARKET_PRIVATE_KEY 覆盖)
 	PrivateKey string `yaml:"private_key"`
-	// SignatureType: 0=EOA (不通过Proxy), 1=Magic/Email, 2=Browser Wallet (MetaMask等)
-	SignatureType int            `yaml:"signature_type"`
-	Builder       *BuilderConfig `yaml:"builder,omitempty"`
+
+	// SignatureType 签名类型:
+	//   0 = EOA (不通过 Proxy)
+	//   1 = Magic/Email
+	//   2 = Browser Wallet (MetaMask 等)
+	SignatureType int `yaml:"signature_type"`
+
+	// Builder Gasless 交易的 relayer 配置 (可选)
+	Builder *BuilderConfig `yaml:"builder,omitempty"`
 }
 
-// BuilderConfig represents relayer settings for gasless transactions.
+// BuilderConfig Gasless relayer 配置
 type BuilderConfig struct {
-	// Address = builder_address & proxywallet_address
-	Address    string `yaml:"address"`
-	APIKey     string `yaml:"api_key"`
-	Secret     string `yaml:"secret"`
-	Passphrase string `yaml:"passphrase"`
+	// Address builder 地址 (同时作为 proxy wallet 地址)
+	Address string `yaml:"address"`
+
+	APIKey     string `yaml:"api_key"`    // relayer API key
+	Secret     string `yaml:"secret"`     // relayer secret
+	Passphrase string `yaml:"passphrase"` // relayer passphrase
 }
 
-// StrategyConfig holds all strategy parameters.
+// ============================================================================
+// 策略配置
+// ============================================================================
+
+// StrategyConfig 策略参数配置
 type StrategyConfig struct {
-	Market    MarketConfig    `yaml:"market"`
-	Grid      GridConfig      `yaml:"grid"`
-	Hedge     HedgeConfig     `yaml:"hedge"`
-	EndGame   EndGameConfig   `yaml:"endgame"`
-	Merge     MergeConfig     `yaml:"merge,omitempty"`
-	Lifecycle LifecycleConfig `yaml:"lifecycle,omitempty"`
-	System    SystemConfig    `yaml:"system"`
+	Market    MarketConfig    `yaml:"market"`              // 市场配置
+	Grid      GridConfig      `yaml:"grid"`                // 网格配置
+	Hedge     HedgeConfig     `yaml:"hedge"`               // 对冲配置
+	EndGame   EndGameConfig   `yaml:"endgame"`             // 收盘配置
+	Merge     MergeConfig     `yaml:"merge,omitempty"`     // Merge 配置
+	Lifecycle LifecycleConfig `yaml:"lifecycle,omitempty"` // 生命周期配置
+	System    SystemConfig    `yaml:"system"`              // 系统配置
 }
 
-// MarketConfig defines market identifiers.
+// ============================================================================
+// 市场配置
+// ============================================================================
+
+// MarketConfig 市场标识配置
 type MarketConfig struct {
-	BaseSlug    string `yaml:"base_slug,omitempty"`
-	StepSeconds int64  `yaml:"step_seconds,omitempty"`
+	// BaseSlug 基准市场 slug (例: "btc-updown-15m-1768747500")
+	BaseSlug string `yaml:"base_slug,omitempty"`
+
+	// StepSeconds 市场轮换间隔 (秒)，默认 900 (15分钟)
+	StepSeconds int64 `yaml:"step_seconds,omitempty"`
 }
 
-// GridConfig defines opening grid settings.
+// ============================================================================
+// 网格配置
+// ============================================================================
+
+// GridConfig 开盘网格配置
 type GridConfig struct {
-	LadderLevels       []LadderLevel `yaml:"ladder_levels"`
-	OpenWindowDuration string        `yaml:"open_window_duration"`
-	InitialSpread      float64       `yaml:"initial_spread"`
+	// LadderLevels 网格档位列表 (价格降序，数量升序)
+	LadderLevels []LadderLevel `yaml:"ladder_levels"`
+
+	// OpenWindowDuration 开盘窗口时长 (例: "5m")
+	OpenWindowDuration string `yaml:"open_window_duration"`
+
+	// InitialSpread 初始价差，范围 (0, 1)
+	InitialSpread float64 `yaml:"initial_spread"`
 }
 
-// LadderLevel is a price/size pair for grid orders.
+// LadderLevel 网格档位 (价格/数量对)
 type LadderLevel struct {
-	Price float64 `yaml:"price"`
-	Size  int64   `yaml:"size"`
+	Price float64 `yaml:"price"` // 价格，范围 (0, 1)
+	Size  int64   `yaml:"size"`  // 数量，必须 > 0
 }
 
-// HedgeConfig defines hedge settings.
+// ============================================================================
+// 对冲配置
+// ============================================================================
+
+// HedgeConfig 对冲策略配置
 type HedgeConfig struct {
+	// MaxTotalCost 最大总成本，范围 (0, 1)
+	// UP 均价 + DOWN 最高对冲价 <= MaxTotalCost
 	MaxTotalCost float64 `yaml:"max_total_cost"`
-	// HedgePriceDecay: linear=线性衰减 | exponential=指数衰减 (k=3)
-	HedgePriceDecay    string `yaml:"hedge_price_decay"`
+
+	// HedgePriceDecay 对冲价格衰减算法: "linear" (线性) 或 "exponential" (指数, k=3)
+	HedgePriceDecay string `yaml:"hedge_price_decay"`
+
+	// HedgeRetryInterval 对冲重试间隔 (例: "60s")
 	HedgeRetryInterval string `yaml:"hedge_retry_interval"`
-	MaxPositionSize    int64  `yaml:"max_position_size"`
+
+	// MaxPositionSize 单边最大持仓，超过则截断对冲数量
+	MaxPositionSize int64 `yaml:"max_position_size"`
 }
 
-// EndGameConfig defines endgame settings.
+// ============================================================================
+// 收盘配置
+// ============================================================================
+
+// EndGameConfig 收盘处理配置
 type EndGameConfig struct {
-	CloseWindow        string  `yaml:"close_window"`
+	// CloseWindow 收盘窗口时长 (例: "1m")
+	CloseWindow string `yaml:"close_window"`
+
+	// PanicSellThreshold 恐慌卖出阈值，范围 (0, 1)
+	// 当价格低于此阈值时触发止损卖出
 	PanicSellThreshold float64 `yaml:"panic_sell_threshold"`
 }
 
-// MergeConfig defines batch merge settings.
+// ============================================================================
+// Merge 配置
+// ============================================================================
+
+// MergeConfig 批量 merge 配置
 type MergeConfig struct {
-	MergeThreshold        int64  `yaml:"merge_threshold"`
-	ForceMergeBeforeClose string `yaml:"force_merge_before_close"`
+	// MergeThreshold merge 触发阈值 (shares)
+	// 累积达到此数量后触发 merge
+	MergeThreshold int64 `yaml:"merge_threshold"`
 }
 
-// LifecycleConfig defines market rotation settings.
+// ============================================================================
+// 生命周期配置
+// ============================================================================
+
+// LifecycleConfig 市场轮换配置
 type LifecycleConfig struct {
-	AutoRotate        bool   `yaml:"auto_rotate"`
-	ResolutionTimeout string `yaml:"resolution_timeout"`
-	RedeemRetry       int    `yaml:"redeem_retry"`
+	// AutoRotate 是否自动轮换市场
+	AutoRotate bool `yaml:"auto_rotate"`
+
+	// RedeemRetry 赎回重试次数
+	RedeemRetry int `yaml:"redeem_retry"`
 }
 
-// SystemConfig defines system-level settings.
+// ============================================================================
+// 系统配置
+// ============================================================================
+
+// SystemConfig 系统级配置
 type SystemConfig struct {
+	// PollInterval 轮询间隔 (例: "1s")
 	PollInterval string `yaml:"poll_interval"`
-	GaslessMerge bool   `yaml:"gasless_merge"`
-	LogLevel     string `yaml:"log_level"`
+
+	// GaslessMerge 是否使用 gasless merge
+	GaslessMerge bool `yaml:"gasless_merge"`
+
+	// LogLevel 日志级别 (debug/info/warn/error)
+	LogLevel string `yaml:"log_level"`
 }

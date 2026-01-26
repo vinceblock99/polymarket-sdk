@@ -13,25 +13,35 @@ apps/makerladder/
 └── internal/
     ├── config/                 # 配置加载与校验
     │   ├── config.go
-    │   └── types.go
-    ├── strategy/               # 核心策略引擎
-    │   ├── engine.go           # 主循环与状态机
-    │   ├── state.go            # 状态定义与转换
+    │   ├── types.go
+    │   └── config_test.go
+    ├── engine/                 # 核心引擎 (状态机、生命周期)
+    │   ├── engine.go           # 引擎定义、构造器、Start/Stop
+    │   ├── engine_state.go     # 状态机逻辑、状态转换
+    │   ├── engine_trade.go     # WebSocket 成交处理
+    │   ├── engine_internal.go  # 内部辅助方法
+    │   ├── state.go            # 状态枚举定义
+    │   ├── stats.go            # 统计输出
+    │   └── market_watcher.go   # 市场时间监控
+    ├── strategy/               # 交易策略
     │   ├── opening.go          # 开盘铺单
     │   ├── hedge.go            # 对冲管理
-    │   ├── endgame.go          # 收盘处理
-    │   ├── market_watcher.go   # 市场时间监控
-    │   └── stats.go            # 统计输出
+    │   └── endgame.go          # 收盘处理
     ├── order/                  # 订单管理
     │   ├── manager.go          # 订单跟踪与创建
     │   ├── ladder.go           # 网格/对冲订单生成
     │   └── types.go
     ├── position/               # 仓位跟踪
-    │   └── tracker.go          # 持仓与均价计算
+    │   └── tracker.go          # 持仓与均价计算 (MATCHED/MINED 双层)
+    ├── tracker/                # WebSocket 成交监听
+    │   ├── watcher.go          # 成交监听器
+    │   └── types.go
     ├── merge/                  # 合并操作
     │   └── manager.go          # 异步批量 merge
-    └── lifecycle/              # 市场轮换
-        └── manager.go          # 自动切换下一个15分钟市场
+    ├── lifecycle/              # 市场轮换
+    │   └── manager.go          # 自动切换下一个15分钟市场
+    └── types/                  # 公共类型
+        └── market.go
 ```
 
 ## 状态机
@@ -80,7 +90,7 @@ apps/makerladder/
 | 状态 | 说明 | 执行操作 |
 |------|------|----------|
 | **INIT** | 等待市场开始 | 不下单，监控市场时间 |
-| **OPENING** | 开盘铺单阶段 | 赎回上一盘残余 token，在 UP/DOWN 双边铺设网格买单；**铺单成交产生净仓位时立即进入 HEDGING** |
+| **OPENING** | 开盘铺单阶段 | 异步赎回上一盘残余 token，在 UP/DOWN 双边铺设网格买单；**铺单成交产生净仓位时立即进入 HEDGING**；openWindow 内双侧完全成交后自动重新铺单 |
 | **RUNNING** | 正常运行 | 监控成交、同步仓位、队列 merge（净仓=0） |
 | **HEDGING** | 对冲阶段 | 下对冲单减少净敞口（净仓≠0） |
 | **ENDGAME** | 收盘阶段 | 撤销所有订单，评估仓位盈亏 |
@@ -181,15 +191,13 @@ endgame:
 
 merge:
   merge_threshold: 50          # 触发 merge 的最小数量
-  force_merge_before_close: "30s"  # 收盘前强制 merge
 
 lifecycle:
   auto_rotate: true            # 自动轮换到下一个市场
-  resolution_timeout: "10m"    # 等待市场结算超时
   redeem_retry: 3              # 赎回重试次数
 
 system:
-  poll_interval: "1s"          # 主循环轮询间隔
+  poll_interval: "1s"          # 市场时间轮询间隔
   gasless_merge: true          # 使用 gasless merge
   log_level: "info"            # 日志级别: debug | info | warn | error
 ```
@@ -228,24 +236,27 @@ export POLYMARKET_PRIVATE_KEY="0x..."
 ## 核心流程
 
 ### 开盘 (OPENING)
-1. 赎回上一盘残余 token（如果存在）
+1. **异步**赎回上一盘残余 token（不阻塞铺单）
 2. 检查抵押品余额
 3. 生成 UP/DOWN 双边网格订单
 4. 校验价差安全性 (`UP + DOWN < 1 - spread`)
 5. 提交订单
+6. **双侧完全成交后自动重新铺单**（仅 openWindow 时间窗口内）
 
 ### 运行 (RUNNING)
-1. 同步订单状态和成交
-2. 更新仓位（持仓数量、均价）
+1. WebSocket 实时接收成交事件
+2. 更新仓位（MATCHED 用于对冲计算，MINED 用于 merge 计算）
 3. 检测净仓位，触发对冲或队列 merge
 4. 监控市场时间
 
 ### 对冲 (HEDGING)
-1. 计算对冲方向和数量
-2. 根据时间进度计算对冲价格
-3. 撤销对向网格单
-4. 提交对冲订单
+1. 计算对冲方向和数量 (hedgeSize = |net|)
+2. 根据时间进度计算对冲价格 (progress 越大价格越激进)
+3. 撤销旧对冲单 (如有)，下新对冲单
+4. **保留双侧网格单**：成交侧继续挂单，对冲侧防止价格下跌时吃不到低价铺单
 5. 净仓位归零后返回 RUNNING
+
+> 详细策略参见 [docs/order-strategy.md](docs/order-strategy.md)
 
 ### 收盘 (ENDGAME)
 1. 撤销所有订单
@@ -263,82 +274,73 @@ export POLYMARKET_PRIVATE_KEY="0x..."
 
 ## 交易时序流程
 
-### 成交同步与对冲触发
+### WebSocket 成交监听
+
+系统通过 WebSocket 实时接收成交事件，实现毫秒级对冲触发：
 
 ```
-铺单成交 → syncTrades() → position.ApplyTrade() → checkStateTransition() → HEDGING → checkAndHedge() → 下对冲单
+WebSocket Trade Event → handleFill() → position.ApplyTrade() → checkStateTransition() → HEDGING → checkAndHedge()
 ```
 
-#### syncTrades 流程
+#### 仓位双层设计
 
-> **TODO**: 当前每 1 秒轮询一次，后续优化为 WebSocket 订单簿推送
+| 仓位类型 | 更新时机 | 用途 | 延迟 |
+|---------|---------|------|------|
+| **MATCHED 仓位** | Trade MATCHED 事件 | Hedge 计算 (GetNetPosition) | 实时 |
+| **MINED 仓位** | Trade MINED 事件 | Merge 计算 (MergeableSize) | ~15 秒 |
+
+- MATCHED 表示订单撮合成功，但 token 尚未上链
+- MINED 表示交易已上链确认，token 可用于 merge 操作
+
+#### 成交处理流程
 
 ```
-1. 拉取最近成交记录 (limit=50)
-2. 从旧到新遍历，跳过已处理的 (lastSeenID)
-3. 解析并更新仓位 (position.ApplyTrade)
-4. 检查可合并数量，推入 merge 队列
-5. 有新成交时立即触发状态检查 (checkStateTransition)
-   - Opening 状态 + 净仓位 ≠ 0 → 立即转换到 Hedging
+1. WebSocket 收到 MATCHED 事件
+2. 解析并更新 MATCHED 仓位 (position.ApplyTrade)
+3. 立即触发状态检查 (checkStateTransition)
+   - Opening/Running 状态 + 净仓位 ≠ 0 → 转换到 Hedging
    - 状态转换触发 onStateEnter(Hedging) → checkAndHedge()
+4. WebSocket 收到 MINED 事件
+5. 更新 MINED 仓位 (position.ApplyMinedTrade)
+6. 检查可合并数量，推入 merge 队列
 ```
 
 #### 对冲触发时机
-1. **成交触发**: 铺单成交后立即触发状态转换，进入 HEDGING 后自动执行对冲（延迟几乎为 0）
+1. **成交触发**: WebSocket 成交事件后立即触发状态转换（延迟 < 100ms）
 2. **定时触发**: 每 `hedge_retry_interval` 检查一次
 
-#### 对冲节流
-- 已有对冲单且未到重试间隔时跳过
-- 避免频繁撤单/下单
-
-### 对冲订单生成
-
-```
-hedgeSize (净仓位) → 计算档位数 → 分配数量 → 生成价格梯度 → 订单列表
-```
-
-#### 约束条件
-- 最小下单量: 5 shares
-- 价格精度: 0.01 (向下取整)
-- 最多档位: 6 档
-
-#### 价格计算
-```
-maxPrice = max_total_cost - entryPrice  // 向下取整到 0.01
-
-// 价格区间随 progress 递增
-progress=0: [maxPrice*0.6, maxPrice*0.8]  // 保守
-progress=1: [maxPrice*0.9, maxPrice*1.0]  // 激进
-```
+#### 断连处理
+- WebSocket 断开后自动重连（指数退避）
+- 重连失败超过阈值后进入 STOPPED 状态
+- 断连时自动撤销所有订单
 
 ### 时序图
 
 ```mermaid
 sequenceDiagram
+    participant WS as WebSocket
     participant E as Engine
-    participant S as syncTrades
     participant P as Position
     participant ST as StateMachine
     participant H as HedgeManager
     participant M as MergeQueue
 
-    loop 每 1 秒轮询
-        E->>S: syncTrades()
-        S->>S: 拉取成交记录
-        alt 有新成交
-            S->>P: ApplyTrade(outcome, side, size, price)
-            P-->>S: 更新仓位
-            S->>M: Push(mergeableSize)
-            S->>ST: checkStateTransition()
-            alt Opening + 净仓 ≠ 0
-                ST->>ST: 转换到 HEDGING
-                ST->>H: onStateEnter(HEDGING) → checkAndHedge()
-                H->>H: 计算对冲参数
-                H->>H: 撤销对向网格单
-                H->>H: 下对冲单
-            end
-        end
+    WS->>E: Trade MATCHED Event
+    E->>P: ApplyTrade(outcome, side, size, price)
+    P-->>E: 更新 MATCHED 仓位
+    E->>ST: checkStateTransition()
+    alt 净仓 ≠ 0
+        ST->>ST: 转换到 HEDGING
+        ST->>H: onStateEnter(HEDGING) → checkAndHedge()
+        H->>H: 计算对冲参数 (方向/价格/数量)
+        H->>H: 撤销旧对冲单 (如有)
+        H->>H: 下新对冲单 (保留双侧网格单)
     end
+
+    WS->>E: Trade MINED Event
+    E->>P: ApplyMinedTrade(outcome, side, size)
+    P-->>E: 更新 MINED 仓位
+    E->>M: QueueMerge(mergeableSize)
 ```
 
 ## 资金配置建议

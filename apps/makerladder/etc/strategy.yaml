@@ -1,50 +1,73 @@
 # ===========================================
-# Strategy config (mock example)
+# Strategy config for 200 USDC (Moderate-Conservative)
+# ===========================================
+#
+# 资金规划 (200 USDC):
+#   - 单轮 UP 网格成本: ~18 USDC (9%)
+#   - 预留对冲资金: ~20 USDC (10%)
+#   - 流动资金: ~162 USDC (81%)
+#   - 单轮最大风险: ~38 USDC (19%)
+#
 # ===========================================
 
 market:
-  # 15m market base slug
+  # 15m market base slug (需要替换为实际市场)
   base_slug: "btc-updown-15m-1769016600"
   step_seconds: 900
 
 grid:
+  # 网格档位 (价格降序, 数量升序)
+  # 总成本: 1.6 + 2.4 + 3.6 + 4.5 + 6.0 = 18.1 USDC
+  # 总数量: 5 + 8 + 12 + 18 + 30 = 73 shares
   ladder_levels:
-#    - price: 0.35
-#      size: 5
-    - price: 0.30
-      size: 5
-    - price: 0.25
-      size: 10
+    - price: 0.32
+      size: 5      # 成本: 1.6 USDC
+    - price: 0.28
+      size: 8      # 成本: 2.4 USDC
+    - price: 0.24
+      size: 12     # 成本: 3.0 USDC
     - price: 0.20
-      size: 15
+      size: 18     # 成本: 3.6 USDC
     - price: 0.15
-      size: 20
-    - price: 0.10
-      size: 25
+      size: 30     # 成本: 4.5 USDC
   open_window_duration: "5m"
+  # 初始价差: 较大的价差更保守，等待更好的入场价格
   initial_spread: 0.30
 
 hedge:
-  max_total_cost: 0.94
-  # linear=线性衰减 | exponential=指数衰减 (k=3)
+  # 最大总成本: UP均价 + DOWN对冲价 <= 0.92
+  # 保守设置，确保 8% 利润空间
+  max_total_cost: 0.92
+  # 线性衰减更平稳，指数衰减在临近结束时更激进
   hedge_price_decay: "linear"
+  # 对冲重试间隔
   hedge_retry_interval: "30s"
-  max_position_size: 50
+  # 单边最大持仓 (200 USDC 资金下的保守限制)
+  # 假设平均价格 0.25，最大持仓成本 = 60 * 0.25 = 15 USDC
+  max_position_size: 60
 
 endgame:
+  # 收盘窗口: 最后 1 分钟进入收盘模式
   close_window: "1m"
+  # 恐慌卖出阈值: 价格低于 8% 时止损
+  # 保守设置，避免在极端行情下的大额亏损
   panic_sell_threshold: 0.08
 
 merge:
-  merge_threshold: 15
-  force_merge_before_close: "30s"
+  # Merge 阈值: 累积 20 shares 后触发 merge
+  # 较小的阈值更频繁 merge，回收资金更快
+  merge_threshold: 20
 
 lifecycle:
+  # 自动轮换到下一个市场
   auto_rotate: true
-  resolution_timeout: "10m"
+  # 赎回重试次数
   redeem_retry: 3
 
 system:
+  # 轮询间隔
   poll_interval: "1s"
+  # 使用 gasless merge 节省 gas
   gasless_merge: true
+  # 日志级别
   log_level: "info"

@@ -24,6 +24,9 @@ type Client interface {
 	GetPOLBalance() (*big.Int, error)
 	GetUSDCBalance(address common.Address) (*big.Int, error)
 	GetTokenBalance(tokenID *big.Int, address common.Address) (*big.Int, error)
+
+	// Address Queries
+	GetProxyWalletAddress() common.Address
 }
 
 // Config holds Polygon client configuration
@@ -105,12 +108,11 @@ type RelayResponse struct {
 	State           string `json:"state"`
 }
 
-// GaslessResponse represents response from Gasless Builder (legacy)
+// GaslessResponse represents response from Polymarket Relayer
+// BlockNumber and GasUsed can be queried on-chain using TxHash if needed
 type GaslessResponse struct {
-	TxHash      common.Hash `json:"txHash"`
-	Status      string      `json:"status"`
-	BlockNumber uint64      `json:"blockNumber"`
-	GasUsed     uint64      `json:"gasUsed"`
+	TxHash common.Hash `json:"txHash"` // Transaction hash (query on-chain for details)
+	Status string      `json:"status"` // Final state: STATE_MINED or STATE_CONFIRMED
 }
 
 // SplitParams holds parameters for Split operation
