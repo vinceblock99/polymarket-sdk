@@ -1,4 +1,4 @@
-.PHONY: help build run clean test tidy makerladder-build makerladder-run makerladder-local makerladder-qa makerladder-qa-stop
+.PHONY: help build run clean test tidy makerladder-build makerladder-run makerladder-local makerladder-local-stop makerladder-qa makerladder-qa-stop makerladder-stop
 
 # 默认目标
 help:
@@ -10,9 +10,9 @@ help:
 	@echo "  make tidy               - Run go mod tidy"
 	@echo "  make makerladder-build  - Build makerladder service"
 	@echo "  make makerladder-run    - Run makerladder service with default configs"
-	@echo "  make makerladder-local  - Run makerladder with local config"
-	@echo "  make makerladder-qa     - Run makerladder with AWS config (QA, background)"
-	@echo "  make makerladder-qa-stop - Stop makerladder QA process"
+	@echo "  make makerladder-local  - Run makerladder with local config (background)"
+	@echo "  make makerladder-qa     - Run makerladder with AWS config (background)"
+	@echo "  make makerladder-stop   - Stop makerladder process"
 
 # Go 相关变量
 GOCMD=go
@@ -75,8 +75,8 @@ makerladder-exec:
 	@echo "Executing makerladder binary..."
 	$(MAKERLADDER_BIN) -account=$(ACCOUNT_CONFIG) -strategy=$(STRATEGY_CONFIG)
 
-# 本地运行（使用本地配置文件）
-makerladder-local:
+# 本地运行（使用本地配置文件，后台运行）
+makerladder-local: makerladder-build
 	@echo "Running makerladder (local mode)..."
 	@if [ ! -f $(ACCOUNT_CONFIG) ]; then \
 		echo "Error: Account config not found at $(ACCOUNT_CONFIG)"; \
@@ -86,11 +86,15 @@ makerladder-local:
 		echo "Error: Strategy config not found at $(STRATEGY_CONFIG)"; \
 		exit 1; \
 	fi
-	$(GORUN) $(MAKERLADDER_MAIN) \
+	@mkdir -p $(LOG_DIR)
+	@nohup $(MAKERLADDER_BIN) \
 		-account-source=local \
 		-account=$(ACCOUNT_CONFIG) \
 		-strategy=$(STRATEGY_CONFIG) \
-		-logDir=$(LOG_DIR)
+		-logDir=$(LOG_DIR) \
+		> $(LOG_DIR)/nohup.out 2>&1 &
+	@echo "makerladder started in background"
+	@echo "Logs: $(LOG_DIR)/nohup.out"
 
 # QA 环境运行（使用 AWS Secrets Manager，后台运行）
 makerladder-qa: makerladder-build
@@ -109,13 +113,17 @@ makerladder-qa: makerladder-build
 	@echo "makerladder started in background, PID: $$!"
 	@echo "Logs: $(QA_LOG_DIR)/nohup.out"
 
-# 停止 QA 环境
-makerladder-qa-stop:
+# 停止 makerladder（通用）
+makerladder-stop:
 	@echo "Stopping makerladder..."
 	@pkill -f "$(MAKERLADDER_BIN)" || echo "No running process found"
 
+# 别名
+makerladder-local-stop: makerladder-stop
+makerladder-qa-stop: makerladder-stop
+
 # 默认运行目标
-run: makerladder-local
+run: makerladder-run
 
 # 运行所有测试
 test:
