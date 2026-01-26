@@ -43,7 +43,6 @@ func main() {
 	fmt.Println("=== Account Config (masked) ===")
 	fmt.Println(cfg.Account.DebugString())
 	fmt.Println("================================")
-	return // 测试完成后删除此行
 
 	// Initialize global logger, writing to apps/makerladder/logs
 	cleanup := logger.Init(cfg.Strategy.System.LogLevel, *logDir)
