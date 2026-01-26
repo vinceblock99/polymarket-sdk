@@ -19,6 +19,7 @@ polymarket-sdk/
 │   ├── trading/        # 交易模块 (CLOB API)
 │   └── websocket/      # WebSocket 模块 (订单簿/订单/成交)
 ├── pkg/                # 公共工具包
+│   ├── aws/            # AWS 服务集成 (Secrets Manager)
 │   ├── common/         # 公共常量与端点
 │   ├── errors/         # 错误定义
 │   ├── http/           # HTTP 客户端
@@ -26,8 +27,7 @@ polymarket-sdk/
 │   └── utils/          # 通用工具函数
 ├── apps/               # 应用程序
 │   ├── makerladder/    # MakerLadder 做市策略
-│   ├── examples/       # 使用示例代码
-│   └── confidential/   # 机密应用
+│   └── examples/       # 使用示例代码
 └── docs/               # 文档
 ```
 
@@ -232,6 +232,92 @@ type Config struct {
     UseGasless      bool // 默认 true (免 Matic)
     DisablePolygon  bool // 测试环境可设为 true 跳过链上初始化
 }
+```
+
+---
+
+## MakerLadder 做市策略
+
+MakerLadder 是一个自动化做市策略应用，支持网格挂单、对冲和市场轮换。
+
+### 运行方式
+
+```bash
+# 本地配置文件
+./makerladder -account etc/account.yaml -strategy etc/strategy.yaml
+
+# AWS Secrets Manager (推荐生产环境)
+./makerladder -account-source aws -account-secret "polymarket/account" -strategy etc/strategy.yaml
+```
+
+### 命令行参数
+
+| 参数 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `-account-source` | `local` | 账户配置来源: `local` 或 `aws` |
+| `-account` | `etc/account.yaml` | 本地账户配置文件路径 (source=local) |
+| `-account-secret` | - | AWS Secrets Manager 密钥名称 (source=aws) |
+| `-strategy` | `etc/strategy.yaml` | 策略配置文件路径 |
+| `-logDir` | `apps/makerladder/logs` | 日志目录 |
+
+### AWS Secret 格式
+
+在 AWS Secrets Manager 中存储的账户配置 JSON 格式：
+
+```json
+{
+  "private_key": "0x...",
+  "signature_type": 1,
+  "builder": {
+    "address": "0x...",
+    "api_key": "...",
+    "secret": "...",
+    "passphrase": "..."
+  }
+}
+```
+
+### 配置文件示例
+
+**account.yaml**
+```yaml
+private_key: "0x..."
+signature_type: 1
+builder:
+  address: "0x..."
+  api_key: "..."
+  secret: "..."
+  passphrase: "..."
+```
+
+**strategy.yaml**
+```yaml
+market:
+  base_slug: "btc-updown-15m-1768747500"
+  step_seconds: 900
+
+grid:
+  ladder_levels:
+    - { price: 0.50, size: 10 }
+    - { price: 0.45, size: 20 }
+    - { price: 0.40, size: 30 }
+  open_window_duration: "5m"
+  initial_spread: 0.04
+
+hedge:
+  max_total_cost: 0.95
+  hedge_price_decay: "exponential"
+  hedge_retry_interval: "60s"
+  max_position_size: 1000
+
+endgame:
+  close_window: "1m"
+  panic_sell_threshold: 0.05
+
+system:
+  poll_interval: "1s"
+  gasless_merge: true
+  log_level: "info"
 ```
 
 ---
