@@ -85,6 +85,9 @@ func (e *Engine) handleFill(fill tracker.Fill) {
 	e.position.ApplyTrade(fill.Outcome, fill.Side, fill.Size, fill.Price)
 	e.addTradesProcessed(1)
 
+	// 更新最大净敞口统计
+	e.updateMaxNetExposure()
+
 	// 立即触发状态检查（可能需要进入 Hedging 状态）
 	e.checkStateTransition()
 }

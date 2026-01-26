@@ -95,8 +95,9 @@ type Engine struct {
 	lastFailureAt time.Time
 
 	// 统计信息
-	statsMu sync.Mutex
-	stats   EngineStats
+	statsMu        sync.Mutex
+	stats          EngineStats
+	maxNetExposure int64 // 最大净敞口 (期间峰值)
 
 	// 市场信息
 	marketMu   sync.RWMutex

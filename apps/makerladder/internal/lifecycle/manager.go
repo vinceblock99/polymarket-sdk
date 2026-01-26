@@ -65,6 +65,8 @@ type Manager struct {
 	// 上一个市场信息 (用于延迟赎回)
 	prevConditionID string
 	prevNegRisk     bool
+	prevUpTokenID   string
+	prevDownTokenID string
 }
 
 // NewManager 创建生命周期管理器
@@ -286,13 +288,17 @@ func (m *Manager) SwitchToNextMarket() (*types.MarketInfo, error) {
 		return nil, fmt.Errorf("next market not prepared")
 	}
 
-	// 保存上一个市场的 conditionID，用于下一盘 Opening 时赎回
-	if m.currentMarket != nil {
+	// 保存上一个市场的信息，用于下一盘 Opening 时赎回
+	if m.currentMarket != nil && m.currentInfo != nil {
 		m.prevConditionID = m.currentMarket.ConditionID
 		m.prevNegRisk = m.currentMarket.NegRisk
+		m.prevUpTokenID = m.currentInfo.UpTokenID
+		m.prevDownTokenID = m.currentInfo.DownTokenID
 		logger.Info("[lifecycle] saved previous market for redeem",
 			"condition_id", m.prevConditionID,
 			"neg_risk", m.prevNegRisk,
+			"up_token", m.prevUpTokenID,
+			"down_token", m.prevDownTokenID,
 		)
 	}
 
@@ -325,12 +331,19 @@ func (m *Manager) SwitchToNextMarket() (*types.MarketInfo, error) {
 //
 // 在新市场 Opening 阶段调用，赎回上一个市场结算后的 token
 //
+// 流程:
+//  1. 检查 token 余额
+//  2. 如果余额为 0，跳过赎回 (避免 relayer 返回 STATE_FAILED)
+//  3. 调用 relayer 执行赎回
+//
 // 返回:
 //   - 错误信息 (如果赎回失败)
 func (m *Manager) RedeemPreviousMarket(ctx context.Context) error {
 	m.mu.RLock()
 	conditionID := m.prevConditionID
 	negRisk := m.prevNegRisk
+	upTokenID := m.prevUpTokenID
+	downTokenID := m.prevDownTokenID
 	m.mu.RUnlock()
 
 	if conditionID == "" {
@@ -343,9 +356,36 @@ func (m *Manager) RedeemPreviousMarket(ctx context.Context) error {
 		return nil
 	}
 
+	// 检查 token 余额，如果两侧余额都为 0，跳过赎回
+	hasTokens, upBalance, downBalance, err := m.checkTokenBalances(upTokenID, downTokenID)
+	if err != nil {
+		logger.Warn("[lifecycle] failed to check token balances, proceeding with redeem",
+			"condition_id", conditionID,
+			"error", err,
+		)
+		// 余额检查失败时仍然尝试赎回，避免遗漏
+	} else if !hasTokens {
+		logger.Info("[lifecycle] no tokens to redeem, skipping",
+			"condition_id", conditionID,
+		)
+		// 清除上一个市场信息
+		m.clearPreviousMarket()
+		return nil
+	}
+
+	// 输出余额信息
+	var upBalStr, downBalStr string
+	if upBalance != nil {
+		upBalStr = upBalance.String()
+	}
+	if downBalance != nil {
+		downBalStr = downBalance.String()
+	}
 	logger.Info("[lifecycle] redeeming previous market tokens",
 		"condition_id", conditionID,
 		"neg_risk", negRisk,
+		"up_balance", upBalStr,
+		"down_balance", downBalStr,
 	)
 
 	conditionHash := common.HexToHash(conditionID)
@@ -373,11 +413,7 @@ func (m *Manager) RedeemPreviousMarket(ctx context.Context) error {
 
 		if err == nil {
 			logger.Info("[lifecycle] previous market redeem completed", "condition_id", conditionID)
-			// 成功后清除上一个市场的 conditionID
-			m.mu.Lock()
-			m.prevConditionID = ""
-			m.prevNegRisk = false
-			m.mu.Unlock()
+			m.clearPreviousMarket()
 			return nil
 		}
 
@@ -391,6 +427,57 @@ func (m *Manager) RedeemPreviousMarket(ctx context.Context) error {
 	}
 
 	return fmt.Errorf("previous market redeem failed after %d attempts: %w", retryCount, lastErr)
+}
+
+// checkTokenBalances 检查 token 余额
+// 返回 (hasTokens, upBalance, downBalance, error)
+// hasTokens: true 如果任一侧有余额，false 如果两侧余额都为 0
+func (m *Manager) checkTokenBalances(upTokenID, downTokenID string) (bool, *big.Int, *big.Int, error) {
+	if upTokenID == "" && downTokenID == "" {
+		// 没有 token ID 信息，无法检查余额
+		return true, nil, nil, fmt.Errorf("no token IDs available")
+	}
+
+	proxyAddr := m.sdk.Polygon.GetProxyWalletAddress()
+
+	var upBalance, downBalance *big.Int
+
+	// 检查 UP token 余额
+	if upTokenID != "" {
+		upID, ok := new(big.Int).SetString(upTokenID, 10)
+		if ok {
+			balance, err := m.sdk.Polygon.GetTokenBalance(upID, proxyAddr)
+			if err != nil {
+				return true, nil, nil, fmt.Errorf("failed to get UP token balance: %w", err)
+			}
+			upBalance = balance
+		}
+	}
+
+	// 检查 DOWN token 余额
+	if downTokenID != "" {
+		downID, ok := new(big.Int).SetString(downTokenID, 10)
+		if ok {
+			balance, err := m.sdk.Polygon.GetTokenBalance(downID, proxyAddr)
+			if err != nil {
+				return true, nil, nil, fmt.Errorf("failed to get DOWN token balance: %w", err)
+			}
+			downBalance = balance
+		}
+	}
+
+	hasTokens := (upBalance != nil && upBalance.Sign() > 0) || (downBalance != nil && downBalance.Sign() > 0)
+	return hasTokens, upBalance, downBalance, nil
+}
+
+// clearPreviousMarket 清除上一个市场信息
+func (m *Manager) clearPreviousMarket() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.prevConditionID = ""
+	m.prevNegRisk = false
+	m.prevUpTokenID = ""
+	m.prevDownTokenID = ""
 }
 
 // ============================================================================

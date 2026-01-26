@@ -191,6 +191,22 @@ func (e *Engine) addTradesProcessed(count int) {
 	e.stats.TradesProcessed += count
 }
 
+// updateMaxNetExposure 更新最大净敞口统计
+func (e *Engine) updateMaxNetExposure() {
+	if e.position == nil {
+		return
+	}
+	net := e.position.GetNetPosition()
+	if net < 0 {
+		net = -net // 取绝对值
+	}
+	e.statsMu.Lock()
+	if net > e.maxNetExposure {
+		e.maxNetExposure = net
+	}
+	e.statsMu.Unlock()
+}
+
 // writeStats 写入统计信息到文件
 func (e *Engine) writeStats(reason string) {
 	e.statsMu.Lock()
@@ -205,26 +221,79 @@ func (e *Engine) writeStats(reason string) {
 	stats.FailureCount = e.failures
 	e.failMu.Unlock()
 
-	// Collect position statistics
-	if e.position != nil {
-		stats.UpSize = e.position.UpSize()
-		stats.UpAvgPrice = e.position.UpAvg().Round(4).String()
-		stats.DownSize = e.position.DownSize()
-		stats.DownAvgPrice = e.position.DownAvg().Round(4).String()
-	}
-
-	// Collect market event times
+	// Collect market info
 	if info := e.getMarketInfo(); info != nil {
+		stats.ConditionID = info.ConditionID
+		stats.UpTokenID = info.UpTokenID
+		stats.DownTokenID = info.DownTokenID
 		stats.EventStartTime = info.Start.Format(time.DateTime)
 		stats.EventEndTime = info.End.Format(time.DateTime)
+	}
+
+	// Collect position statistics
+	if e.position != nil {
+		upSize := e.position.UpSize()
+		downSize := e.position.DownSize()
+		upAvg := e.position.UpAvg()
+		downAvg := e.position.DownAvg()
+
+		stats.UpSize = upSize
+		stats.UpAvgPrice = upAvg.Round(4).String()
+		stats.DownSize = downSize
+		stats.DownAvgPrice = downAvg.Round(4).String()
+
+		// 计算资金投入 (USDC)
+		upCost := upAvg.Mul(decimal.NewFromInt(upSize))
+		downCost := downAvg.Mul(decimal.NewFromInt(downSize))
+		totalCost := upCost.Add(downCost)
+
+		stats.UpCostUSDC = upCost.Round(2).String()
+		stats.DownCostUSDC = downCost.Round(2).String()
+		stats.TotalCostUSDC = totalCost.Round(2).String()
+
+		// 计算最大净敞口
+		stats.MaxNetExposure = e.maxNetExposure
 	}
 
 	// Collect merge statistics
 	if e.mergeMgr != nil {
 		totalMerged, totalProfit, mergeCount := e.mergeMgr.Stats()
 		stats.TotalMerged = totalMerged
-		stats.MergeProfit = totalProfit.String()
+		stats.MergeProfit = totalProfit.Round(6).String()
 		stats.MergeCount = mergeCount
+
+		// 已实现盈亏 = merge 利润
+		stats.RealizedPnL = totalProfit.Round(6).String()
+	}
+
+	// 计算未实现盈亏和总盈亏
+	// 未实现盈亏 = 剩余仓位的预期价值 - 成本
+	// 假设市场 50/50 时，每个 token 价值 0.5 USDC
+	if e.position != nil {
+		upSize := e.position.UpSize()
+		downSize := e.position.DownSize()
+		upAvg := e.position.UpAvg()
+		downAvg := e.position.DownAvg()
+
+		// 剩余仓位成本
+		remainingCost := upAvg.Mul(decimal.NewFromInt(upSize)).Add(
+			downAvg.Mul(decimal.NewFromInt(downSize)))
+
+		// 预期价值 (假设 50/50 市场，每个 token 结算价值 0.5)
+		// 实际价值取决于市场结算结果
+		expectedValue := decimal.NewFromFloat(0.5).Mul(
+			decimal.NewFromInt(upSize + downSize))
+
+		unrealizedPnL := expectedValue.Sub(remainingCost)
+		stats.UnrealizedPnL = unrealizedPnL.Round(6).String()
+
+		// 总盈亏 = 已实现 + 未实现
+		realizedPnL := decimal.Zero
+		if e.mergeMgr != nil {
+			_, realizedPnL, _ = e.mergeMgr.Stats()
+		}
+		totalPnL := realizedPnL.Add(unrealizedPnL)
+		stats.TotalPnL = totalPnL.Round(6).String()
 	}
 
 	stats.EndedAt = time.Now().UTC()

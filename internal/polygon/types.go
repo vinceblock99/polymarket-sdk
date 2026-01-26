@@ -24,6 +24,9 @@ type Client interface {
 	GetPOLBalance() (*big.Int, error)
 	GetUSDCBalance(address common.Address) (*big.Int, error)
 	GetTokenBalance(tokenID *big.Int, address common.Address) (*big.Int, error)
+
+	// Address Queries
+	GetProxyWalletAddress() common.Address
 }
 
 // Config holds Polygon client configuration

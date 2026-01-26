@@ -21,6 +21,11 @@ var (
 	balanceOf1155MethodID = []byte{0x00, 0xfd, 0xd5, 0x8e} // balanceOf(address,uint256)
 )
 
+// GetProxyWalletAddress returns the proxy wallet address that holds tokens
+func (c *RelayerClient) GetProxyWalletAddress() common.Address {
+	return c.proxyWallet
+}
+
 // GetPOLBalance returns the POL (Polygon native token) balance
 func (c *RelayerClient) GetPOLBalance() (*big.Int, error) {
 	ctx := context.Background()
