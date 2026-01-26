@@ -45,9 +45,6 @@ type Manager struct {
 	currentSlug   string
 	currentMarket *market.Market
 	nextMarket    *market.Market
-
-	// 当前市场信息
-	currentInfo *types.MarketInfo
 }
 
 // NewManager 创建生命周期管理器
@@ -136,9 +133,6 @@ func (m *Manager) FindCurrentMarket(ctx context.Context) (*types.MarketInfo, err
 				if err != nil {
 					return nil, err
 				}
-				m.mu.Lock()
-				m.currentInfo = info
-				m.mu.Unlock()
 
 				logger.Info("[lifecycle] found current market",
 					"slug", slug,
@@ -282,7 +276,6 @@ func (m *Manager) SwitchToNextMarket() (*types.MarketInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.currentInfo = info
 	return info, nil
 }
 

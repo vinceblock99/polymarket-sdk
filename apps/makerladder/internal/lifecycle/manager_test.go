@@ -9,7 +9,6 @@ import (
 
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
-	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
 	"github.com/polymarket/go-sdk/internal/market"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/shopspring/decimal"
@@ -178,12 +177,6 @@ func TestManager_SwitchToNextMarket_Success(t *testing.T) {
 	}
 	manager.mu.Lock()
 	manager.currentMarket = currentMarket
-	manager.currentInfo = &types.MarketInfo{
-		MarketID:    "current-market",
-		ConditionID: "0x1234567890abcdef",
-		UpTokenID:   "111111111111111111111",
-		DownTokenID: "222222222222222222222",
-	}
 	manager.mu.Unlock()
 
 	// Set next market
