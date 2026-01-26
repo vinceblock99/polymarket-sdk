@@ -358,7 +358,7 @@ func main() {
 	duration := time.Since(startTime)
 	fmt.Printf("\n✓ Merge 成功!\n")
 	fmt.Printf("  交易哈希: %s\n", response.TxHash.Hex())
-	fmt.Printf("  Gas 使用: %d (由 Polymarket 支付)\n", response.GasUsed)
+	fmt.Printf("  状态: %s\n", response.Status)
 	fmt.Printf("  执行时间: %.2f 秒\n", duration.Seconds())
 
 	// 11. 验证 Merge 结果
