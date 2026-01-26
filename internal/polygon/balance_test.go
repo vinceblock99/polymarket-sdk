@@ -208,12 +208,14 @@ func TestLargeBalanceFormatting(t *testing.T) {
 
 // TestEstimateGasSavings tests gas savings estimation
 func TestEstimateGasSavings(t *testing.T) {
-	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	config := testBuilderConfig()
-
-	// Note: This will fail to connect to RPC, but we're testing the calculation logic
-	// In a real test, you'd use a mock RPC or skip this test
 	t.Skip("Skipping gas savings test - requires live RPC connection")
+
+	// Create mock RPC server
+	rpcServer := mockRPCServer()
+	defer rpcServer.Close()
+
+	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	config := testBuilderConfig(rpcServer.URL)
 
 	client, err := NewRelayerClient(testPrivateKey, 1, config)
 	require.NoError(t, err)
@@ -243,10 +245,14 @@ func TestEstimateGasSavings(t *testing.T) {
 
 // TestGetGasSavingsUSD tests USD savings calculation
 func TestGetGasSavingsUSD(t *testing.T) {
-	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	config := testBuilderConfig()
-
 	t.Skip("Skipping USD savings test - requires live RPC connection")
+
+	// Create mock RPC server
+	rpcServer := mockRPCServer()
+	defer rpcServer.Close()
+
+	testPrivateKey := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	config := testBuilderConfig(rpcServer.URL)
 
 	client, err := NewRelayerClient(testPrivateKey, 1, config)
 	require.NoError(t, err)

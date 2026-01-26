@@ -48,26 +48,31 @@ func TestGetTrades(t *testing.T) {
 			t.Errorf("Expected GET method, got %s", r.Method)
 		}
 
+		// 必须设置 TraderSide 和 Owner 以通过 isMyTrade 过滤
 		trades := []*Trade{
 			{
-				ID:      "trade-1",
-				Market:  "market-123",
-				AssetID: "asset-456",
-				Side:    string(OrderSideBuy),
-				Price:   "0.55",
-				Size:    "100",
+				ID:         "trade-1",
+				Market:     "market-123",
+				AssetID:    "asset-456",
+				Side:       string(OrderSideBuy),
+				Price:      "0.55",
+				Size:       "100",
+				TraderSide: "TAKER",
+				Owner:      "test-api-key",
 			},
 			{
-				ID:      "trade-2",
-				Market:  "market-123",
-				AssetID: "asset-456",
-				Side:    string(OrderSideSell),
-				Price:   "0.45",
-				Size:    "50",
+				ID:         "trade-2",
+				Market:     "market-123",
+				AssetID:    "asset-456",
+				Side:       string(OrderSideSell),
+				Price:      "0.45",
+				Size:       "50",
+				TraderSide: "TAKER",
+				Owner:      "test-api-key",
 			},
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(TradesResponse{Data: trades})
+		_ = json.NewEncoder(w).Encode(TradesResponse{Data: trades})
 	})
 	defer server.Close()
 
@@ -87,10 +92,10 @@ func TestGetTradesByMarket(t *testing.T) {
 		}
 
 		trades := []*Trade{
-			{ID: "trade-1", Market: "market-conditionId"},
+			{ID: "trade-1", Market: "market-conditionId", TraderSide: "TAKER", Owner: "test-api-key"},
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(TradesResponse{Data: trades})
+		_ = json.NewEncoder(w).Encode(TradesResponse{Data: trades})
 	})
 	defer server.Close()
 
@@ -122,10 +127,10 @@ func TestGetTradesByAsset(t *testing.T) {
 		}
 
 		trades := []*Trade{
-			{ID: "trade-1", AssetID: "asset-123"},
+			{ID: "trade-1", AssetID: "asset-123", TraderSide: "TAKER", Owner: "test-api-key"},
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(TradesResponse{Data: trades})
+		_ = json.NewEncoder(w).Encode(TradesResponse{Data: trades})
 	})
 	defer server.Close()
 
@@ -160,10 +165,10 @@ func TestGetTradesByTimeRange(t *testing.T) {
 		}
 
 		trades := []*Trade{
-			{ID: "trade-1"},
+			{ID: "trade-1", TraderSide: "TAKER", Owner: "test-api-key"},
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(TradesResponse{Data: trades})
+		_ = json.NewEncoder(w).Encode(TradesResponse{Data: trades})
 	})
 	defer server.Close()
 

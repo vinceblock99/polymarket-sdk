@@ -32,10 +32,6 @@ const (
 	// HedgePriceDecay 可选值
 	HedgePriceDecayLinear      = "linear"
 	HedgePriceDecayExponential = "exponential"
-
-	// AccountSource 可选值
-	AccountSourceLocal = "local" // 从本地文件加载
-	AccountSourceAWS   = "aws"   // 从 AWS Secrets Manager 加载
 )
 
 // ============================================================================
@@ -44,50 +40,38 @@ const (
 
 // LoadOptions 配置加载选项
 type LoadOptions struct {
-	// AccountSource 账户配置来源: "local" 或 "aws"
-	AccountSource string
-
-	// AccountPath 本地账户配置文件路径 (当 AccountSource="local" 时使用)
-	AccountPath string
-
-	// AccountSecret AWS Secrets Manager 密钥名称 (当 AccountSource="aws" 时使用)
-	AccountSecret string
-
-	// StrategyPath 策略配置文件路径
+	AWSSecret    string // AWS Secrets Manager 密钥名称 (如果非空，则从 AWS 加载账户配置)
+	AccountPath  string // 当 AWSSecret 为空时使用
 	StrategyPath string
 }
 
 // LoadConfig 从 YAML 文件加载配置 (保留兼容性)
 func LoadConfig(accountPath, strategyPath string) (*Config, error) {
 	return LoadConfigWithSource(context.Background(), LoadOptions{
-		AccountSource: AccountSourceLocal,
-		AccountPath:   accountPath,
-		StrategyPath:  strategyPath,
+		AccountPath:  accountPath,
+		StrategyPath: strategyPath,
 	})
 }
 
 // LoadConfigWithSource 根据配置来源加载配置
+//
+// 如果 AWSSecret 非空，从 AWS Secrets Manager 加载账户配置；
+// 否则从本地文件 AccountPath 加载。
 func LoadConfigWithSource(ctx context.Context, opts LoadOptions) (*Config, error) {
 	var account AccountConfig
 	var strategy StrategyConfig
 
-	// 加载账户配置
-	switch opts.AccountSource {
-	case AccountSourceAWS:
-		if opts.AccountSecret == "" {
-			return nil, errors.New("account-secret is required when account-source=aws")
-		}
-		acc, err := loadAccountFromAWS(ctx, opts.AccountSecret)
+	// 加载账户配置：AWSSecret 非空则从 AWS 加载，否则从本地文件加载
+	if opts.AWSSecret != "" {
+		acc, err := loadAccountFromAWS(ctx, opts.AWSSecret)
 		if err != nil {
 			return nil, fmt.Errorf("load account from AWS: %w", err)
 		}
 		account = *acc
-	case AccountSourceLocal, "":
+	} else {
 		if err := readYAML(opts.AccountPath, &account); err != nil {
 			return nil, fmt.Errorf("load account config: %w", err)
 		}
-	default:
-		return nil, fmt.Errorf("unsupported account-source: %s (must be 'local' or 'aws')", opts.AccountSource)
 	}
 
 	// 加载策略配置
@@ -126,6 +110,11 @@ func loadAccountFromAWS(ctx context.Context, secretName string) (*AccountConfig,
 	if err := json.Unmarshal([]byte(secretValue), &account); err != nil {
 		return nil, fmt.Errorf("parse secret JSON: %w", err)
 	}
+
+	// DEBUG: 打印脱敏后的账户配置，验证 AWS 配置加载
+	fmt.Println("=== Account Config (masked) ===")
+	fmt.Println(account.DebugString())
+	fmt.Println("================================")
 
 	return &account, nil
 }
