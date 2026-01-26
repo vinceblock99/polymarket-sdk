@@ -17,26 +17,75 @@ type Config struct {
 // AccountConfig 账户凭证配置
 type AccountConfig struct {
 	// PrivateKey 钱包私钥 (可通过环境变量 POLYMARKET_PRIVATE_KEY 覆盖)
-	PrivateKey string `yaml:"private_key"`
+	PrivateKey string `yaml:"private_key" json:"private_key"`
 
 	// SignatureType 签名类型:
 	//   0 = EOA (不通过 Proxy)
 	//   1 = Magic/Email
 	//   2 = Browser Wallet (MetaMask 等)
-	SignatureType int `yaml:"signature_type"`
+	SignatureType int `yaml:"signature_type" json:"signature_type"`
 
 	// Builder Gasless 交易的 relayer 配置 (可选)
-	Builder *BuilderConfig `yaml:"builder,omitempty"`
+	Builder *BuilderConfig `yaml:"builder,omitempty" json:"builder,omitempty"`
 }
 
 // BuilderConfig Gasless relayer 配置
 type BuilderConfig struct {
 	// Address builder 地址 (同时作为 proxy wallet 地址)
-	Address string `yaml:"address"`
+	Address string `yaml:"address" json:"address"`
 
-	APIKey     string `yaml:"api_key"`    // relayer API key
-	Secret     string `yaml:"secret"`     // relayer secret
-	Passphrase string `yaml:"passphrase"` // relayer passphrase
+	APIKey     string `yaml:"api_key" json:"api_key"`       // relayer API key
+	Secret     string `yaml:"secret" json:"secret"`         // relayer secret
+	Passphrase string `yaml:"passphrase" json:"passphrase"` // relayer passphrase
+}
+
+// DebugString 返回脱敏后的账户配置信息（用于调试）
+func (a *AccountConfig) DebugString() string {
+	result := "AccountConfig{\n"
+	result += "  PrivateKey: " + maskSecret(a.PrivateKey, 6) + "\n"
+	result += "  SignatureType: " + itoa(a.SignatureType) + "\n"
+	if a.Builder != nil {
+		result += "  Builder: {\n"
+		result += "    Address: " + a.Builder.Address + "\n"
+		result += "    APIKey: " + maskSecret(a.Builder.APIKey, 4) + "\n"
+		result += "    Secret: " + maskSecret(a.Builder.Secret, 4) + "\n"
+		result += "    Passphrase: " + maskSecret(a.Builder.Passphrase, 4) + "\n"
+		result += "  }\n"
+	} else {
+		result += "  Builder: nil\n"
+	}
+	result += "}"
+	return result
+}
+
+// maskSecret 脱敏敏感信息，保留前后 n 个字符
+func maskSecret(s string, n int) string {
+	if s == "" {
+		return "(empty)"
+	}
+	if len(s) <= n*2 {
+		return "(len=" + itoa(len(s)) + ")"
+	}
+	return s[:n] + "***" + s[len(s)-n:] + " (len=" + itoa(len(s)) + ")"
+}
+
+func itoa(i int) string {
+	if i == 0 {
+		return "0"
+	}
+	s := ""
+	neg := i < 0
+	if neg {
+		i = -i
+	}
+	for i > 0 {
+		s = string(rune('0'+i%10)) + s
+		i /= 10
+	}
+	if neg {
+		s = "-" + s
+	}
+	return s
 }
 
 // ============================================================================

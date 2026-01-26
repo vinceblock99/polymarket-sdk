@@ -19,6 +19,7 @@ polymarket-sdk/
 │   ├── trading/        # 交易模块 (CLOB API)
 │   └── websocket/      # WebSocket 模块 (订单簿/订单/成交)
 ├── pkg/                # 公共工具包
+│   ├── aws/            # AWS 服务集成 (Secrets Manager)
 │   ├── common/         # 公共常量与端点
 │   ├── errors/         # 错误定义
 │   ├── http/           # HTTP 客户端
@@ -26,8 +27,7 @@ polymarket-sdk/
 │   └── utils/          # 通用工具函数
 ├── apps/               # 应用程序
 │   ├── makerladder/    # MakerLadder 做市策略
-│   ├── examples/       # 使用示例代码
-│   └── confidential/   # 机密应用
+│   └── examples/       # 使用示例代码
 └── docs/               # 文档
 ```
 
@@ -233,6 +233,32 @@ type Config struct {
     DisablePolygon  bool // 测试环境可设为 true 跳过链上初始化
 }
 ```
+
+---
+
+## MakerLadder 做市策略
+
+MakerLadder 是一个自动化做市策略应用，支持网格挂单、对冲和市场轮换。
+
+### 运行方式
+
+```bash
+# 本地配置文件
+./makerladder -account etc/account.yaml -strategy etc/strategy.yaml
+
+# AWS Secrets Manager (推荐生产环境)
+./makerladder -account-source aws -account-secret "polymarket/account" -strategy etc/strategy.yaml
+```
+
+### 命令行参数
+
+| 参数 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `-account-source` | `local` | 账户配置来源: `local` 或 `aws` |
+| `-account` | `etc/account.yaml` | 本地账户配置文件路径 (source=local) |
+| `-account-secret` | - | AWS Secrets Manager 密钥名称 (source=aws) |
+| `-strategy` | `etc/strategy.yaml` | 策略配置文件路径 |
+| `-logDir` | `apps/makerladder/logs` | 日志目录 |
 
 ---
 

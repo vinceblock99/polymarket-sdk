@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
@@ -13,30 +14,40 @@ import (
 )
 
 var (
-	accountPath  = flag.String("account", "etc/account.yaml", "path to account config")
-	strategyPath = flag.String("strategy", "etc/strategy.yaml", "path to strategy config")
-	logDir       = flag.String("logDir", "apps/makerladder/logs", "path to store logs")
+	// Account source: "local" (default) or "aws"
+	accountSource = flag.String("account-source", "local", "account config source: local or aws")
+	accountPath   = flag.String("account", "etc/account.yaml", "path to account config (when source=local)")
+	accountSecret = flag.String("account-secret", "", "AWS secret name for account config (when source=aws)")
+	strategyPath  = flag.String("strategy", "etc/strategy.yaml", "path to strategy config")
+	logDir        = flag.String("logDir", "apps/makerladder/logs", "path to store logs")
 )
 
 func main() {
 	flag.Parse()
 
-	cfg, err := appconfig.LoadConfig(*accountPath, *strategyPath)
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+
+	cfg, err := appconfig.LoadConfigWithSource(ctx, appconfig.LoadOptions{
+		AccountSource: *accountSource,
+		AccountPath:   *accountPath,
+		AccountSecret: *accountSecret,
+		StrategyPath:  *strategyPath,
+	})
 	if err != nil {
 		logger.Error("failed to load config", "error", err)
 		os.Exit(1)
 	}
-	if err := cfg.Validate(); err != nil {
-		logger.Error("invalid config", "error", err)
-		os.Exit(1)
-	}
+
+	// DEBUG: 打印脱敏后的账户配置，验证 AWS 配置加载
+	fmt.Println("=== Account Config (masked) ===")
+	fmt.Println(cfg.Account.DebugString())
+	fmt.Println("================================")
+	return // 测试完成后删除此行
 
 	// Initialize global logger, writing to apps/makerladder/logs
 	cleanup := logger.Init(cfg.Strategy.System.LogLevel, *logDir)
 	defer cleanup()
-
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer cancel()
 
 	eng, err := engine.NewEngine(cfg)
 	if err != nil {

@@ -137,20 +137,37 @@ price = base + aggressive * (1 - ratio)
 
 ## 配置说明
 
-### account.yaml
+### account.yaml (本地配置)
 ```yaml
 # 私钥（也可通过 POLYMARKET_PRIVATE_KEY 环境变量设置）
 private_key: "0x..."
 
-# 签名类型: eoa | polyproxy | polygnosissafe
-signature_type: "eoa"
+# 签名类型: 0=EOA, 1=Proxy, 2=Safe
+signature_type: 1
 
 # 可选：Builder 中继配置（用于 gasless 交易）
 builder:
-  address: ""
-  api_key: ""
-  secret: ""
-  passphrase: ""
+  address: "0x..."
+  api_key: "..."
+  secret: "..."
+  passphrase: "..."
+```
+
+### AWS Secret 格式 (当 account-source=aws)
+
+在 AWS Secrets Manager 中存储的账户配置 JSON 格式：
+
+```json
+{
+  "private_key": "0x...",
+  "signature_type": 1,
+  "builder": {
+    "address": "0x...",
+    "api_key": "...",
+    "secret": "...",
+    "passphrase": "..."
+  }
+}
 ```
 
 ### strategy.yaml
@@ -217,6 +234,8 @@ mkdir -p etc
 ```
 
 ### 3. 运行
+
+#### 本地配置文件 (默认)
 ```bash
 # 使用默认配置路径
 ./makerladder
@@ -228,6 +247,22 @@ mkdir -p etc
 export POLYMARKET_PRIVATE_KEY="0x..."
 ./makerladder
 ```
+
+#### AWS Secrets Manager (推荐生产环境)
+```bash
+# 从 AWS Secrets Manager 加载账户配置
+./makerladder -account-source aws -account-secret "polymarket/account" -strategy etc/strategy.yaml
+```
+
+### 命令行参数
+
+| 参数 | 默认值 | 说明 |
+|------|--------|------|
+| `-account-source` | `local` | 账户配置来源: `local` 或 `aws` |
+| `-account` | `etc/account.yaml` | 本地账户配置文件路径 (source=local) |
+| `-account-secret` | - | AWS Secrets Manager 密钥名称 (source=aws) |
+| `-strategy` | `etc/strategy.yaml` | 策略配置文件路径 |
+| `-logDir` | `apps/makerladder/logs` | 日志目录 |
 
 ### 4. 信号处理
 - `SIGINT` (Ctrl+C): 优雅停止

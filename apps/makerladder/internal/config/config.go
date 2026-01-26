@@ -1,6 +1,8 @@
 package config
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/polymarket/go-sdk/internal/auth"
 	sdkconfig "github.com/polymarket/go-sdk/internal/config"
+	"github.com/polymarket/go-sdk/pkg/aws"
 	"gopkg.in/yaml.v3"
 )
 
@@ -29,38 +32,102 @@ const (
 	// HedgePriceDecay 可选值
 	HedgePriceDecayLinear      = "linear"
 	HedgePriceDecayExponential = "exponential"
+
+	// AccountSource 可选值
+	AccountSourceLocal = "local" // 从本地文件加载
+	AccountSourceAWS   = "aws"   // 从 AWS Secrets Manager 加载
 )
 
 // ============================================================================
 // 配置加载
 // ============================================================================
 
-// LoadConfig 从 YAML 文件加载配置
-//
-// 参数:
-//   - accountPath: 账户配置文件路径 (account.yaml)
-//   - strategyPath: 策略配置文件路径 (strategy.yaml)
-//
-// 返回:
-//   - 统一的配置结构
-//   - 错误信息
+// LoadOptions 配置加载选项
+type LoadOptions struct {
+	// AccountSource 账户配置来源: "local" 或 "aws"
+	AccountSource string
+
+	// AccountPath 本地账户配置文件路径 (当 AccountSource="local" 时使用)
+	AccountPath string
+
+	// AccountSecret AWS Secrets Manager 密钥名称 (当 AccountSource="aws" 时使用)
+	AccountSecret string
+
+	// StrategyPath 策略配置文件路径
+	StrategyPath string
+}
+
+// LoadConfig 从 YAML 文件加载配置 (保留兼容性)
 func LoadConfig(accountPath, strategyPath string) (*Config, error) {
+	return LoadConfigWithSource(context.Background(), LoadOptions{
+		AccountSource: AccountSourceLocal,
+		AccountPath:   accountPath,
+		StrategyPath:  strategyPath,
+	})
+}
+
+// LoadConfigWithSource 根据配置来源加载配置
+func LoadConfigWithSource(ctx context.Context, opts LoadOptions) (*Config, error) {
 	var account AccountConfig
 	var strategy StrategyConfig
 
-	if err := readYAML(accountPath, &account); err != nil {
-		return nil, fmt.Errorf("load account config: %w", err)
+	// 加载账户配置
+	switch opts.AccountSource {
+	case AccountSourceAWS:
+		if opts.AccountSecret == "" {
+			return nil, errors.New("account-secret is required when account-source=aws")
+		}
+		acc, err := loadAccountFromAWS(ctx, opts.AccountSecret)
+		if err != nil {
+			return nil, fmt.Errorf("load account from AWS: %w", err)
+		}
+		account = *acc
+	case AccountSourceLocal, "":
+		if err := readYAML(opts.AccountPath, &account); err != nil {
+			return nil, fmt.Errorf("load account config: %w", err)
+		}
+	default:
+		return nil, fmt.Errorf("unsupported account-source: %s (must be 'local' or 'aws')", opts.AccountSource)
 	}
-	if err := readYAML(strategyPath, &strategy); err != nil {
+
+	// 加载策略配置
+	if err := readYAML(opts.StrategyPath, &strategy); err != nil {
 		return nil, fmt.Errorf("load strategy config: %w", err)
 	}
 
 	applyEnvOverrides(&account)
 
-	return &Config{
+	cfg := &Config{
 		Account:  account,
 		Strategy: strategy,
-	}, nil
+	}
+
+	// 验证配置
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("validate config: %w", err)
+	}
+
+	return cfg, nil
+}
+
+// loadAccountFromAWS 从 AWS Secrets Manager 加载账户配置
+func loadAccountFromAWS(ctx context.Context, secretName string) (*AccountConfig, error) {
+	sm, err := aws.NewSecretManager(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("create secret manager: %w", err)
+	}
+
+	secretValue, err := sm.GetSecret(ctx, secretName)
+	if err != nil {
+		return nil, fmt.Errorf("get secret %s: %w", secretName, err)
+	}
+
+	var account AccountConfig
+	if err := json.Unmarshal([]byte(secretValue), &account); err != nil {
+		return nil, fmt.Errorf("parse secret JSON: %w", err)
+	}
+
+	return &account, nil
 }
 
 // ============================================================================
