@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
@@ -37,6 +38,12 @@ func main() {
 		logger.Error("failed to load config", "error", err)
 		os.Exit(1)
 	}
+
+	// DEBUG: 打印脱敏后的账户配置，验证 AWS 配置加载
+	fmt.Println("=== Account Config (masked) ===")
+	fmt.Println(cfg.Account.DebugString())
+	fmt.Println("================================")
+	return // 测试完成后删除此行
 
 	// Initialize global logger, writing to apps/makerladder/logs
 	cleanup := logger.Init(cfg.Strategy.System.LogLevel, *logDir)

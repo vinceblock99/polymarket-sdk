@@ -39,6 +39,55 @@ type BuilderConfig struct {
 	Passphrase string `yaml:"passphrase" json:"passphrase"` // relayer passphrase
 }
 
+// DebugString 返回脱敏后的账户配置信息（用于调试）
+func (a *AccountConfig) DebugString() string {
+	result := "AccountConfig{\n"
+	result += "  PrivateKey: " + maskSecret(a.PrivateKey, 6) + "\n"
+	result += "  SignatureType: " + itoa(a.SignatureType) + "\n"
+	if a.Builder != nil {
+		result += "  Builder: {\n"
+		result += "    Address: " + a.Builder.Address + "\n"
+		result += "    APIKey: " + maskSecret(a.Builder.APIKey, 4) + "\n"
+		result += "    Secret: " + maskSecret(a.Builder.Secret, 4) + "\n"
+		result += "    Passphrase: " + maskSecret(a.Builder.Passphrase, 4) + "\n"
+		result += "  }\n"
+	} else {
+		result += "  Builder: nil\n"
+	}
+	result += "}"
+	return result
+}
+
+// maskSecret 脱敏敏感信息，保留前后 n 个字符
+func maskSecret(s string, n int) string {
+	if s == "" {
+		return "(empty)"
+	}
+	if len(s) <= n*2 {
+		return "(len=" + itoa(len(s)) + ")"
+	}
+	return s[:n] + "***" + s[len(s)-n:] + " (len=" + itoa(len(s)) + ")"
+}
+
+func itoa(i int) string {
+	if i == 0 {
+		return "0"
+	}
+	s := ""
+	neg := i < 0
+	if neg {
+		i = -i
+	}
+	for i > 0 {
+		s = string(rune('0'+i%10)) + s
+		i /= 10
+	}
+	if neg {
+		s = "-" + s
+	}
+	return s
+}
+
 // ============================================================================
 // 策略配置
 // ============================================================================
