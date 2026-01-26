@@ -91,10 +91,10 @@ makerladder-local: makerladder-build
 		-account-source=local \
 		-account=$(ACCOUNT_CONFIG) \
 		-strategy=$(STRATEGY_CONFIG) \
-		-logDir=$(LOG_DIR) \
-		> $(LOG_DIR)/nohup.out 2>&1 &
+		-logDir=$(QA_LOG_DIR) \
+		> $(QA_LOG_DIR)/nohup.out 2>&1 &
 	@echo "makerladder started in background"
-	@echo "Logs: $(LOG_DIR)/nohup.out"
+	@echo "Logs: $(QA_LOG_DIR)/nohup.out"
 
 # QA 环境运行（使用 AWS Secrets Manager，后台运行）
 makerladder-qa: makerladder-build
