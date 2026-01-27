@@ -1,4 +1,4 @@
-.PHONY: help build test clean tidy fmt vet check run run-aws stop
+.PHONY: help build test clean tidy fmt vet check run run-local run-aws stop stop-aws
 
 # ============================================================================
 # 帮助
@@ -15,9 +15,10 @@ help:
 	@echo ""
 	@echo "Run:"
 	@echo "  run       - Run with local config (foreground)"
-	@echo "  run-local - Run with local config (background)"
-	@echo "  run-aws   - Run with AWS secret (background)"
-	@echo "  stop      - Stop background process"
+	@echo "  run-local - Run with local config (background, logs: apps/makerladder/logs/)"
+	@echo "  run-aws   - Run with AWS secret (background, logs: logs/)"
+	@echo "  stop      - Stop local background process"
+	@echo "  stop-aws  - Stop AWS background process"
 	@echo ""
 	@echo "Go Tools:"
 	@echo "  tidy      - go mod tidy"
@@ -39,7 +40,9 @@ LOG_DIR  ?= $(MAKERLADDER)/logs
 PID_FILE := $(LOG_DIR)/makerladder.pid
 
 # AWS 模式配置
-AWS_SECRET ?= YOUR_AWS_SECRET
+AWS_SECRET  ?= YOUR_AWS_SECRET
+AWS_LOG_DIR ?= ./logs
+AWS_PID_FILE := $(AWS_LOG_DIR)/makerladder.pid
 
 # ============================================================================
 # 构建 & 测试
@@ -72,18 +75,27 @@ run-local: build
 		> $(LOG_DIR)/nohup.out 2>&1 & echo $$! > $(PID_FILE)
 	@echo "Started PID: $$(cat $(PID_FILE)), logs: $(LOG_DIR)/nohup.out"
 
-# 后台运行（AWS 配置）
+# 后台运行（AWS 配置，日志在根目录 logs/）
 run-aws: build
-	@mkdir -p $(LOG_DIR)
-	@nohup $(BIN) -aws-secret=$(AWS_SECRET) -strategy=$(STRATEGY) -logDir=$(LOG_DIR) \
-		> $(LOG_DIR)/nohup.out 2>&1 & echo $$! > $(PID_FILE)
-	@echo "Started PID: $$(cat $(PID_FILE)), logs: $(LOG_DIR)/nohup.out"
+	@mkdir -p $(AWS_LOG_DIR)
+	@nohup $(BIN) -aws-secret=$(AWS_SECRET) -strategy=$(STRATEGY) -logDir=$(AWS_LOG_DIR) \
+		> $(AWS_LOG_DIR)/nohup.out 2>&1 & echo $$! > $(AWS_PID_FILE)
+	@echo "Started PID: $$(cat $(AWS_PID_FILE)), logs: $(AWS_LOG_DIR)/nohup.out"
 
-# 停止后台进程
+# 停止后台进程（本地模式）
 stop:
 	@if [ -f $(PID_FILE) ]; then \
 		kill $$(cat $(PID_FILE)) 2>/dev/null && echo "Stopped PID: $$(cat $(PID_FILE))" || echo "Process not running"; \
 		rm -f $(PID_FILE); \
+	else \
+		echo "No PID file found"; \
+	fi
+
+# 停止后台进程（AWS 模式）
+stop-aws:
+	@if [ -f $(AWS_PID_FILE) ]; then \
+		kill $$(cat $(AWS_PID_FILE)) 2>/dev/null && echo "Stopped PID: $$(cat $(AWS_PID_FILE))" || echo "Process not running"; \
+		rm -f $(AWS_PID_FILE); \
 	else \
 		echo "No PID file found"; \
 	fi
