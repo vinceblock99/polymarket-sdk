@@ -38,6 +38,7 @@ const (
 type Request struct {
 	Size      int64     // 请求 merge 的数量
 	Timestamp time.Time // 请求时间
+	Force     bool      // 是否强制执行 (忽略阈值检查)
 }
 
 // Result merge 结果
@@ -210,22 +211,14 @@ func (m *Manager) QueueMerge(size int64, force bool) bool {
 
 	shouldMerge := force || pending >= threshold
 	if !shouldMerge {
-		logger.Debug("[merge] deferred",
-			"pending", pending,
-			"threshold", threshold,
-		)
 		return false
 	}
 
 	select {
-	case m.requestCh <- Request{Size: pending, Timestamp: time.Now()}:
+	case m.requestCh <- Request{Size: pending, Timestamp: time.Now(), Force: force}:
 		m.mu.Lock()
 		m.pendingSize = 0
 		m.mu.Unlock()
-		logger.Info("[merge] request queued",
-			"size", pending,
-			"force", force,
-		)
 		return true
 	default:
 		logger.Warn("[merge] channel full, skipping")
@@ -293,7 +286,7 @@ func (m *Manager) worker(ctx context.Context) {
 				time.Sleep(minMergeInterval - elapsed)
 			}
 
-			result := m.executeMerge(ctx, req.Size)
+			result := m.executeMerge(ctx, req.Size, req.Force)
 			select {
 			case m.resultCh <- result:
 			default:
@@ -327,13 +320,18 @@ func (m *Manager) resultHandler(ctx context.Context) {
 
 // executeMerge 执行实际的链上 merge 操作
 //
+// 参数:
+//   - size: 请求 merge 的数量
+//   - force: 是否强制执行 (忽略阈值检查，用于市场结束时清空)
+//
 // 流程:
 //  1. 检查 SDK 和 token IDs 是否有效
 //  2. 查询链上 UP/DOWN token 余额
 //  3. 计算实际可 merge 数量 = min(请求数量, UP余额, DOWN余额)
-//  4. 调用链上 merge 合约
-//  5. 返回结果
-func (m *Manager) executeMerge(_ context.Context, size int64) Result {
+//  4. 检查是否达到阈值 (非 force 模式)
+//  5. 调用链上 merge 合约
+//  6. 返回结果
+func (m *Manager) executeMerge(_ context.Context, size int64, force bool) Result {
 	if m.sdk == nil || m.sdk.Polygon == nil {
 		return Result{
 			Size:      size,
@@ -369,27 +367,19 @@ func (m *Manager) executeMerge(_ context.Context, size int64) Result {
 	// 计算实际可 merge 的数量 = min(upSize, downSize, requestedSize)
 	actualSize := min(size, upSize, downSize)
 
-	// 如果实际可 merge 数量为 0，跳过
+	// 如果没有可 merge 的 token，跳过 (无论是否 force)
 	if actualSize <= 0 {
-		logger.Debug("[merge][executeMerge] skipped, no tokens to merge",
-			"requested", size,
-			"up_balance", upSize,
-			"down_balance", downSize,
-		)
-		return Result{
-			Size:      0,
-			Timestamp: time.Now(),
-			Err:       nil, // 不是错误，只是没有可 merge 的
-		}
+		return Result{Size: 0, Timestamp: time.Now()}
 	}
 
-	logger.Info("[merge][executeMerge] starting",
-		"requested_size", size,
-		"actual_size", actualSize,
-		"up_balance", upSize,
-		"down_balance", downSize,
-		"condition_id", m.market.ConditionID,
-	)
+	// 如果实际可 merge 数量未达阈值，跳过 (force 模式除外)
+	// 注意：pendingSize 基于本地 position tracker，可能与链上余额不一致
+	// 因此需要在这里再次检查 actualSize 是否达到阈值
+	if !force && actualSize < m.mergeThreshold {
+		return Result{Size: 0, Timestamp: time.Now()}
+	}
+
+	logger.Info("[merge] starting", "size", actualSize, "up", upSize, "down", downSize)
 
 	amount := big.NewInt(actualSize * 1e6) // 转换回链上精度
 	var txHash string
@@ -421,10 +411,7 @@ func (m *Manager) executeMerge(_ context.Context, size int64) Result {
 	}
 
 	if err != nil {
-		logger.Error("[merge][executeMerge] failed",
-			"size", actualSize,
-			"error", err,
-		)
+		logger.Error("[merge] failed", "size", actualSize, "error", err)
 		return Result{
 			Size:      actualSize,
 			Timestamp: time.Now(),
@@ -433,12 +420,7 @@ func (m *Manager) executeMerge(_ context.Context, size int64) Result {
 	}
 
 	profit := m.calcProfit(actualSize)
-
-	logger.Info("[merge][executeMerge] completed",
-		"tx_hash", txHash,
-		"size", actualSize,
-		"profit", profit.String(),
-	)
+	logger.Info("[merge] completed", "size", actualSize, "profit", profit.String())
 
 	return Result{
 		TxHash:    txHash,
@@ -460,10 +442,6 @@ func (m *Manager) handleResult(result Result) {
 	// 失败时不再将 size 加回 pendingSize，避免死循环
 	// 下次成交时会重新计算可 merge 的数量
 	if result.Err != nil {
-		logger.Warn("[merge] merge failed, discarding",
-			"size", result.Size,
-			"error", result.Err,
-		)
 		return
 	}
 

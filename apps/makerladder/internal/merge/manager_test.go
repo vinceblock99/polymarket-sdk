@@ -359,7 +359,7 @@ func TestManager_CalcProfit_Unprofitable(t *testing.T) {
 func TestManager_ExecuteMerge_NoSDK(t *testing.T) {
 	manager := createTestManager(50)
 
-	result := manager.executeMerge(context.Background(), 10)
+	result := manager.executeMerge(context.Background(), 10, false)
 
 	assert.Error(t, result.Err)
 	assert.Equal(t, ErrPolygonNotInitialized, result.Err)

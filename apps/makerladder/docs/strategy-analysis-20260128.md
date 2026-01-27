@@ -46,12 +46,12 @@
           ⚠️ 1 份成交丢失：Taker 单的 Trade MATCHED 在 HTTP 响应前到达，
              因 Taker 成交追踪问题（问题 6，当时未修复）导致成交信息丢失
 
-01:05:34  UP@0.26 成交 7份   → net=+8 (系统: 5+7-4=8)
-01:05:40  UP@0.22 成交 11份  → net=+19 (系统: 5+7+11-4=19)
-01:05:46  对冲单: DOWN@0.76 size=8 (progress=0.74)
-          ⚠️ 对冲数量 8 << 净敞口 19
-01:05:47  触发 Merge: requested=17, actual=4 (up=23, down=4, net=19)
-01:05:49  UP@0.18 成交 1+11+5=17份 → net=+36 (铺单全部成交，系统: 40-4=36)
+01:05:34  UP@0.26 成交 7份   → net=+8 (累计: UP=12, DOWN=4)
+01:05:40  UP@0.22 成交 11份  → net=+19 (累计: UP=23, DOWN=4)
+01:05:46  对冲单: DOWN size=8 (progress=0.74)
+          ⚠️ 对冲 size=8 << 实际净敞口 19 (position 追踪存在延迟)
+01:05:47  触发 Merge: requested=17, actual=4 (up_balance=23, down_balance=4)
+01:05:49  UP@0.18 成交 1+11+5=17份 → net=+36 (累计: UP=40, DOWN=4)
 
 01:06:16  对冲单扩展为 6 档: 0.66~0.76 各 6 份 (total=36)
 01:06:45  对冲刷新: 0.67~0.77 (progress=0.79)
@@ -140,15 +140,17 @@ maxPrice = max_total_cost - entryPrice
 
 **时间线对比**:
 
-| 时间 | 净敞口 | 对冲单数量 | 差距 |
-|------|--------|-----------|------|
-| 01:01:24 | 5 | 5 | 0 |
-| 01:05:46 | 23 | 8 | -15 |
-| 01:06:16 | 40 | 36 | -4 |
+| 时间 | 实际净敞口 | 对冲下单数量 | 差距 | 说明 |
+|------|-----------|-------------|------|------|
+| 01:01:24 | 5 | 5 | 0 | 正常 |
+| 01:05:46 | 19 (up=23, down=4) | 8 | -11 | position 追踪延迟 |
+| 01:06:16 | 36 (up=40, down=4) | 36 | 0 | 追上 |
 
-当铺单快速成交时，对冲单数量未能及时跟上净敞口变化。存在约 30-60 秒的延迟。
+当铺单快速成交时，对冲单数量未能及时跟上净敞口变化。
 
-**原因**: `hedge_retry_interval` 设置为 30 秒，期间净敞口可能已大幅变化。
+**原因**:
+1. `hedge_retry_interval` 设置为 30 秒，期间净敞口可能已大幅变化
+2. Position 追踪存在延迟，fill 事件处理与 balance 查询不同步
 
 ---
 
@@ -198,6 +200,44 @@ maxPrice = max_total_cost - entryPrice
 - 资金无法及时回收
 - 无法循环做市
 - 后续铺单资金可能不足
+
+---
+
+### 问题 4.1: Merge 阈值检查有误 (已修复)
+
+> **状态**: ✅ 已修复 (2026-01-28)
+
+**问题描述**:
+
+`QueueMerge` 使用 `pendingSize >= threshold` 判断是否触发 merge，但 `pendingSize` 是基于本地 position tracker 累计的，可能与实际链上余额不一致。
+
+**问题场景**:
+- `threshold = 15`
+- `pendingSize = 17` (基于本地 tracker) → 触发 merge
+- 但链上 `upBalance = 4`, `downBalance = 4`
+- `actualSize = 4` < threshold，仍然执行了 merge
+
+**日志佐证**:
+```
+01:05:47 [merge] starting requested_size=17 actual_size=4
+01:09:50 [merge] starting requested_size=24 actual_size=4
+```
+
+**修复方案** (`manager.go`):
+```go
+// executeMerge 中增加阈值检查
+actualSize := min(size, upSize, downSize)
+
+// 没有可 merge 的 token，跳过 (无论是否 force)
+if actualSize <= 0 {
+    return Result{Size: 0, Timestamp: time.Now()}
+}
+
+// 未达阈值，跳过 (force 模式除外，用于市场结束时清空)
+if !force && actualSize < m.mergeThreshold {
+    return Result{Size: 0, Timestamp: time.Now()}
+}
+```
 
 ---
 
@@ -315,10 +355,12 @@ func (t *FillTracker) RegisterTakerOrder(orderID string) {
 
 ```
 对冲成交:
-  DOWN 4份 @ ~0.59 = 2.36 USDC (假设)
+  DOWN 5份 @ ~0.59 = 2.95 USDC (实际成交)
+  ⚠️ 系统仅识别 4 份，1 份因 Taker 追踪问题丢失
 
 Merge 回收:
-  min(4 UP, 4 DOWN) = 4.00 USDC
+  min(40 UP, 4 DOWN识别) = 4 份配对 → 4.00 USDC
+  剩余 1 份 DOWN 未被追踪，无法 merge
 
 Panic Sell:
   36份 @ 0.003 = 0.108 USDC
@@ -328,8 +370,11 @@ Panic Sell:
 
 ```
 净亏损 = 铺单成本 + 对冲成本 - Merge回收 - PanicSell收入
-       = 8.80 + 2.36 - 4.00 - 0.108
-       ≈ 7.05 USDC
+       = 8.80 + 2.95 - 4.00 - 0.108
+       ≈ 7.64 USDC
+
+另有 1 份 DOWN 滞留账户 (成本 0.59 USDC)，
+若市场结果为 UP 涨，则额外损失 0.59 USDC，总计约 8.23 USDC
 ```
 
 ---
@@ -496,7 +541,8 @@ func shouldParticipate(market *Market) bool {
 | 对冲定价脱离市场 | 致命 | 单边行情时必现 | P0 |
 | 对冲数量响应慢 | 高 | 快速成交时出现 | P1 |
 | Progress 递增太慢 | 高 | 常见 | P1 |
-| Merge 频繁失败 | 中 | 约 50% 失败率 | P2 |
+| Merge 频繁失败 | - | - | 外部原因 (Polygon 网络) |
+| Merge 阈值检查有误 | - | - | ✅ 已修复 |
 | 缺乏风控机制 | 高 | - | P1 |
 | Taker 成交追踪 | - | - | ✅ 已修复 |
 | Panic Sell 价格过低 | 中 | 止损时出现 | P2 |
