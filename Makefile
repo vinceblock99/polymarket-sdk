@@ -40,7 +40,8 @@ LOG_DIR  ?= $(MAKERLADDER)/logs
 PID_FILE := $(LOG_DIR)/makerladder.pid
 
 # AWS 模式配置
-AWS_SECRET  ?= YOUR_AWS_SECRET
+AWS_SECRET  ?= polymarket-markerladder-qa
+AWS_REGION  ?= eu-west-2
 AWS_LOG_DIR ?= ./logs
 AWS_PID_FILE := $(AWS_LOG_DIR)/makerladder.pid
 
@@ -78,7 +79,7 @@ run-local: build
 # 后台运行（AWS 配置，日志在根目录 logs/）
 run-aws: build
 	@mkdir -p $(AWS_LOG_DIR)
-	@nohup $(BIN) -aws-secret=$(AWS_SECRET) -strategy=$(STRATEGY) -logDir=$(AWS_LOG_DIR) \
+	@AWS_REGION=$(AWS_REGION) nohup $(BIN) -aws-secret=$(AWS_SECRET) -strategy=$(STRATEGY) -logDir=$(AWS_LOG_DIR) \
 		> $(AWS_LOG_DIR)/nohup.out 2>&1 & echo $$! > $(AWS_PID_FILE)
 	@echo "Started PID: $$(cat $(AWS_PID_FILE)), logs: $(AWS_LOG_DIR)/nohup.out"
 
