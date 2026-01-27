@@ -217,6 +217,7 @@ func (e *Engine) onStateEnter(state State) {
 }
 
 // handleOpeningEnter 处理进入 Opening 状态
+// 负责首次铺单，补铺由 checkAndReplaceGrid 处理
 func (e *Engine) handleOpeningEnter() {
 	if e.opening == nil {
 		logger.Error("[engine] opening manager not initialized")
@@ -224,7 +225,7 @@ func (e *Engine) handleOpeningEnter() {
 		return
 	}
 
-	// 使用铺单锁防止与 checkAndReplaceGrid 并发重复铺单
+	// 使用铺单锁防止与 checkAndReplaceGrid 并发
 	e.gridPlaceMu.Lock()
 	defer e.gridPlaceMu.Unlock()
 
@@ -237,6 +238,7 @@ func (e *Engine) handleOpeningEnter() {
 		e.recordFailure("opening", err)
 		return
 	}
+	e.gridPlaceCount++
 	e.lastGridPlacedAt = time.Now()
 	e.recordSuccess()
 	e.addOrdersPlaced(placed)
@@ -320,7 +322,8 @@ func (e *Engine) handleMarketSwitch() {
 	e.marketWatcher.UpdateMarketID(ctx, e.getMarketInfo().MarketID)
 	e.orderMgr.Reset()
 	e.position.Reset()               // 重置仓位追踪器，清除旧市场数据
-	e.lastGridPlacedAt = time.Time{} // 重置铺单时间戳，允许新市场铺单
+	e.gridPlaceCount = 0             // 重置铺单计数，新市场从0开始
+	e.lastGridPlacedAt = time.Time{} // 重置铺单时间戳
 
 	// 重新订阅 WebSocket 到新市场
 	if e.tradeWatcher != nil {
@@ -376,10 +379,16 @@ func (e *Engine) checkAndHedge() {
 	}
 }
 
-// checkAndReplaceGrid 检查是否需要重新铺单
-// 在 openWindow 时间窗口内，当双侧网格单都已成交（净仓位=0 且无活跃网格单）时重新铺单
+// checkAndReplaceGrid 检查是否需要补铺网格单
+// 职责：在 openWindow 时间窗口内，当双侧网格单都已成交时重新铺单
+// 注意：首次铺单由 handleOpeningEnter 负责，本函数只负责补铺
 func (e *Engine) checkAndReplaceGrid() {
-	// 1. 时间窗口检查
+	// 1. 首次铺单检查：必须等 handleOpeningEnter 完成首次铺单后才能补铺
+	if e.gridPlaceCount == 0 {
+		return
+	}
+
+	// 2. 时间窗口检查
 	if e.marketWatcher == nil {
 		return
 	}
@@ -388,45 +397,44 @@ func (e *Engine) checkAndReplaceGrid() {
 		return
 	}
 	if time.Since(snapshot.Start) >= e.openWindow {
-		return // 已超出开盘窗口，后续所有调用都会在这里返回
+		return // 已超出开盘窗口
 	}
 
-	// 2. 状态检查
+	// 3. 状态检查
 	state := e.getState()
 	if state != StateOpening && state != StateRunning && state != StateHedging {
 		return
 	}
 
-	// 3. 净仓位检查
+	// 4. 净仓位检查：只有净仓位为0时才考虑补铺
 	if e.position.GetNetPosition() != 0 {
 		return
 	}
 
-	// 4. 活跃网格单检查
+	// 5. 活跃网格单检查：还有活跃订单时不补铺
 	gridOrders := e.orderMgr.ActiveOrdersByPurpose(order.PurposeGrid)
 	if len(gridOrders) > 0 {
 		return
 	}
 
-	// 5. opening 初始化检查
+	// 6. opening 初始化检查
 	if e.opening == nil {
 		return
 	}
 
-	// 6. 铺单去重: 使用互斥锁防止并发，检查时间间隔防止重复
-	// TryLock 避免阻塞，如果锁被占用说明正在铺单，直接返回
+	// 7. 铺单锁：TryLock 避免阻塞，如果锁被占用说明正在铺单
 	if !e.gridPlaceMu.TryLock() {
 		return
 	}
 	defer e.gridPlaceMu.Unlock()
 
-	// 距离上次铺单不足 30 秒，跳过 (防止刚铺完单又立即重铺)
+	// 8. 时间间隔检查：防止短时间内重复铺单
 	const minGridInterval = 30 * time.Second
 	if time.Since(e.lastGridPlacedAt) < minGridInterval {
 		return
 	}
 
-	// 双侧网格单都已成交，重新铺单
+	// 双侧网格单都已成交，补铺新网格
 	logger.Info("[engine] grid orders fully filled within open window, placing new grid")
 
 	ctx, cancel := context.WithTimeout(e.ctx, 30*time.Second)
@@ -438,6 +446,7 @@ func (e *Engine) checkAndReplaceGrid() {
 		e.recordFailure("replace_grid", err)
 		return
 	}
+	e.gridPlaceCount++
 	e.lastGridPlacedAt = time.Now()
 	e.recordSuccess()
 	e.addOrdersPlaced(placed)

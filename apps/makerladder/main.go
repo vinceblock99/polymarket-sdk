@@ -35,7 +35,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	return
 	// Initialize global logger, writing to apps/makerladder/logs
 	cleanup := logger.Init(cfg.Strategy.System.LogLevel, *logDir)
 	defer cleanup()

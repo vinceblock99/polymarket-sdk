@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -153,18 +154,11 @@ func (w *Watcher) Resubscribe(markets []string) error {
 	// 更新市场列表
 	w.markets = markets
 
-	// 使用 UserClient.Resubscribe 接口（内部关闭旧连接并创建新连接，channel 保持不变）
+	// 使用 UserClient.Resubscribe 接口
+	// 内部关闭旧 WSClient 并创建新 WSClient，但 UserManager 的 channel 保持不变
 	if w.userClient != nil {
 		if err := w.userClient.Resubscribe(markets); err != nil {
-			w.logger.Error("[watcher] resubscribe failed, falling back to reconnect",
-				"error", err,
-			)
-			// Fallback: 关闭旧 client 并创建新 client
-			w.userClient.Close()
-			w.userClient = nil
-			if err := w.connect(); err != nil {
-				return err
-			}
+			return fmt.Errorf("resubscribe failed: %w", err)
 		}
 	} else {
 		// 没有现有 client，创建新的
@@ -447,13 +441,11 @@ func (w *Watcher) reconnect() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	// 使用 UserClient.Resubscribe 接口重连（channel 保持不变）
+	// 使用 UserClient.Resubscribe 接口重连
+	// 内部关闭旧 WSClient 并创建新 WSClient，但 UserManager 的 channel 保持不变
 	if w.userClient != nil {
 		if err := w.userClient.Resubscribe(w.markets); err != nil {
-			// Resubscribe 失败，fallback 到创建新 client
-			w.userClient.Close()
-			w.userClient = nil
-			return w.connect()
+			return fmt.Errorf("reconnect failed: %w", err)
 		}
 		w.reconnectCount = 0
 		return nil

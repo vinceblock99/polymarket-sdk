@@ -103,9 +103,10 @@ type Engine struct {
 	marketMu   sync.RWMutex
 	marketInfo *types.MarketInfo
 
-	// 铺单去重 (防止并发重复铺单)
-	gridPlaceMu      sync.Mutex
-	lastGridPlacedAt time.Time
+	// 铺单控制
+	gridPlaceMu      sync.Mutex // 防止并发重复铺单
+	gridPlaceCount   int        // 当前市场的铺单次数（市场切换时重置）
+	lastGridPlacedAt time.Time  // 上次铺单时间
 }
 
 // NewEngine 创建引擎实例
