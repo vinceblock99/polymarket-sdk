@@ -120,6 +120,60 @@ func (t *FillTracker) SetOnOrderEvent(callback OrderEventCallback) {
 	t.onOrderEvent = callback
 }
 
+// RegisterTakerOrder 预注册订单 ID 并处理已存在的 pending trades
+//
+// 用于在下单后立即注册订单 ID，解决 Taker 成交没有 PLACEMENT 消息的问题。
+// 下单时无法确定订单最终是 Maker 还是 Taker，所以所有对冲单都预注册。
+//
+// 关键点：
+//   - Maker 订单：有 PLACEMENT 消息，预注册是多余但无害的
+//   - Taker 订单：没有 PLACEMENT 消息，必须通过预注册来识别
+//
+// 如果 Trade MATCHED 先于预注册到达，trade 会进入 pendingTrades。
+// 此函数会检查并处理这些 pending trades。
+func (t *FillTracker) RegisterTakerOrder(orderID string) {
+	if orderID == "" {
+		return
+	}
+
+	var pendingFills []Fill
+	var fillCallback FillCallback
+
+	func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+
+		// 已注册则跳过（pendingTrades 必定已处理）
+		if _, exists := t.orderFilled[orderID]; exists {
+			return
+		}
+
+		// 首次注册
+		t.orderFilled[orderID] = 0
+
+		// 检查并处理 pendingTrades（竞态场景：Trade MATCHED 先于此函数到达）
+		if pending, exists := t.pendingTrades[orderID]; exists {
+			t.logger.Info("[tracker] processing pending trades (race condition)",
+				"order_id", orderID, "count", len(pending))
+
+			fillCallback = t.onFill
+			for _, entry := range pending {
+				if fill := t.processPendingTakerTrade(entry.msg); fill != nil {
+					pendingFills = append(pendingFills, *fill)
+				}
+			}
+			delete(t.pendingTrades, orderID)
+		}
+	}()
+
+	// 在锁外执行回调
+	if fillCallback != nil {
+		for _, fill := range pendingFills {
+			fillCallback(fill)
+		}
+	}
+}
+
 // HandleOrderMessage 处理 Order 消息
 // 根据消息类型分发到对应处理函数
 func (t *FillTracker) HandleOrderMessage(msg *websocket.OrderMessage) {
@@ -323,7 +377,9 @@ func (t *FillTracker) handleOrderCancellation(msg *websocket.OrderMessage) {
 //   - TakerOrderID 在 orderFilled 中 → 我们是 Taker，Trade 数据准确
 //   - MakerOrders 中有我们的订单 → 我们是 Maker，忽略（等 Order UPDATE）
 //   - 已通过 Order UPDATE 处理 → 跳过
-//   - 订单未到达 → 暂存到 pendingTrades，等待 PLACEMENT
+//   - 订单未识别 → 暂存到 pendingTrades，等待 RegisterTakerOrder 或 PLACEMENT
+//
+// 注意：Taker 订单没有 PLACEMENT 消息，只能通过 RegisterTakerOrder 处理 pendingTrades
 func (t *FillTracker) handleTradeMatched(msg *websocket.TradeMessage) {
 	var fill *Fill
 	var fillCallback FillCallback

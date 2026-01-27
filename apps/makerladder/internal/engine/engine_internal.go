@@ -100,6 +100,14 @@ func (e *Engine) setMarketInfo(info *types.MarketInfo, funder string) {
 	e.hedge = strategy.NewHedgeManager(&e.cfg.Strategy.Hedge, &e.cfg.Strategy.Grid, info, e.orderMgr, e.position, e.sdk, e.hedgeRetry, e.closeWindow, funder)
 	e.endgame = strategy.NewEndGameHandler(&e.cfg.Strategy.EndGame, info, e.position, e.sdk, funder)
 
+	// 设置 Hedge 订单回调，预注册订单 ID 以处理 Taker 成交
+	// 此处设置是为切换市场准备：setMarketInfo 会创建新的 hedge 实例，
+	if e.tradeWatcher != nil && e.hedge != nil {
+		e.hedge.SetOnTakerOrder(func(orderID string) {
+			e.tradeWatcher.RegisterTakerOrder(orderID)
+		})
+	}
+
 	if e.mergeMgr != nil {
 		e.mergeMgr.UpdateMarketInfo(info)
 	}

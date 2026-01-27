@@ -31,7 +31,12 @@ type HedgeManager struct {
 	retryInterval time.Duration
 	closeWindow   time.Duration // 收盘窗口，用于计算有效对冲时间
 	lastHedgeAt   time.Time
+
+	// onTakerOrder 下单后的回调，用于预注册 Taker 订单 ID 到 FillTracker
+	// 解决 Trade MATCHED 先于 Order PLACEMENT 到达时无法识别订单的问题
+	onTakerOrder TakerOrderCallback
 }
+type TakerOrderCallback func(orderID string)
 
 func NewHedgeManager(
 	cfg *config.HedgeConfig,
@@ -55,6 +60,12 @@ func NewHedgeManager(
 		closeWindow:   closeWindow,
 		funder:        funder,
 	}
+}
+
+// SetOnTakerOrder 设置 Taker 订单回调
+// 用于在下单后立即预注册订单 ID 到 FillTracker
+func (m *HedgeManager) SetOnTakerOrder(callback TakerOrderCallback) {
+	m.onTakerOrder = callback
 }
 
 // CheckAndHedge evaluates net exposure and places hedge orders.
@@ -120,8 +131,16 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 	}
 
 	// 7. 下新对冲单
-	if _, err := m.orderMgr.CreateOrdersWithRetry(ctx, orders, order.PurposeHedge, 3); err != nil {
+	activeOrders, err := m.orderMgr.CreateOrdersWithRetry(ctx, orders, order.PurposeHedge, 3)
+	if err != nil {
 		return 0, err
+	}
+
+	// 预注册 Taker 订单 ID，避免 Trade MATCHED 先于 Order PLACEMENT 到达时无法识别
+	if m.onTakerOrder != nil {
+		for _, ao := range activeOrders {
+			m.onTakerOrder(ao.OrderID)
+		}
 	}
 
 	// 下单成功后输出每个对冲订单的详细信息

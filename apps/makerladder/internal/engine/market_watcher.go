@@ -33,8 +33,9 @@ type MarketWatcher struct {
 	marketID     string
 	pollInterval time.Duration
 
-	mu       sync.RWMutex
-	snapshot MarketSnapshot
+	mu        sync.RWMutex
+	snapshot  MarketSnapshot
+	lastError bool // 上次刷新是否有错误，用于恢复日志
 }
 
 // NewMarketWatcher 创建市场监控器
@@ -110,13 +111,24 @@ func (w *MarketWatcher) refresh(ctx context.Context) {
 	}
 
 	if err != nil {
-		w.updateSnapshot(MarketSnapshot{
+		w.mu.Lock()
+		w.snapshot = MarketSnapshot{
 			MarketID:  currentID,
 			UpdatedAt: time.Now().UTC(),
 			Err:       err,
-		})
+		}
+		w.lastError = true
+		w.mu.Unlock()
 		logger.Warn("[market_watcher] fetch failed", "market_id", currentID, "error", err)
 		return
+	}
+
+	// 检查是否从错误状态恢复
+	w.mu.RLock()
+	wasError := w.lastError
+	w.mu.RUnlock()
+	if wasError {
+		logger.Info("[market_watcher] recovered from error", "market_id", currentID)
 	}
 
 	start, startErr := market.GetStartTime()
@@ -139,7 +151,8 @@ func (w *MarketWatcher) refresh(ctx context.Context) {
 		parseErr = errors.Join(parseErrs...)
 	}
 
-	w.updateSnapshot(MarketSnapshot{
+	w.mu.Lock()
+	w.snapshot = MarketSnapshot{
 		MarketID:        currentID,
 		Start:           start,
 		End:             end,
@@ -147,12 +160,7 @@ func (w *MarketWatcher) refresh(ctx context.Context) {
 		Active:          market.Active,
 		UpdatedAt:       time.Now().UTC(),
 		Err:             parseErr,
-	})
-}
-
-// updateSnapshot 更新快照
-func (w *MarketWatcher) updateSnapshot(snapshot MarketSnapshot) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.snapshot = snapshot
+	}
+	w.lastError = false
+	w.mu.Unlock()
 }

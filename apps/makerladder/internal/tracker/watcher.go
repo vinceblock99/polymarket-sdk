@@ -460,6 +460,15 @@ func (w *Watcher) ResetTracker() {
 	w.tracker.Reset()
 }
 
+// RegisterTakerOrder 预注册订单 ID 并处理已存在的 pending trades
+//
+// 背景：Taker 订单没有 PLACEMENT 消息，只有 Trade MATCHED。
+// 问题：Trade MATCHED 可能在 HTTP 响应返回前到达（网络竞态），此时 orderID 未注册。
+// 解决：下单后立即预注册 orderID，同时处理可能已进入 pendingTrades 的成交。
+func (w *Watcher) RegisterTakerOrder(orderID string) {
+	w.tracker.RegisterTakerOrder(orderID)
+}
+
 // ClearTokenOutcomes 清理 token 映射
 func (w *Watcher) ClearTokenOutcomes() {
 	w.tracker.ClearTokenOutcomes()

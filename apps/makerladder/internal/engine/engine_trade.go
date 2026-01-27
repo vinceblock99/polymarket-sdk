@@ -55,6 +55,14 @@ func (e *Engine) initTradeWatcher() error {
 		// 不返回错误，允许后台继续尝试连接
 	}
 
+	// 设置 Hedge 订单回调，预注册订单 ID 以处理 Taker 成交
+	// 此处设置是为首次启动准备（此时 hedge 已存在）。
+	if e.hedge != nil {
+		e.hedge.SetOnTakerOrder(func(orderID string) {
+			e.tradeWatcher.RegisterTakerOrder(orderID)
+		})
+	}
+
 	logger.Info("[engine] trade watcher initialized", "markets", markets)
 	return nil
 }

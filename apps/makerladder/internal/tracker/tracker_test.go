@@ -353,6 +353,59 @@ func TestFillTracker_PendingTrade(t *testing.T) {
 	assert.Equal(t, int64(25), receivedFill.Size)
 }
 
+func TestFillTracker_RegisterTakerOrder_ProcessesPendingTrades(t *testing.T) {
+	// 测试：Taker 订单场景 - Trade MATCHED 先于 RegisterTakerOrder 到达
+	// Taker 订单没有 PLACEMENT 消息，只能通过 RegisterTakerOrder 处理 pendingTrades
+	tracker := NewFillTracker(nil)
+	defer tracker.Stop()
+
+	upTokenID := "token-up-123"
+	tracker.SetTokenOutcomes(upTokenID, "token-down-456")
+
+	var receivedFill *Fill
+	tracker.SetOnFill(func(fill Fill) {
+		receivedFill = &fill
+	})
+
+	orderID := "taker-order-001"
+
+	// 1. 先收到 Trade MATCHED（Taker 订单还没注册）
+	tracker.HandleTradeMessage(&websocket.TradeMessage{
+		ID:           "trade-taker-001",
+		Status:       websocket.TradeStatusMatched,
+		TakerOrderID: orderID,
+		AssetID:      upTokenID,
+		Side:         websocket.SideBuy,
+		Price:        "0.50",
+		Size:         "30",
+	})
+
+	// 此时还没有 Fill（订单未注册）
+	assert.Nil(t, receivedFill, "订单未注册时不应该触发 Fill")
+
+	// 验证 Trade 进入了 pendingTrades
+	tracker.mu.Lock()
+	_, hasPending := tracker.pendingTrades[orderID]
+	tracker.mu.Unlock()
+	assert.True(t, hasPending, "Trade 应该进入 pendingTrades")
+
+	// 2. 调用 RegisterTakerOrder（模拟 API 返回后注册）
+	// 对于 Taker 订单，不会有 PLACEMENT 消息，只能通过这个方法处理 pendingTrades
+	tracker.RegisterTakerOrder(orderID)
+
+	// 现在应该处理待处理的 Trade
+	assert.NotNil(t, receivedFill, "RegisterTakerOrder 后应该处理待处理的 Trade")
+	assert.Equal(t, orderID, receivedFill.OrderID)
+	assert.Equal(t, int64(30), receivedFill.Size)
+	assert.Equal(t, "UP", receivedFill.Outcome)
+
+	// 验证 pendingTrades 已清理
+	tracker.mu.Lock()
+	_, stillPending := tracker.pendingTrades[orderID]
+	tracker.mu.Unlock()
+	assert.False(t, stillPending, "pendingTrades 应该被清理")
+}
+
 func TestFillTracker_MinedCallback(t *testing.T) {
 	tracker := NewFillTracker(nil)
 	defer tracker.Stop()

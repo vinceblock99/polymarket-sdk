@@ -221,7 +221,7 @@ func (c *RelayerClient) executeGaslessTransaction(to common.Address, data []byte
 	}
 
 	// Poll relayer until mined/confirmed
-	finalTx, err := c.pollRelayerTransaction(relayResponse.TransactionID, 100, 2*time.Second)
+	finalTx, err := c.pollRelayerTransaction(relayResponse.TransactionID, 10, 2*time.Second)
 	if err != nil {
 		return nil, err
 	}

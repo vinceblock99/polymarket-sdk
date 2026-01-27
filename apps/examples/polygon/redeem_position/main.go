@@ -16,7 +16,7 @@ import (
 
 const (
 	// TODO: set the market slug you want to redeem
-	MarketSlug = "btc-updown-15m-1769433300"
+	MarketSlug = "btc-updown-15m-1769534100"
 )
 
 func main() {
