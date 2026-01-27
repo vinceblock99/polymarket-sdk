@@ -42,15 +42,16 @@
 01:01:24  对冲单: DOWN@0.59 size=5 (progress=0.27) [Taker 单]
 01:01:30  状态: HEDGING → RUNNING
 01:01:45  对冲刷新: "matched orders can't be canceled" → 说明 Taker 单已成交
-          净敞口从 5 → 1 (成交 4 份 DOWN)
-          ℹ️ Taker 单无 fill 事件，只能从 cancel 失败推断成交
+          实际成交 5 份 DOWN，但系统仅识别到 4 份 (净敞口 5 → 1)
+          ⚠️ 1 份成交丢失：Taker 单的 Trade MATCHED 在 HTTP 响应前到达，
+             因 Taker 成交追踪问题（问题 6，当时未修复）导致成交信息丢失
 
-01:05:34  UP@0.26 成交 7份   → net=+12
-01:05:40  UP@0.22 成交 11份  → net=+23
+01:05:34  UP@0.26 成交 7份   → net=+8 (系统: 5+7-4=8)
+01:05:40  UP@0.22 成交 11份  → net=+19 (系统: 5+7+11-4=19)
 01:05:46  对冲单: DOWN@0.76 size=8 (progress=0.74)
-          ⚠️ 对冲数量 8 << 净敞口 23
-01:05:47  触发 Merge: requested=17, actual=4 (up=23, down=4)
-01:05:49  UP@0.18 成交 1+11+5=17份 → net=+40 (铺单全部成交)
+          ⚠️ 对冲数量 8 << 净敞口 19
+01:05:47  触发 Merge: requested=17, actual=4 (up=23, down=4, net=19)
+01:05:49  UP@0.18 成交 1+11+5=17份 → net=+36 (铺单全部成交，系统: 40-4=36)
 
 01:06:16  对冲单扩展为 6 档: 0.66~0.76 各 6 份 (total=36)
 01:06:45  对冲刷新: 0.67~0.77 (progress=0.79)
@@ -174,7 +175,10 @@ maxPrice = max_total_cost - entryPrice
 
 ---
 
-### 问题 4: Merge 操作频繁失败
+### 问题 4: Merge 操作频繁失败 (外部原因)
+
+> **说明**: 此问题由 Polygon 网络故障引起，非服务端问题。
+> 分析期间 Polygon 正在进行维护/修复，导致 relayer 交易超时和状态异常。
 
 **失败记录统计**:
 
@@ -187,6 +191,8 @@ maxPrice = max_total_cost - entryPrice
 | 01:22:55 | STATE_FAILED | 20 份未能 merge |
 | 01:26:58 | relayer transaction timeout | 20 份未能 merge |
 | 01:27:05 | STATE_FAILED | 20 份未能 merge |
+
+**根因**: Polygon 网络当时存在 issue，relayer 无法正常提交交易。
 
 **影响**:
 - 资金无法及时回收

@@ -149,7 +149,7 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 	}
 
 	m.lastHedgeAt = time.Now()
-	logger.Info("[hedge] orders placed", "outcome", outcome, "total_size", hedgeSize, "count", len(orders), "progress", fmt.Sprintf("%.2f", progress))
+	logger.Info("[hedge] orders placed", "outcome", outcome, "net", net, "hedge_size", hedgeSize, "level", len(orders), "progress", fmt.Sprintf("%.2f", progress))
 	return len(orders), nil
 }
 
