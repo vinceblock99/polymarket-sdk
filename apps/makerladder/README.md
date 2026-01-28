@@ -330,7 +330,8 @@ WebSocket Trade Event → handleFill() → isGridFill? → checkAndHedge()
 
 #### 对冲触发时机
 1. **Grid 成交触发**: Grid 铺单成交后立即调用 `checkAndHedge()`
-2. **定时兜底触发**: 每 `hedge_retry_interval` 在 Opening/Running 状态下检查一次
+2. **定时兜底触发**: 每 `hedge_retry_interval` 在 Running 状态下检查一次
+3. **无节流**: 每次触发都即时撤旧下新，确保对冲单反映最新净敞口
 
 #### 断连处理
 - WebSocket 断开后自动重连（指数退避）

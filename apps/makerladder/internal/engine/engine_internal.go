@@ -97,7 +97,7 @@ func (e *Engine) setMarketInfo(info *types.MarketInfo, funder string) {
 	e.statsMu.Unlock()
 
 	e.opening = strategy.NewOpeningManager(&e.cfg.Strategy.Grid, info, e.orderMgr, e.sdk, e.gridWindow, funder)
-	e.hedge = strategy.NewHedgeManager(&e.cfg.Strategy.Hedge, &e.cfg.Strategy.Grid, info, e.orderMgr, e.position, e.sdk, e.hedgeRetry, e.closeWindow, funder)
+	e.hedge = strategy.NewHedgeManager(&e.cfg.Strategy.Hedge, &e.cfg.Strategy.Grid, info, e.orderMgr, e.position, e.sdk, e.closeWindow, funder)
 	e.endgame = strategy.NewEndGameHandler(&e.cfg.Strategy.EndGame, info, e.position, e.sdk, funder)
 
 	// 设置 Hedge 订单回调，预注册订单 ID 以处理 Taker 成交

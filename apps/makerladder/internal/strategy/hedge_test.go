@@ -456,32 +456,6 @@ func TestHedgeOrdersTotalSizeConsistency(t *testing.T) {
 	}
 }
 
-func TestHedgeThrottleLogic(t *testing.T) {
-	retryInterval := 60 * time.Second
-
-	tests := []struct {
-		name           string
-		hasHedge       bool
-		timeSinceLast  time.Duration
-		shouldThrottle bool
-	}{
-		{"无对冲单，不节流", false, 30 * time.Second, false},
-		{"有对冲单，未到重试间隔，节流", true, 30 * time.Second, true},
-		{"有对冲单，已到重试间隔，不节流", true, 90 * time.Second, false},
-		{"有对冲单，刚好到达重试间隔边界，不节流", true, 60 * time.Second, false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			shouldThrottle := tt.hasHedge && tt.timeSinceLast < retryInterval
-
-			if shouldThrottle != tt.shouldThrottle {
-				t.Errorf("shouldThrottle = %v, want %v", shouldThrottle, tt.shouldThrottle)
-			}
-		})
-	}
-}
-
 // ============================================================================
 // Test: 综合场景 - 不同剩余时间的对冲订单
 // ============================================================================

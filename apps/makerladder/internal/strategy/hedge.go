@@ -28,9 +28,7 @@ type HedgeManager struct {
 	sdk      *polymarket.SDK
 	funder   string
 
-	retryInterval time.Duration
-	closeWindow   time.Duration // 收盘窗口，用于计算有效对冲时间
-	lastHedgeAt   time.Time
+	closeWindow time.Duration // 收盘窗口，用于计算有效对冲时间
 
 	// onTakerOrder 下单后的回调，用于预注册 Taker 订单 ID 到 FillTracker
 	// 解决 Trade MATCHED 先于 Order PLACEMENT 到达时无法识别订单的问题
@@ -45,20 +43,18 @@ func NewHedgeManager(
 	orderMgr *order.Manager,
 	position *position.Tracker,
 	sdk *polymarket.SDK,
-	retryInterval time.Duration,
 	closeWindow time.Duration,
 	funder string,
 ) *HedgeManager {
 	return &HedgeManager{
-		cfg:           cfg,
-		gridCfg:       gridCfg,
-		market:        market,
-		orderMgr:      orderMgr,
-		position:      position,
-		sdk:           sdk,
-		retryInterval: retryInterval,
-		closeWindow:   closeWindow,
-		funder:        funder,
+		cfg:         cfg,
+		gridCfg:     gridCfg,
+		market:      market,
+		orderMgr:    orderMgr,
+		position:    position,
+		sdk:         sdk,
+		closeWindow: closeWindow,
+		funder:      funder,
 	}
 }
 
@@ -71,17 +67,16 @@ func (m *HedgeManager) SetOnTakerOrder(callback TakerOrderCallback) {
 // CheckAndHedge evaluates net exposure and places hedge orders.
 //
 // 触发时机:
-//   - 固定时间间隔 (hedge_retry_interval)
-//   - 铺单成交后立即触发
+//   - Grid 铺单成交后立即触发
+//   - hedgeTicker 定时兜底触发
 //
 // 流程:
 //  1. 检查净仓位，无敞口则跳过
-//  2. 节流检查，避免频繁下单 (已有对冲单且未到重试间隔)
-//  3. 计算对冲参数: 方向、均价、数量
-//  4. 计算 maxPrice = MaxTotalCost - entryPrice(已持有头寸的平均成本价)
-//  5. 生成对冲订单 (价格随 progress 递增)
-//  6. 撤销旧对冲单 (保留双侧网格单)
-//  7. 下新对冲单
+//  2. 计算对冲参数: 方向、均价、数量
+//  3. 计算 maxPrice = MaxTotalCost - entryPrice(已持有头寸的平均成本价)
+//  4. 生成对冲订单 (价格随 progress 递增)
+//  5. 撤销旧对冲单 (保留双侧网格单)
+//  6. 下新对冲单
 func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.Duration) (int, error) {
 	// 1. 净仓=0 无需对冲
 	net := m.position.GetNetPosition()
@@ -89,13 +84,7 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 		return 0, nil
 	}
 
-	// 2. 节流: 已有对冲单且未到重试间隔
-	hasHedge := m.hasActiveHedge()
-	if hasHedge && time.Since(m.lastHedgeAt) < m.retryInterval {
-		return 0, nil
-	}
-
-	// 3. 计算对冲参数
+	// 2. 计算对冲参数
 	// net>0 (多UP) → 买DOWN, entryPrice=UP均价
 	// net<0 (多DOWN) → 买UP, entryPrice=DOWN均价
 	hedgeTokenID, outcome, entryPrice, hedgeSize := m.hedgeParams(net)
@@ -124,7 +113,7 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 	// 保留双侧网格单：
 	//   - 成交侧网格单继续挂单等待成交
 	//   - 对冲侧网格单也保留，防止价格快速下跌时吃不到低价铺单
-	if hasHedge {
+	if m.hasActiveHedge() {
 		if err := m.cancelAllHedgeOrders(ctx); err != nil {
 			return 0, fmt.Errorf("cancel hedge orders failed: %w", err)
 		}
@@ -148,7 +137,6 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 		logger.Info("[hedge] order placed", "outcome", outcome, "side", req.Side, "price", req.Price.String(), "size", req.Size)
 	}
 
-	m.lastHedgeAt = time.Now()
 	logger.Info("[hedge] orders placed",
 		"outcome", outcome,
 		"net", net,

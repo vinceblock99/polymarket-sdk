@@ -111,7 +111,7 @@
 | 优先级 | 问题 | 严重程度 | 状态 |
 |--------|------|---------|------|
 | **P0** | 对冲定价策略在单边行情中失效 | 致命 | ❌ 待解决 |
-| **P0** | 对冲单数量响应迟缓 | 致命 | ⚠️ 部分解决 (API缓存已优化) |
+| **P0** | 对冲单数量响应迟缓 | 致命 | ✅ 已解决 |
 | **P1** | 缺乏动态风控机制 | 高 | ❌ 待解决 |
 | **P1** | Progress 递增算法过于保守 | 高 | ❌ 待解决 |
 | **P2** | Panic Sell 价格过低 | 中 | ❌ 待解决 |
@@ -232,16 +232,9 @@ func (m *HedgeManager) CheckAndHedge(...) {
 
 **已优化 (2026-01-28)**: 将 `GetTickSize`、`GetFeeRateBps` 缓存到 MarketInfo（`NegRisk` 已从 Gamma API 解析），引擎启动时一次性获取，订单创建时直接使用缓存值。现在下单只需 1 个 `CreateOrders` 请求。
 
-**根因 3: 节流机制阻止快速响应**
+**根因 3: 节流机制阻止快速响应** ✅ 已修复
 
-```go
-// hedge.go:93-96
-if hasHedge && time.Since(m.lastHedgeAt) < m.retryInterval {
-    return 0, nil  // 30 秒内有活跃对冲单，跳过
-}
-```
-
-即使 hedgeTicker 触发了 `checkAndHedge`，如果距上次下单不到 30 秒且有活跃对冲单，也会被跳过。
+已移除 `retryInterval` 节流机制。每次 Grid fill 或 hedgeTicker 触发 `checkAndHedge` 时都即时执行撤旧下新，不再跳过。hedgeTicker 的间隔本身就是天然节流，无需额外限制。
 
 **三个根因的叠加效果**:
 
@@ -571,8 +564,10 @@ func shouldParticipate(market *Market) bool {
 
 **下一步优先事项**:
 1. **P0** - 解决对冲定价脱离市场问题 (需要盘口数据订阅)
-2. **P0** - 解决对冲数量响应迟缓 (剩余: fill 触发即时对冲刷新 + 下单前重读 net)
-   - ✅ 已完成: API 缓存优化 (消除 3 个 HTTP 请求延迟)
+2. ~~**P0** - 解决对冲数量响应迟缓~~ ✅ 已全部解决
+   - ✅ API 缓存优化 (消除 3 个 HTTP 请求延迟)
+   - ✅ Grid fill 直接触发 checkAndHedge (去掉 HEDGING 独立状态)
+   - ✅ 移除节流机制 (retryInterval + lastHedgeAt)，每次触发都即时撤旧下新
 3. **P1** - 增加动态风控机制 (净敞口限制、紧急对冲模式)
 4. **P1** - 优化 Progress 算法 (结合净敞口大小)
 5. **P2** - 优化 Panic Sell 定价
