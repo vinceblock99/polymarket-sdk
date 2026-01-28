@@ -121,22 +121,20 @@ func (h *EndGameHandler) sellPositionWithRetry(ctx context.Context, tokenID stri
 
 // sellPosition 卖出仓位 (单次)
 func (h *EndGameHandler) sellPosition(ctx context.Context, tokenID string, size int64, current decimal.Decimal) error {
-	tick, err := h.sdk.Trading.GetTickSize(ctx, tokenID)
-	if err != nil {
-		return fmt.Errorf("get tick size: %w", err)
+	if !h.market.OrderParamsCached {
+		return fmt.Errorf("order params not cached, market not properly initialized")
 	}
-	feeRate, err := h.sdk.Trading.GetFeeRateBps(ctx, tokenID)
-	if err != nil {
-		return fmt.Errorf("get fee rate: %w", err)
-	}
-	negRisk, err := h.sdk.Trading.GetNegRisk(ctx, tokenID)
-	if err != nil {
-		return fmt.Errorf("get neg risk: %w", err)
+
+	var tickSize decimal.Decimal
+	if tokenID == h.market.UpTokenID {
+		tickSize = h.market.UpTickSize
+	} else {
+		tickSize = h.market.DownTickSize
 	}
 
 	// 使用当前价格，确保至少为最小 tick
-	price := tick.TickSize
-	if current.GreaterThan(tick.TickSize) {
+	price := tickSize
+	if current.GreaterThan(tickSize) {
 		price = current
 	}
 
@@ -146,15 +144,15 @@ func (h *EndGameHandler) sellPosition(ctx context.Context, tokenID string, size 
 		Price:      price,
 		Size:       decimal.NewFromInt(size),
 		Type:       trading.OrderTypeFAK, // Fill-and-Kill: 立即成交或取消
-		FeeRateBps: feeRate,
+		FeeRateBps: h.market.FeeRateBps,
 		PostOnly:   false,
-		IsNegRisk:  negRisk,
-		TickSize:   tick.TickSize,
+		IsNegRisk:  h.market.NegRisk,
+		TickSize:   tickSize,
 	}
 	if h.funder != "" {
 		req.Funder = h.funder
 	}
-	_, err = h.sdk.Trading.CreateOrder(ctx, req)
+	_, err := h.sdk.Trading.CreateOrder(ctx, req)
 	return err
 }
 

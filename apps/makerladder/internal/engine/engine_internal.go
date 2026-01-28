@@ -120,6 +120,50 @@ func (e *Engine) getMarketInfo() *types.MarketInfo {
 	return e.marketInfo
 }
 
+// cacheOrderParams 缓存订单参数 (tickSize, feeRate)
+//
+// 这些参数只和市场有关，不会改变，因此可以在市场初始化时缓存
+// 避免每次下单都发起 HTTP 请求
+// 注意: NegRisk 已在 MarketInfoFromMarket 中设置，无需额外获取
+func (e *Engine) cacheOrderParams(ctx context.Context, info *types.MarketInfo) error {
+	if info == nil || e.sdk == nil {
+		return nil
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	// 获取 UP token tick size
+	upTick, err := e.sdk.Trading.GetTickSize(reqCtx, info.UpTokenID)
+	if err != nil {
+		return fmt.Errorf("get up tick size: %w", err)
+	}
+	info.UpTickSize = upTick.TickSize
+
+	// 获取 DOWN token tick size
+	downTick, err := e.sdk.Trading.GetTickSize(reqCtx, info.DownTokenID)
+	if err != nil {
+		return fmt.Errorf("get down tick size: %w", err)
+	}
+	info.DownTickSize = downTick.TickSize
+
+	// FeeRate 对 UP/DOWN 相同，只需查询一次
+	feeRate, err := e.sdk.Trading.GetFeeRateBps(reqCtx, info.UpTokenID)
+	if err != nil {
+		return fmt.Errorf("get fee rate: %w", err)
+	}
+	info.FeeRateBps = feeRate
+
+	info.OrderParamsCached = true
+	logger.Info("[engine] order params cached",
+		"up_tick", info.UpTickSize.String(),
+		"down_tick", info.DownTickSize.String(),
+		"fee_rate_bps", info.FeeRateBps,
+		"neg_risk", info.NegRisk,
+	)
+	return nil
+}
+
 // ============================================================================
 // 状态管理
 // ============================================================================

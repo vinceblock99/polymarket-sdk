@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/polymarket/go-sdk/internal/market"
+	"github.com/shopspring/decimal"
 )
 
 // ============================================================================
@@ -39,6 +40,22 @@ type MarketInfo struct {
 
 	// End 市场结束时间
 	End time.Time
+
+	// ============================================================================
+	// 订单参数缓存 (市场初始化时查询一次，避免每次下单都 HTTP 请求)
+	// ============================================================================
+
+	// UpTickSize UP token 价格最小变动单位
+	UpTickSize decimal.Decimal
+
+	// DownTickSize DOWN token 价格最小变动单位
+	DownTickSize decimal.Decimal
+
+	// FeeRateBps 手续费率（基点）
+	FeeRateBps int
+
+	// OrderParamsCached 订单参数是否已缓存
+	OrderParamsCached bool
 }
 
 // MarketInfoFromMarket 从 market.Market 创建 MarketInfo

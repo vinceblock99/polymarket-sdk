@@ -227,24 +227,22 @@ func (m *HedgeManager) cancelAllHedgeOrders(ctx context.Context) error {
 }
 
 // enrichOrderParams 填充订单参数 (tickSize, feeRate, negRisk, funder)
-func (m *HedgeManager) enrichOrderParams(ctx context.Context, orders []*trading.CreateOrderRequest, tokenID string) error {
-	tick, err := m.sdk.Trading.GetTickSize(ctx, tokenID)
-	if err != nil {
-		return fmt.Errorf("get tick size: %w", err)
+func (m *HedgeManager) enrichOrderParams(_ context.Context, orders []*trading.CreateOrderRequest, tokenID string) error {
+	if !m.market.OrderParamsCached {
+		return fmt.Errorf("order params not cached, market not properly initialized")
 	}
-	feeRate, err := m.sdk.Trading.GetFeeRateBps(ctx, tokenID)
-	if err != nil {
-		return fmt.Errorf("get fee rate: %w", err)
-	}
-	negRisk, err := m.sdk.Trading.GetNegRisk(ctx, tokenID)
-	if err != nil {
-		return fmt.Errorf("get neg risk: %w", err)
+
+	var tickSize decimal.Decimal
+	if tokenID == m.market.UpTokenID {
+		tickSize = m.market.UpTickSize
+	} else {
+		tickSize = m.market.DownTickSize
 	}
 
 	for _, req := range orders {
-		req.FeeRateBps = feeRate
-		req.TickSize = tick.TickSize
-		req.IsNegRisk = negRisk
+		req.FeeRateBps = m.market.FeeRateBps
+		req.TickSize = tickSize
+		req.IsNegRisk = m.market.NegRisk
 		if m.funder != "" {
 			req.Funder = m.funder
 		}

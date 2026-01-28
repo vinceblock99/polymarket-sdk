@@ -3,6 +3,7 @@
 > **分析日期**: 2026-01-28
 > **数据来源**: `logs/info.log`, `logs/ws.log`
 > **分析周期**: 2026-01-27 23:52 ~ 2026-01-28 01:29
+> **最后更新**: 2026-01-28
 
 ---
 
@@ -105,9 +106,28 @@
 
 ---
 
-## 3. 核心问题分析
+## 3. 问题总览
 
-### 问题 1: 对冲定价策略在单边行情中失效 (致命)
+| 优先级 | 问题 | 严重程度 | 状态 |
+|--------|------|---------|------|
+| **P0** | 对冲定价策略在单边行情中失效 | 致命 | ❌ 待解决 |
+| **P0** | 对冲单数量响应迟缓 | 致命 | ⚠️ 部分解决 (API缓存已优化) |
+| **P1** | 缺乏动态风控机制 | 高 | ❌ 待解决 |
+| **P1** | Progress 递增算法过于保守 | 高 | ❌ 待解决 |
+| **P2** | Panic Sell 价格过低 | 中 | ❌ 待解决 |
+| - | Merge 操作频繁失败 | - | ⚡ 外部原因 (Polygon 网络) |
+| - | Merge 阈值检查有误 | - | ✅ 已修复 |
+| - | Merge QueueMerge 竞态条件 | - | ✅ 已修复 |
+| - | Merge 市场切换残留请求 | - | ✅ 已修复 |
+| - | Taker 成交追踪 | - | ✅ 已修复 |
+| - | 日志冗余与缺失 | - | ✅ 已修复 |
+| - | 订单参数缓存优化 | - | ✅ 已修复 |
+
+---
+
+## 4. 待解决问题
+
+### P0: 对冲定价策略在单边行情中失效 (致命)
 
 **现象**: 市场 2 中，对冲单从 0.59 逐步提价到 0.79，持续 12 分钟仍未成交。
 
@@ -134,27 +154,170 @@ maxPrice = max_total_cost - entryPrice
 | 对冲侧有流动性 | 对冲侧无卖单 |
 | 价格会回落到对冲区间 | 价格持续单边运行 |
 
+**改进建议**:
+
+方案 A - 动态调整对冲策略:
+```go
+// 当检测到以下情况时，切换为激进模式:
+// 1. 铺单成交速度 > 阈值
+// 2. 对冲单 > 2 分钟未成交
+// 3. 净敞口 > 总铺单量的 50%
+
+if 激进模式 {
+    // 方案 A: 直接 Taker 买入对冲
+    placeTakerOrder(DOWN, askPrice * 1.01, netPosition)
+
+    // 方案 B: 挂单价格直接使用 maxPrice
+    placeMakerOrder(DOWN, maxPrice, netPosition)
+}
+```
+
+方案 B - 基于盘口定价:
+```go
+// 对冲价格应参考实时盘口
+marketAsk := getMarketAskPrice(DOWN)
+theoreticalPrice := maxPrice * (0.6 + 0.4 * progress)
+
+// 取较高者
+hedgePrice := max(theoreticalPrice, marketAsk * 1.02)
+```
+
 ---
 
-### 问题 2: 对冲单数量响应迟缓
+### P0: 对冲单数量响应迟缓 (致命)
+
+**现象**: 铺单快速成交时，对冲数量严重滞后于实际净敞口。
 
 **时间线对比**:
 
 | 时间 | 实际净敞口 | 对冲下单数量 | 差距 | 说明 |
 |------|-----------|-------------|------|------|
 | 01:01:24 | 5 | 5 | 0 | 正常 |
-| 01:05:46 | 19 (up=23, down=4) | 8 | -11 | position 追踪延迟 |
-| 01:06:16 | 36 (up=40, down=4) | 36 | 0 | 追上 |
+| 01:05:46 | 19 (up=23, down=4) | 8 | **-11** | 快照过时 |
+| 01:06:16 | 36 (up=40, down=4) | 36 | 0 | 30秒后追上 |
 
-当铺单快速成交时，对冲单数量未能及时跟上净敞口变化。
+**根因分析**:
 
-**原因**:
-1. `hedge_retry_interval` 设置为 30 秒，期间净敞口可能已大幅变化
-2. Position 追踪存在延迟，fill 事件处理与 balance 查询不同步
+根本原因**不是** position 追踪延迟（position 更新是实时的），而是对冲触发机制的缺陷：
+
+**根因 1: HEDGING 状态下 fill 不重新触发对冲**
+
+```
+01:05:34  handleFill(UP, 7) → net=8
+            ↓
+          checkStateTransition → RUNNING → HEDGING
+            ↓
+          go checkAndHedge()   ← 异步启动，读取 net=8
+
+01:05:40  handleFill(UP, 11) → net=19
+            ↓
+          checkStateTransition → 已经是 HEDGING，状态不变
+            ↓
+          ❌ 不会重新触发 checkAndHedge
+```
+
+`handleFill` 只触发 `checkStateTransition`，如果已经在 HEDGING 状态且 net != 0，不会重新调用 `checkAndHedge`。新 fill 必须等待 hedgeTicker (30秒) 才能刷新对冲单。
+
+**根因 2: checkAndHedge 快照在 API 调用期间过时** ✅ 已优化
+
+```go
+func (m *HedgeManager) CheckAndHedge(...) {
+    net := m.position.GetNetPosition()  // ← 读取 net=8
+    // ... enrichOrderParams: 3 个 HTTP 请求，耗时 ~12 秒 ...
+    // 期间新 fill 将 net 改为 19，但对冲单用的还是 net=8
+}
+```
+
+从读取 net 到下单完成需要 `GetTickSize` + `GetFeeRate` + `GetNegRisk` + `CreateOrders` 共 4 个 HTTP 请求，耗时约 6~12 秒。期间新 fill 改变了 net，但对冲单用的是旧值。
+
+**已优化 (2026-01-28)**: 将 `GetTickSize`、`GetFeeRateBps` 缓存到 MarketInfo（`NegRisk` 已从 Gamma API 解析），引擎启动时一次性获取，订单创建时直接使用缓存值。现在下单只需 1 个 `CreateOrders` 请求。
+
+**根因 3: 节流机制阻止快速响应**
+
+```go
+// hedge.go:93-96
+if hasHedge && time.Since(m.lastHedgeAt) < m.retryInterval {
+    return 0, nil  // 30 秒内有活跃对冲单，跳过
+}
+```
+
+即使 hedgeTicker 触发了 `checkAndHedge`，如果距上次下单不到 30 秒且有活跃对冲单，也会被跳过。
+
+**三个根因的叠加效果**:
+
+```
+01:05:34  fill → HEDGING → checkAndHedge(net=8)   ← 根因2: 快照过时
+01:05:40  fill → 已是 HEDGING，无事发生             ← 根因1: 不重新触发
+01:05:46  对冲下单完成: size=8 (实际 net=19)
+          下次 checkAndHedge 需要等 hedgeTicker     ← 根因1+3: 30秒间隔+节流
+01:06:16  hedgeTicker → checkAndHedge(net=36)      ← 30秒后才追上
+```
+
+**改进建议**:
+
+1. fill 触发即时对冲刷新 (不依赖状态转换):
+```go
+func (e *Engine) handleFill(fill tracker.Fill) {
+    e.position.ApplyTrade(...)
+    e.checkStateTransition()
+
+    // 新增: 在 HEDGING 状态下，fill 直接触发对冲刷新
+    if e.getState() == StateHedging {
+        go e.checkAndHedge()
+    }
+}
+```
+
+2. checkAndHedge 在下单前重新读取 net:
+```go
+func (m *HedgeManager) CheckAndHedge(...) {
+    // ... enrichOrderParams 完成后 ...
+
+    // 下单前重新读取最新净仓位
+    latestNet := m.position.GetNetPosition()
+    if latestNet != net {
+        hedgeSize = abs(latestNet)  // 用最新值
+    }
+}
+```
+
+3. 降低节流阈值或改为增量对冲:
+```go
+// 当净敞口变化超过阈值时，跳过节流直接刷新
+if abs(currentNet - lastHedgedNet) > hedgeRefreshThreshold {
+    // 立即刷新，不受 retryInterval 限制
+}
+```
 
 ---
 
-### 问题 3: Progress 递增算法过于保守
+### P1: 缺乏动态风控机制
+
+策略没有根据以下信号调整行为：
+
+| 信号 | 当前处理 | 建议处理 |
+|------|---------|---------|
+| 铺单成交速度异常 (4分钟全成交) | 无 | 切换激进对冲模式 |
+| 对冲单长时间未成交 (>5分钟) | 继续等待 | 触发预警/Taker对冲 |
+| 净敞口过大 (net=40) | 继续挂单等待 | 考虑提前止损 |
+| Merge 连续失败 | 重试 | 切换备用 relayer |
+
+**改进建议** - 净敞口限制:
+```go
+const MaxNetExposure = 30 // 最大净敞口
+
+if abs(netPosition) >= MaxNetExposure && !hedgeSuccessful {
+    // 暂停接受新成交，撤销剩余铺单
+    cancelRemainingGridOrders()
+
+    // 进入紧急对冲模式
+    enterEmergencyHedgeMode()
+}
+```
+
+---
+
+### P1: Progress 递增算法过于保守
 
 **Progress 变化曲线**:
 
@@ -175,141 +338,64 @@ maxPrice = max_total_cost - entryPrice
 3. 当净敞口快速增大时，progress 递增速度未加快
 4. progress 仅基于时间，未考虑净敞口大小和成交速度
 
----
-
-### 问题 4: Merge 操作频繁失败 (外部原因)
-
-> **说明**: 此问题由 Polygon 网络故障引起，非服务端问题。
-> 分析期间 Polygon 正在进行维护/修复，导致 relayer 交易超时和状态异常。
-
-**失败记录统计**:
-
-| 时间 | 错误类型 | 影响 |
-|------|---------|------|
-| 01:09:50 | relayer transaction timeout | 4 份未能 merge |
-| 01:13:45 | relayer transaction timeout | 4 份未能 merge |
-| 01:19:33 | unexpected EOF | 12 份未能 merge |
-| 01:22:47 | STATE_FAILED | 20 份未能 merge |
-| 01:22:55 | STATE_FAILED | 20 份未能 merge |
-| 01:26:58 | relayer transaction timeout | 20 份未能 merge |
-| 01:27:05 | STATE_FAILED | 20 份未能 merge |
-
-**根因**: Polygon 网络当时存在 issue，relayer 无法正常提交交易。
-
-**影响**:
-- 资金无法及时回收
-- 无法循环做市
-- 后续铺单资金可能不足
-
----
-
-### 问题 4.1: Merge 阈值检查有误 (已修复)
-
-> **状态**: ✅ 已修复 (2026-01-28)
-
-**问题描述**:
-
-`QueueMerge` 使用 `pendingSize >= threshold` 判断是否触发 merge，但 `pendingSize` 是基于本地 position tracker 累计的，可能与实际链上余额不一致。
-
-**问题场景**:
-- `threshold = 15`
-- `pendingSize = 17` (基于本地 tracker) → 触发 merge
-- 但链上 `upBalance = 4`, `downBalance = 4`
-- `actualSize = 4` < threshold，仍然执行了 merge
-
-**日志佐证**:
-```
-01:05:47 [merge] starting requested_size=17 actual_size=4
-01:09:50 [merge] starting requested_size=24 actual_size=4
-```
-
-**修复方案** (`manager.go`):
+**改进建议**:
 ```go
-// executeMerge 中增加阈值检查
-actualSize := min(size, upSize, downSize)
+// 考虑净敞口大小
+positionFactor := float64(netPosition) / float64(totalGridSize)
 
-// 没有可 merge 的 token，跳过 (无论是否 force)
-if actualSize <= 0 {
-    return Result{Size: 0, Timestamp: time.Now()}
-}
+// 净敞口越大，progress 递增越快
+adjustedProgress := timeProgress + positionFactor * 0.3
 
-// 未达阈值，跳过 (force 模式除外，用于市场结束时清空)
-if !force && actualSize < m.mergeThreshold {
-    return Result{Size: 0, Timestamp: time.Now()}
+// 当净敞口 > 50% 时，立即跳到高 progress
+if positionFactor > 0.5 {
+    adjustedProgress = max(adjustedProgress, 0.8)
 }
 ```
 
 ---
 
-### 问题 5: 缺乏动态风控机制
+### P2: Panic Sell 价格过低
 
-策略没有根据以下信号调整行为：
+```
+01:13:02  panic sell: UP 36份 @ 0.003
+```
 
-| 信号 | 当前处理 | 建议处理 |
-|------|---------|---------|
-| 铺单成交速度异常 (4分钟全成交) | 无 | 切换激进对冲模式 |
-| 对冲单长时间未成交 (>5分钟) | 继续等待 | 触发预警/Taker对冲 |
-| 净敞口过大 (net=40) | 继续挂单等待 | 考虑提前止损 |
-| Merge 连续失败 | 重试 | 切换备用 relayer |
+当 `PanicSellThreshold=0.30` 触发止损时，系统以 0.003 (接近 0) 的价格挂单卖出。
+
+**问题**:
+- 0.003 的价格意味着几乎全部亏损
+- 应考虑以当前盘口价或略低价挂单
+
+**改进建议**:
+```go
+func (e *EndgameHandler) panicSell(outcome string, size int) {
+    // 获取当前盘口最高买价
+    bestBid := e.getMarketBestBid(outcome)
+
+    // 以略低于盘口的价格挂单 (快速成交)
+    sellPrice := bestBid * 0.95
+
+    // 设置最低保护价
+    if sellPrice < 0.01 {
+        sellPrice = 0.01
+    }
+
+    e.placeSellOrder(outcome, sellPrice, size)
+}
+```
 
 ---
 
-### 问题 6: Taker 成交追踪 (已修复)
+## 5. 已解决问题
 
-> **状态**: ✅ 已修复 (2026-01-28)
+### ✅ Taker 成交追踪 (2026-01-28)
 
-**问题背景**:
-
-Polymarket WebSocket 消息机制：
-- **Maker 订单**: 收到 Order PLACEMENT → Order UPDATE → Trade MATCHED
-- **Taker 订单**: **仅收到 Trade MATCHED**（无 PLACEMENT 消息）
-
-**日志中的现象** (修复前):
-```
-01:01:24.811  对冲单 DOWN@0.59 size=5 下达
-01:01:25 左右  Trade MATCHED 到达，但 orderID 未识别 → 进入 pendingTrades
-01:01:59.073  "pending trade expired" age=34s → 等待超时，成交信息丢失
-```
-
-**问题根因**:
-1. Taker 订单没有 PLACEMENT 消息，无法通过 PLACEMENT 触发 pendingTrades 处理
-2. Trade MATCHED 可能在 HTTP 响应返回前到达（网络竞态）
-3. 此时 `orderFilled` 中没有该 orderID，Trade 被暂存到 `pendingTrades`
-4. 30 秒后 pendingTrades 超时清理，成交信息丢失
+**问题**: Taker 订单没有 Order PLACEMENT 消息，Trade MATCHED 可能在 HTTP 响应前到达，导致成交信息丢失。
 
 **修复方案**:
 
-1. **预注册机制** (`hedge.go`):
-```go
-// 下单后立即预注册所有订单 ID
-if m.onTakerOrder != nil {
-    for _, ao := range activeOrders {
-        m.onTakerOrder(ao.OrderID)
-    }
-}
-```
-
-2. **RegisterTakerOrder 处理竞态** (`tracker.go`):
-```go
-func (t *FillTracker) RegisterTakerOrder(orderID string) {
-    // 已注册则跳过（pendingTrades 必定已处理）
-    if _, exists := t.orderFilled[orderID]; exists {
-        return
-    }
-
-    // 首次注册
-    t.orderFilled[orderID] = 0
-
-    // 关键：检查并处理已存在的 pendingTrades（竞态场景）
-    if pending, exists := t.pendingTrades[orderID]; exists {
-        for _, entry := range pending {
-            fill := t.processPendingTakerTrade(entry.msg)
-            // 触发 Fill 回调...
-        }
-        delete(t.pendingTrades, orderID)
-    }
-}
-```
+1. **预注册机制** (`hedge.go`): 下单后立即预注册订单 ID 到 FillTracker
+2. **RegisterTakerOrder 处理竞态** (`tracker.go`): 注册时检查并处理已暂存的 pendingTrades
 
 **场景覆盖验证**:
 
@@ -323,21 +409,83 @@ func (t *FillTracker) RegisterTakerOrder(orderID string) {
 
 ---
 
-### 问题 7: Panic Sell 价格过低
+### ✅ Merge 阈值检查有误 (2026-01-28)
 
-```
-01:13:02  panic sell: UP 36份 @ 0.003
-```
+**问题**: `executeMerge` 未对实际链上余额做阈值检查，导致 `actualSize=4` 远小于 `requestedSize=17` 时仍执行 merge。
 
-当 `PanicSellThreshold=0.30` 触发止损时，系统以 0.003 (接近 0) 的价格挂单卖出。
-
-**问题**:
-- 0.003 的价格意味着几乎全部亏损
-- 应考虑以当前盘口价或略低价挂单
+**修复**: 在 `executeMerge` 中增加 `actualSize` 的阈值检查 (force 模式除外)。
 
 ---
 
-## 4. 亏损估算 (市场 2)
+### ✅ Merge QueueMerge 竞态条件 (2026-01-28)
+
+**问题**: `QueueMerge` 释放锁后到清零 `pendingSize` 之间，可能丢失其他协程新增的 size。
+
+**修复**: 在锁内完成判断和清零，发送失败时将 pending 恢复。
+
+---
+
+### ✅ Merge 市场切换残留请求 (2026-01-28)
+
+**问题**: `requestCh` 中可能残留旧市场的请求，市场切换后会用新市场的 tokenID 执行。
+
+**修复**: Request 中携带 `ConditionID`，worker 执行前校验是否属于当前市场，不匹配则丢弃。
+
+---
+
+### ✅ 日志优化 (2026-01-28)
+
+| 修复项 | 说明 |
+|--------|------|
+| 网络错误去重 | 相同错误只输出首次和恢复，不再每秒刷屏 |
+| 对冲定价依据 | 日志中添加 `entry_price`、`max_price` |
+| 状态转换原因 | 日志中添加 `reason` 字段 |
+| 取消订单日志简化 | 不再输出完整 orderID 列表，只输出数量 |
+| 成交日志合并 | tracker 层改为 Debug，engine 层添加仓位状态 (`up`, `down`, `net`) |
+
+---
+
+### ✅ 订单参数缓存优化 (2026-01-28)
+
+**问题**: 每次创建订单时需调用 HTTP API (`GetTickSize`, `GetFeeRateBps`)，耗时数秒，导致对冲单数量在下单期间过时。
+
+**修复方案**:
+
+1. 在 `types.MarketInfo` 中添加缓存字段:
+   - `UpTickSize`, `DownTickSize`: UP/DOWN token 的 tick size
+   - `FeeRateBps`: 手续费率
+   - `OrderParamsCached`: 缓存标记
+   - (注: `NegRisk` 已在 `MarketInfoFromMarket` 中从 Gamma API 解析)
+
+2. 引擎启动时 (`engine.Start`) 调用 `cacheOrderParams()` 一次性获取并缓存这些值
+
+3. 策略模块 (`hedge.go`, `opening.go`, `endgame.go`) 直接使用缓存值，未初始化时报错（确保初始化正确性）
+
+**效果**: 对冲下单从 3+ 个 HTTP 请求减少到 1 个 (`CreateOrders`)，延迟大幅降低。
+
+---
+
+### ⚡ Merge 操作频繁失败 (外部原因)
+
+此问题由 Polygon 网络故障引起，非服务端问题。分析期间 Polygon 正在进行维护/修复，导致 relayer 交易超时和状态异常。
+
+**失败记录统计**:
+
+| 时间 | 错误类型 | 影响 |
+|------|---------|------|
+| 01:09:50 | relayer transaction timeout | 4 份未能 merge |
+| 01:13:45 | relayer transaction timeout | 4 份未能 merge |
+| 01:19:33 | unexpected EOF | 12 份未能 merge |
+| 01:22:47 | STATE_FAILED | 20 份未能 merge |
+| 01:22:55 | STATE_FAILED | 20 份未能 merge |
+| 01:26:58 | relayer transaction timeout | 20 份未能 merge |
+| 01:27:05 | STATE_FAILED | 20 份未能 merge |
+
+**影响**: 资金无法及时回收，无法循环做市，后续铺单资金可能不足。
+
+---
+
+## 6. 亏损估算 (市场 2)
 
 ### 成本计算
 
@@ -379,124 +527,7 @@ Panic Sell:
 
 ---
 
-## 5. 改进建议
-
-### 5.1 动态调整对冲策略
-
-**当前**: 固定按 progress 提价，每 30 秒刷新一次。
-
-**建议**:
-```go
-// 当检测到以下情况时，切换为激进模式:
-// 1. 铺单成交速度 > 阈值
-// 2. 对冲单 > 2 分钟未成交
-// 3. 净敞口 > 总铺单量的 50%
-
-if 激进模式 {
-    // 方案 A: 直接 Taker 买入对冲
-    placeTakerOrder(DOWN, askPrice * 1.01, netPosition)
-
-    // 方案 B: 挂单价格直接使用 maxPrice
-    placeMakerOrder(DOWN, maxPrice, netPosition)
-}
-```
-
-### 5.2 基于盘口定价
-
-**当前**: `hedgePrice = maxPrice * (0.6 + 0.4 * progress)`
-
-**建议**:
-```go
-// 对冲价格应参考实时盘口
-marketAsk := getMarketAskPrice(DOWN)
-theoreticalPrice := maxPrice * (0.6 + 0.4 * progress)
-
-// 取较高者
-hedgePrice := max(theoreticalPrice, marketAsk * 1.02)
-```
-
-### 5.3 Progress 算法优化
-
-**当前**: `progress = elapsed / effectiveTotal` (纯时间线性)
-
-**建议**:
-```go
-// 考虑净敞口大小
-positionFactor := float64(netPosition) / float64(totalGridSize)
-
-// 净敞口越大，progress 递增越快
-adjustedProgress := timeProgress + positionFactor * 0.3
-
-// 当净敞口 > 50% 时，立即跳到高 progress
-if positionFactor > 0.5 {
-    adjustedProgress = max(adjustedProgress, 0.8)
-}
-```
-
-### 5.4 净敞口限制
-
-```go
-const MaxNetExposure = 30 // 最大净敞口
-
-if abs(netPosition) >= MaxNetExposure && !hedgeSuccessful {
-    // 暂停接受新成交，撤销剩余铺单
-    cancelRemainingGridOrders()
-
-    // 进入紧急对冲模式
-    enterEmergencyHedgeMode()
-}
-```
-
-### 5.5 Merge 失败处理
-
-```go
-const MaxMergeRetries = 3
-
-func (m *MergeManager) executeMerge(size int) error {
-    for i := 0; i < MaxMergeRetries; i++ {
-        err := m.tryMerge(size)
-        if err == nil {
-            return nil
-        }
-
-        if i < MaxMergeRetries - 1 {
-            // 切换 relayer 端点
-            m.switchRelayerEndpoint()
-            time.Sleep(time.Second * 2)
-        }
-    }
-
-    // 记录失败，但不阻塞后续操作
-    m.recordMergeFailure(size)
-    return ErrMergeExhausted
-}
-```
-
-### 5.6 Panic Sell 价格优化
-
-**当前**: 固定 0.003
-
-**建议**:
-```go
-func (e *EndgameHandler) panicSell(outcome string, size int) {
-    // 获取当前盘口最高买价
-    bestBid := e.getMarketBestBid(outcome)
-
-    // 以略低于盘口的价格挂单 (快速成交)
-    sellPrice := bestBid * 0.95
-
-    // 设置最低保护价
-    if sellPrice < 0.01 {
-        sellPrice = 0.01
-    }
-
-    e.placeSellOrder(outcome, sellPrice, size)
-}
-```
-
----
-
-## 6. 策略适用性评估
+## 7. 策略适用性评估
 
 ### 适用场景
 - 震荡市场 (BTC 价格在窄幅波动)
@@ -534,17 +565,14 @@ func shouldParticipate(market *Market) bool {
 
 ---
 
-## 7. 总结
-
-| 问题类别 | 严重程度 | 发生频率 | 优先级 |
-|---------|---------|---------|--------|
-| 对冲定价脱离市场 | 致命 | 单边行情时必现 | P0 |
-| 对冲数量响应慢 | 高 | 快速成交时出现 | P1 |
-| Progress 递增太慢 | 高 | 常见 | P1 |
-| Merge 频繁失败 | - | - | 外部原因 (Polygon 网络) |
-| Merge 阈值检查有误 | - | - | ✅ 已修复 |
-| 缺乏风控机制 | 高 | - | P1 |
-| Taker 成交追踪 | - | - | ✅ 已修复 |
-| Panic Sell 价格过低 | 中 | 止损时出现 | P2 |
+## 8. 总结
 
 **核心结论**: 当前策略在**单边趋势市场**中存在重大风险，需要增加市场状态检测和动态风控机制。
+
+**下一步优先事项**:
+1. **P0** - 解决对冲定价脱离市场问题 (需要盘口数据订阅)
+2. **P0** - 解决对冲数量响应迟缓 (剩余: fill 触发即时对冲刷新 + 下单前重读 net)
+   - ✅ 已完成: API 缓存优化 (消除 3 个 HTTP 请求延迟)
+3. **P1** - 增加动态风控机制 (净敞口限制、紧急对冲模式)
+4. **P1** - 优化 Progress 算法 (结合净敞口大小)
+5. **P2** - 优化 Panic Sell 定价

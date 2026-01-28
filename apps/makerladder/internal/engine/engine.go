@@ -180,6 +180,11 @@ func (e *Engine) Start(ctx context.Context) error {
 		return err
 	}
 
+	// 缓存订单参数 (tickSize, feeRate)，避免每次下单都 HTTP 请求
+	if err := e.cacheOrderParams(e.ctx, info); err != nil {
+		logger.Warn("[engine] failed to cache order params, will fallback to HTTP", "error", err)
+	}
+
 	funder := ""
 	if e.cfg.Account.Builder != nil {
 		funder = e.cfg.Account.Builder.Address
