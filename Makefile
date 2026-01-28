@@ -41,7 +41,7 @@ PID_FILE := $(LOG_DIR)/makerladder.pid
 
 # AWS 模式配置
 AWS_SECRET  ?= polymarket-markerladder-qa
-AWS_REGION  ?= eu-west-2
+AWS_REGION  ?= eu-west-1
 AWS_LOG_DIR ?= ./logs
 AWS_PID_FILE := $(AWS_LOG_DIR)/makerladder.pid
 
