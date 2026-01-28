@@ -37,7 +37,7 @@ const (
 // Engine Makerladder 核心引擎
 //
 // 职责:
-//  1. 状态机管理: Init → Opening → Running ↔ Hedging → EndGame → MarketSwitch
+//  1. 状态机管理: Init → Opening → Running → EndGame → MarketSwitch
 //  2. 协调子管理器: opening, hedge, endgame, merge, lifecycle
 //  3. WebSocket 成交事件处理
 //  4. 仓位追踪
@@ -45,8 +45,7 @@ const (
 // 状态流转:
 //   - Init: 等待市场开始
 //   - Opening: 下网格订单
-//   - Running: 正常运行，监控成交
-//   - Hedging: 有净仓位，执行对冲
+//   - Running: 正常运行，监控成交，Grid 成交触发对冲
 //   - EndGame: 市场即将结束，清理仓位
 //   - MarketSwitch: 切换到下一个市场
 //   - Stopped: 引擎停止

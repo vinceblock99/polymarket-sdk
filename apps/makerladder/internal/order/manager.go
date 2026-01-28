@@ -235,6 +235,20 @@ func CollectOrderIDs(orders []*ActiveOrder) []string {
 	return ids
 }
 
+// GetOrderPurpose 获取订单的用途
+//
+// 返回值:
+//   - purpose: 订单用途 (PurposeGrid 或 PurposeHedge)
+//   - exists: 订单是否存在
+func (m *Manager) GetOrderPurpose(orderID string) (Purpose, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if order, ok := m.orders[orderID]; ok {
+		return order.Purpose, true
+	}
+	return "", false
+}
+
 // ============================================================================
 // WebSocket 事件处理
 // ============================================================================

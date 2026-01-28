@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"time"
 
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/tracker"
 	"github.com/polymarket/go-sdk/pkg/logger"
 	"github.com/shopspring/decimal"
@@ -76,7 +77,8 @@ func (e *Engine) initTradeWatcher() error {
 // 处理逻辑:
 //  1. 校验 fill 数据有效性
 //  2. 更新 MATCHED 仓位 (用于 hedge 计算)
-//  4. 触发状态检查 (可能进入 HEDGING 状态)
+//  3. Grid 铺单成交时立即触发对冲检查
+//  4. 触发状态检查 (是否进入 EndGame)
 //
 // 注意: merge 队列在 handleMined 中处理，因为只有上链后的 token 才能 merge
 func (e *Engine) handleFill(fill tracker.Fill) {
@@ -113,8 +115,23 @@ func (e *Engine) handleFill(fill tracker.Fill) {
 	// 更新最大净敞口统计
 	e.updateMaxNetExposure()
 
-	// 立即触发状态检查（可能需要进入 Hedging 状态）
+	// Grid 铺单成交时立即触发对冲检查
+	// Hedge 对冲单成交不触发（对冲正在生效，避免无意义的重复计算）
+	if e.isGridFill(fill.OrderID) {
+		e.checkAndHedge()
+	}
+
+	// 触发状态检查（是否进入 EndGame）
 	e.checkStateTransition()
+}
+
+// isGridFill 判断成交是否来自 Grid 铺单
+func (e *Engine) isGridFill(orderID string) bool {
+	if orderID == "" || e.orderMgr == nil {
+		return false
+	}
+	purpose, exists := e.orderMgr.GetOrderPurpose(orderID)
+	return exists && purpose == order.PurposeGrid
 }
 
 // validateFill 校验 fill 数据有效性

@@ -66,8 +66,6 @@ func (e *Engine) checkStateTransition() {
 		shouldTransition, next = e.checkOpeningTransition(now, snapshot)
 	case StateRunning:
 		shouldTransition, next = e.checkRunningTransition(now, snapshot)
-	case StateHedging:
-		shouldTransition, next = e.checkHedgingTransition(now, snapshot)
 	case StateEndGame:
 		shouldTransition, next = e.checkEndGameTransition(now, snapshot)
 	case StateWaitingNextMarket:
@@ -117,11 +115,6 @@ func (e *Engine) checkOpeningTransition(now time.Time, snapshot MarketSnapshot) 
 		return true, StateEndGame
 	}
 
-	// 有净仓位时立即进入 Hedging 状态，确保铺单成交后立即对冲
-	if e.position.GetNetPosition() != 0 {
-		return true, StateHedging
-	}
-
 	// 开仓窗口结束，进入正常运行
 	if now.Sub(snapshot.Start) >= e.openWindow {
 		return true, StateRunning
@@ -132,32 +125,12 @@ func (e *Engine) checkOpeningTransition(now time.Time, snapshot MarketSnapshot) 
 
 // checkRunningTransition 检查 Running 状态的转换条件
 func (e *Engine) checkRunningTransition(now time.Time, snapshot MarketSnapshot) (bool, State) {
-	// Check for net exposure -> transition to HEDGING
-	if e.position.GetNetPosition() != 0 {
-		return true, StateHedging
-	}
-
-	// Check for close window
+	// 检查是否进入收盘窗口
 	if snapshot.End.Sub(now) <= e.closeWindow {
 		return true, StateEndGame
 	}
 
 	return false, StateRunning
-}
-
-// checkHedgingTransition 检查 Hedging 状态的转换条件
-func (e *Engine) checkHedgingTransition(now time.Time, snapshot MarketSnapshot) (bool, State) {
-	// Check for close window first (higher priority)
-	if snapshot.End.Sub(now) <= e.closeWindow {
-		return true, StateEndGame
-	}
-
-	// Check if hedging complete -> transition back to RUNNING
-	if e.position.GetNetPosition() == 0 {
-		return true, StateRunning
-	}
-
-	return false, StateHedging
 }
 
 // checkEndGameTransition 检查 EndGame 状态的转换条件
@@ -215,9 +188,6 @@ func (e *Engine) onStateEnter(state State) {
 		e.handleOpeningEnter()
 	case StateEndGame:
 		e.handleEndGameEnter()
-	case StateHedging:
-		// 进入 Hedging 状态时立即触发对冲，不等 ticker
-		e.checkAndHedge()
 	case StateMarketSwitch:
 		e.handleMarketSwitch()
 	case StateStopped:
@@ -356,10 +326,16 @@ func (e *Engine) handleMarketSwitch() {
 }
 
 // checkAndHedge 检查并执行对冲
-// 仅在 Running 或 Hedging 状态下执行
+//
+// 触发时机:
+//   - Grid 铺单成交时立即触发 (handleFill)
+//   - hedgeTicker 定时触发 (兜底保护)
+//
+// 执行条件:
+//   - 仅在 Opening 或 Running 状态下执行
 func (e *Engine) checkAndHedge() {
 	state := e.getState()
-	if state != StateRunning && state != StateHedging {
+	if state != StateOpening && state != StateRunning {
 		return
 	}
 	if e.hedge == nil {
@@ -413,7 +389,7 @@ func (e *Engine) checkAndReplaceGrid() {
 
 	// 3. 状态检查
 	state := e.getState()
-	if state != StateOpening && state != StateRunning && state != StateHedging {
+	if state != StateOpening && state != StateRunning {
 		return
 	}
 

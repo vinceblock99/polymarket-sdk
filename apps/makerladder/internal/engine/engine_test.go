@@ -230,7 +230,9 @@ func TestCheckOpeningTransition(t *testing.T) {
 }
 
 func TestCheckOpeningTransitionWithNetPosition(t *testing.T) {
-	// 测试有净仓位时转换到 Hedging
+	// 移除 StateHedging 后，有净仓位不再触发特殊转换
+	// Opening 状态下有净仓位时，会在 openWindow 结束后转换到 Running
+	// 对冲逻辑由 Grid 成交触发，不依赖状态转换
 	e := &Engine{
 		openWindow:  5 * time.Minute,
 		closeWindow: 10 * time.Minute,
@@ -246,9 +248,10 @@ func TestCheckOpeningTransitionWithNetPosition(t *testing.T) {
 	}
 	now := time.Date(2024, 1, 1, 10, 3, 0, 0, time.UTC)
 
+	// 仍在开仓窗口内，不转换（净仓位不影响状态转换）
 	shouldTransit, nextState := e.checkOpeningTransition(now, snapshot)
-	assert.True(t, shouldTransit, "有净仓位应该触发转换")
-	assert.Equal(t, StateHedging, nextState, "应该转换到 Hedging 状态")
+	assert.False(t, shouldTransit, "仍在开仓窗口内，不应触发转换")
+	assert.Equal(t, StateOpening, nextState)
 }
 
 func TestCheckRunningTransition(t *testing.T) {
@@ -297,6 +300,8 @@ func TestCheckRunningTransition(t *testing.T) {
 }
 
 func TestCheckRunningTransitionWithNetPosition(t *testing.T) {
+	// 移除 StateHedging 后，Running 状态下有净仓位不再触发状态转换
+	// 对冲逻辑由 Grid 成交直接触发 checkAndHedge
 	e := &Engine{
 		closeWindow: 10 * time.Minute,
 		position:    position.NewTracker(),
@@ -312,65 +317,8 @@ func TestCheckRunningTransitionWithNetPosition(t *testing.T) {
 	now := time.Date(2024, 1, 1, 10, 30, 0, 0, time.UTC)
 
 	shouldTransit, nextState := e.checkRunningTransition(now, snapshot)
-	assert.True(t, shouldTransit, "有净仓位应该触发转换")
-	assert.Equal(t, StateHedging, nextState, "应该转换到 Hedging 状态")
-}
-
-func TestCheckHedgingTransition(t *testing.T) {
-	t.Run("接近收盘，优先转换到 EndGame", func(t *testing.T) {
-		e := &Engine{
-			closeWindow: 10 * time.Minute,
-			position:    position.NewTracker(),
-		}
-		// 即使有净仓位，接近收盘也优先转换到 EndGame
-		e.position.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.35))
-
-		snapshot := MarketSnapshot{
-			Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-			End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-		}
-		now := time.Date(2024, 1, 1, 10, 52, 0, 0, time.UTC)
-
-		shouldTransit, nextState := e.checkHedgingTransition(now, snapshot)
-		assert.True(t, shouldTransit)
-		assert.Equal(t, StateEndGame, nextState)
-	})
-
-	t.Run("仍有净仓位，不转换", func(t *testing.T) {
-		e := &Engine{
-			closeWindow: 10 * time.Minute,
-			position:    position.NewTracker(),
-		}
-		e.position.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.35))
-
-		snapshot := MarketSnapshot{
-			Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-			End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-		}
-		now := time.Date(2024, 1, 1, 10, 30, 0, 0, time.UTC)
-
-		shouldTransit, nextState := e.checkHedgingTransition(now, snapshot)
-		assert.False(t, shouldTransit)
-		assert.Equal(t, StateHedging, nextState)
-	})
-
-	t.Run("净仓位归零，转换回 Running", func(t *testing.T) {
-		e := &Engine{
-			closeWindow: 10 * time.Minute,
-			position:    position.NewTracker(),
-		}
-		// 净仓位为 0
-
-		snapshot := MarketSnapshot{
-			Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-			End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-		}
-		now := time.Date(2024, 1, 1, 10, 30, 0, 0, time.UTC)
-
-		shouldTransit, nextState := e.checkHedgingTransition(now, snapshot)
-		assert.True(t, shouldTransit)
-		assert.Equal(t, StateRunning, nextState)
-	})
+	assert.False(t, shouldTransit, "有净仓位不应触发状态转换")
+	assert.Equal(t, StateRunning, nextState)
 }
 
 func TestCheckEndGameTransition(t *testing.T) {
@@ -562,7 +510,7 @@ func TestSetLogDir(t *testing.T) {
 // ============================================================================
 
 func TestCheckAndReplaceGrid_StateFilter(t *testing.T) {
-	// 测试只在 Opening/Running/Hedging 状态下执行
+	// 测试只在 Opening/Running 状态下执行
 	tests := []struct {
 		name        string
 		state       State
@@ -586,12 +534,6 @@ func TestCheckAndReplaceGrid_StateFilter(t *testing.T) {
 			state:       StateRunning,
 			shouldSkip:  false,
 			description: "Running 状态可以执行重新铺单",
-		},
-		{
-			name:        "StateHedging 应执行",
-			state:       StateHedging,
-			shouldSkip:  false,
-			description: "Hedging 状态可以执行重新铺单",
 		},
 		{
 			name:        "StateEndGame 应跳过",

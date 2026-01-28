@@ -15,13 +15,11 @@ const (
 	// StateOpening 开盘状态，下 UP/DOWN 双边网格订单
 	StateOpening
 
-	// StateRunning 运行状态，监控成交、同步仓位、队列 merge
-	// 此状态下净仓位 == 0
+	// StateRunning 运行状态
+	// - 监控成交、同步仓位、队列 merge
+	// - 铺单成交时触发对冲检查
+	// - hedgeTicker 作为兜底定时触发对冲
 	StateRunning
-
-	// StateHedging 对冲状态，下对冲单减少净敞口
-	// 此状态下净仓位 != 0
-	StateHedging
 
 	// StateEndGame 收盘状态，取消所有挂单，评估仓位
 	StateEndGame
@@ -47,8 +45,6 @@ func (s State) String() string {
 		return "OPENING"
 	case StateRunning:
 		return "RUNNING"
-	case StateHedging:
-		return "HEDGING"
 	case StateEndGame:
 		return "ENDGAME"
 	case StateWaitingNextMarket:
@@ -64,11 +60,10 @@ func (s State) String() string {
 
 // CanTransitionTo 检查从当前状态到目标状态的转换是否有效
 //
-// 状态转换规则:
+// 状态转换规则 (线性推进):
 //   - Init → Opening, WaitingNextMarket, Stopped
-//   - Opening → Running, Hedging, EndGame, Stopped
-//   - Running → Hedging, EndGame, Stopped
-//   - Hedging → Running, EndGame, Stopped
+//   - Opening → Running, EndGame, Stopped
+//   - Running → EndGame, Stopped
 //   - EndGame → MarketSwitch, Stopped
 //   - WaitingNextMarket → MarketSwitch, Stopped
 //   - MarketSwitch → Init, Stopped
@@ -78,11 +73,9 @@ func (s State) CanTransitionTo(next State) bool {
 	case StateInit:
 		return next == StateOpening || next == StateWaitingNextMarket || next == StateStopped
 	case StateOpening:
-		return next == StateRunning || next == StateHedging || next == StateEndGame || next == StateStopped
-	case StateRunning:
-		return next == StateHedging || next == StateEndGame || next == StateStopped
-	case StateHedging:
 		return next == StateRunning || next == StateEndGame || next == StateStopped
+	case StateRunning:
+		return next == StateEndGame || next == StateStopped
 	case StateEndGame:
 		return next == StateMarketSwitch || next == StateStopped
 	case StateWaitingNextMarket:
@@ -103,19 +96,11 @@ func transitionReason(from, to State) string {
 		return "within_open_window"
 	case from == StateInit && to == StateWaitingNextMarket:
 		return "missed_open_window"
-	case from == StateOpening && to == StateHedging:
-		return "net_position_changed"
 	case from == StateOpening && to == StateRunning:
 		return "open_window_ended"
 	case from == StateOpening && to == StateEndGame:
 		return "close_window_reached"
-	case from == StateRunning && to == StateHedging:
-		return "net_position_changed"
 	case from == StateRunning && to == StateEndGame:
-		return "close_window_reached"
-	case from == StateHedging && to == StateRunning:
-		return "position_balanced"
-	case from == StateHedging && to == StateEndGame:
 		return "close_window_reached"
 	case from == StateEndGame && to == StateMarketSwitch:
 		return "market_ended_auto_rotate"

@@ -15,7 +15,6 @@ func TestState_String(t *testing.T) {
 		{StateInit, "INIT"},
 		{StateOpening, "OPENING"},
 		{StateRunning, "RUNNING"},
-		{StateHedging, "HEDGING"},
 		{StateEndGame, "ENDGAME"},
 		{StateWaitingNextMarket, "WAITING_NEXT_MARKET"},
 		{StateMarketSwitch, "MARKET_SWITCH"},
@@ -39,7 +38,6 @@ func TestState_CanTransitionTo_FromInit(t *testing.T) {
 		{StateInit, false},
 		{StateOpening, true},
 		{StateRunning, false},
-		{StateHedging, false},
 		{StateEndGame, false},
 		{StateWaitingNextMarket, true}, // New: when started too late for opening
 		{StateMarketSwitch, false},
@@ -63,7 +61,6 @@ func TestState_CanTransitionTo_FromOpening(t *testing.T) {
 		{StateInit, false},
 		{StateOpening, false},
 		{StateRunning, true},
-		{StateHedging, true},
 		{StateEndGame, true},
 		{StateMarketSwitch, false},
 		{StateStopped, true},
@@ -86,7 +83,6 @@ func TestState_CanTransitionTo_FromRunning(t *testing.T) {
 		{StateInit, false},
 		{StateOpening, false},
 		{StateRunning, false},
-		{StateHedging, true},
 		{StateEndGame, true},
 		{StateMarketSwitch, false},
 		{StateStopped, true},
@@ -100,29 +96,6 @@ func TestState_CanTransitionTo_FromRunning(t *testing.T) {
 	}
 }
 
-// TestState_CanTransitionTo_FromHedging tests transitions from HEDGING state
-func TestState_CanTransitionTo_FromHedging(t *testing.T) {
-	tests := []struct {
-		next     State
-		expected bool
-	}{
-		{StateInit, false},
-		{StateOpening, false},
-		{StateRunning, true},
-		{StateHedging, false},
-		{StateEndGame, true},
-		{StateMarketSwitch, false},
-		{StateStopped, true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.next.String(), func(t *testing.T) {
-			assert.Equal(t, tt.expected, StateHedging.CanTransitionTo(tt.next),
-				"HEDGING -> %s should be %v", tt.next.String(), tt.expected)
-		})
-	}
-}
-
 // TestState_CanTransitionTo_FromEndGame tests transitions from ENDGAME state
 func TestState_CanTransitionTo_FromEndGame(t *testing.T) {
 	tests := []struct {
@@ -132,7 +105,6 @@ func TestState_CanTransitionTo_FromEndGame(t *testing.T) {
 		{StateInit, false},
 		{StateOpening, false},
 		{StateRunning, false},
-		{StateHedging, false},
 		{StateEndGame, false},
 		{StateMarketSwitch, true},
 		{StateStopped, true},
@@ -155,7 +127,6 @@ func TestState_CanTransitionTo_FromWaitingNextMarket(t *testing.T) {
 		{StateInit, false},
 		{StateOpening, false},
 		{StateRunning, false},
-		{StateHedging, false},
 		{StateEndGame, false},
 		{StateWaitingNextMarket, false},
 		{StateMarketSwitch, true},
@@ -179,7 +150,6 @@ func TestState_CanTransitionTo_FromMarketSwitch(t *testing.T) {
 		{StateInit, true},
 		{StateOpening, false},
 		{StateRunning, false},
-		{StateHedging, false},
 		{StateEndGame, false},
 		{StateWaitingNextMarket, false},
 		{StateMarketSwitch, false},
@@ -200,7 +170,6 @@ func TestState_CanTransitionTo_FromStopped(t *testing.T) {
 		StateInit,
 		StateOpening,
 		StateRunning,
-		StateHedging,
 		StateEndGame,
 		StateWaitingNextMarket,
 		StateMarketSwitch,
@@ -223,7 +192,6 @@ func TestState_CanTransitionTo_UnknownState(t *testing.T) {
 		StateInit,
 		StateOpening,
 		StateRunning,
-		StateHedging,
 		StateEndGame,
 		StateWaitingNextMarket,
 		StateMarketSwitch,
@@ -258,25 +226,12 @@ func TestState_FullLifecycle(t *testing.T) {
 	}
 }
 
-// TestState_HedgingCycle tests hedging state transitions
-func TestState_HedgingCycle(t *testing.T) {
-	// RUNNING can enter HEDGING when there's net exposure
-	assert.True(t, StateRunning.CanTransitionTo(StateHedging))
-
-	// HEDGING can return to RUNNING when balanced
-	assert.True(t, StateHedging.CanTransitionTo(StateRunning))
-
-	// HEDGING can also go to ENDGAME
-	assert.True(t, StateHedging.CanTransitionTo(StateEndGame))
-}
-
 // TestState_GracefulShutdown tests that all states can transition to STOPPED
 func TestState_GracefulShutdown(t *testing.T) {
 	nonTerminalStates := []State{
 		StateInit,
 		StateOpening,
 		StateRunning,
-		StateHedging,
 		StateEndGame,
 		StateWaitingNextMarket,
 		StateMarketSwitch,
@@ -296,7 +251,6 @@ func TestState_NoSelfTransition(t *testing.T) {
 		StateInit,
 		StateOpening,
 		StateRunning,
-		StateHedging,
 		StateEndGame,
 		StateWaitingNextMarket,
 		StateMarketSwitch,
@@ -318,7 +272,6 @@ func TestState_Constants(t *testing.T) {
 		StateInit,
 		StateOpening,
 		StateRunning,
-		StateHedging,
 		StateEndGame,
 		StateWaitingNextMarket,
 		StateMarketSwitch,
@@ -337,11 +290,10 @@ func TestState_IotaOrder(t *testing.T) {
 	assert.Equal(t, State(0), StateInit)
 	assert.Equal(t, State(1), StateOpening)
 	assert.Equal(t, State(2), StateRunning)
-	assert.Equal(t, State(3), StateHedging)
-	assert.Equal(t, State(4), StateEndGame)
-	assert.Equal(t, State(5), StateWaitingNextMarket)
-	assert.Equal(t, State(6), StateMarketSwitch)
-	assert.Equal(t, State(7), StateStopped)
+	assert.Equal(t, State(3), StateEndGame)
+	assert.Equal(t, State(4), StateWaitingNextMarket)
+	assert.Equal(t, State(5), StateMarketSwitch)
+	assert.Equal(t, State(6), StateStopped)
 }
 
 // TestState_LateStartScenario tests the late start scenario

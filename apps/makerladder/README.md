@@ -47,42 +47,33 @@ apps/makerladder/
 ## 状态机
 
 ```
-                                ┌─────────────────────────────────────────────────┐
-                                │                                                 │
-                                v                                                 │
-┌──────────┐   market    ┌───────────┐  open_window   ┌─────────┐  close_window   │
-│          │   started   │           │   expired      │         │   approaching   │
-│   INIT   │ ──────────> │  OPENING  │ ─────────────> │ RUNNING │ ───────────┐    │
-│          │             │           │                │         │            │    │
-└──────────┘             └───────────┘                └─────────┘            │    │
-     │                        │                            │ ^               │    │
-     │ too late               │ net != 0         net != 0  │ │ net == 0      │    │
-     │ for opening            │ (立即对冲)                  v │               │    │
-     │                        │                       ┌─────────┐            │    │
-     │                        │                       │         │            │    │
-     v                        └─────────────────────> │ HEDGING │ ───────────┤    │
-┌──────────────────┐                                  │         │            │    │
-│                  │                                  └─────────┘            │    │
-│ WAITING_NEXT_MKT │────────────────────────────────────────────────────┐    │    │
-│                  │  market ended                                      │    │    │
-└──────────────────┘                                                    │    v    │
-     ^                                                              ┌─────────┐   │
-     │                                                              │         │   │
-     │                                                              │ ENDGAME │   │
-     │                                                              │         │   │
-     │                                                              └─────────┘   │
-     │                                                                   │        │
-     │  auto_rotate                    ┌───────────────┐  market_ended   │        │
-     │  enabled                        │               │ <───────────────┘        │
-     └──────────────────────────────── │ MARKET_SWITCH │ ─────────────────────────┘
-                                       │               │
-                                       └───────────────┘
-                                              │
-                                              │ auto_rotate disabled
-                                              v
-                                       ┌───────────┐
-                                       │  STOPPED  │
-                                       └───────────┘
+┌──────────┐   market    ┌───────────┐  open_window   ┌─────────┐  close_window
+│          │   started   │           │   expired      │         │   approaching
+│   INIT   │ ──────────> │  OPENING  │ ─────────────> │ RUNNING │ ────────┐
+│          │             │           │                │         │         │
+└──────────┘             └───────────┘                └─────────┘         │
+     │  ^                      │                                         │
+     │  │                      │ close_window                            │
+     │  │                      │ approaching                             │
+     │  │                      └──────────────────────────────────┐      │
+     │  │                                                         │      │
+     │  │ switch                                                  v      v
+     │  │ completed            ┌───────────────┐  market_ended  ┌─────────┐
+     │  └───────────────────── │               │ <───────────── │         │
+     │                         │ MARKET_SWITCH │                │ ENDGAME │
+     │                         │               │                │         │
+     │  too late               └───────────────┘                └─────────┘
+     │  for opening                    ^                              ^
+     v                                 │ market ended                 │
+┌──────────────────┐                   │                              │
+│                  │ ──────────────────┘                              │
+│ WAITING_NEXT_MKT │                                                 │
+│                  │ (auto_rotate disabled) ──────────────────────────┘
+└──────────────────┘                                                 │
+                                                                     v
+                                                              ┌───────────┐
+        (任意非终止状态均可直接转入) ──────────────────────────> │  STOPPED  │
+                                                              └───────────┘
 ```
 
 ## 状态说明
@@ -90,9 +81,8 @@ apps/makerladder/
 | 状态 | 说明 | 执行操作 |
 |------|------|----------|
 | **INIT** | 等待市场开始 | 不下单，监控市场时间 |
-| **OPENING** | 开盘铺单阶段 | 异步赎回上一盘残余 token，在 UP/DOWN 双边铺设网格买单；**铺单成交产生净仓位时立即进入 HEDGING**；openWindow 内双侧完全成交后自动重新铺单 |
-| **RUNNING** | 正常运行 | 监控成交、同步仓位、队列 merge（净仓=0） |
-| **HEDGING** | 对冲阶段 | 下对冲单减少净敞口（净仓≠0） |
+| **OPENING** | 开盘铺单阶段 | 在 UP/DOWN 双边铺设网格买单；openWindow 内双侧完全成交后自动重新铺单；Grid 成交触发对冲检查 |
+| **RUNNING** | 正常运行 | 监控成交、同步仓位、队列 merge；Grid 成交触发对冲检查；hedgeTicker 定时兜底对冲 |
 | **ENDGAME** | 收盘阶段 | 撤销所有订单，评估仓位盈亏 |
 | **WAITING_NEXT_MARKET** | 等待下一盘 | 启动太晚，跳过当前市场 |
 | **MARKET_SWITCH** | 市场切换 | 撤单、flush merge、赎回、切换市场 |
@@ -100,7 +90,7 @@ apps/makerladder/
 
 ## 对冲算法
 
-当净仓位 ≠ 0 时触发对冲：
+当 Grid 铺单成交导致净仓位 ≠ 0 时，立即触发对冲检查（hedgeTicker 定时兜底）：
 
 ### 1. 对冲方向
 - 净仓 > 0（多 UP）→ 买入 DOWN
@@ -280,15 +270,16 @@ export POLYMARKET_PRIVATE_KEY="0x..."
 ### 运行 (RUNNING)
 1. WebSocket 实时接收成交事件
 2. 更新仓位（MATCHED 用于对冲计算，MINED 用于 merge 计算）
-3. 检测净仓位，触发对冲或队列 merge
+3. Grid 铺单成交时立即触发对冲检查，hedgeTicker 定时兜底
 4. 监控市场时间
 
-### 对冲 (HEDGING)
-1. 计算对冲方向和数量 (hedgeSize = |net|)
-2. 根据时间进度计算对冲价格 (progress 越大价格越激进)
-3. 撤销旧对冲单 (如有)，下新对冲单
-4. **保留双侧网格单**：成交侧继续挂单，对冲侧防止价格下跌时吃不到低价铺单
-5. 净仓位归零后返回 RUNNING
+### 对冲逻辑
+对冲不再是独立状态，而是在 Opening/Running 状态下由 Grid 成交事件驱动：
+1. Grid 铺单成交 → `handleFill()` 检测为 Grid 订单 → 立即调用 `checkAndHedge()`
+2. 计算对冲方向和数量 (hedgeSize = |net|)
+3. 根据时间进度计算对冲价格 (progress 越大价格越激进)
+4. 撤销旧对冲单 (如有)，下新对冲单
+5. **保留双侧网格单**：成交侧继续挂单，对冲侧防止价格下跌时吃不到低价铺单
 
 > 详细策略参见 [docs/order-strategy.md](docs/order-strategy.md)
 
@@ -310,10 +301,10 @@ export POLYMARKET_PRIVATE_KEY="0x..."
 
 ### WebSocket 成交监听
 
-系统通过 WebSocket 实时接收成交事件，实现毫秒级对冲触发：
+系统通过 WebSocket 实时接收成交事件，Grid 成交直接触发对冲：
 
 ```
-WebSocket Trade Event → handleFill() → position.ApplyTrade() → checkStateTransition() → HEDGING → checkAndHedge()
+WebSocket Trade Event → handleFill() → isGridFill? → checkAndHedge()
 ```
 
 #### 仓位双层设计
@@ -331,17 +322,18 @@ WebSocket Trade Event → handleFill() → position.ApplyTrade() → checkStateT
 ```
 1. WebSocket 收到 MATCHED 事件
 2. 解析并更新 MATCHED 仓位 (position.ApplyTrade)
-3. 立即触发状态检查 (checkStateTransition)
-   - Opening/Running 状态 + 净仓位 ≠ 0 → 转换到 Hedging
-   - 状态转换触发 onStateEnter(Hedging) → checkAndHedge()
-4. WebSocket 收到 MINED 事件
-5. 更新 MINED 仓位 (position.ApplyMinedTrade)
-6. 检查可合并数量，推入 merge 队列
+3. 判断成交订单类型:
+   - Grid 铺单成交 → 立即调用 checkAndHedge() 检查对冲
+   - Hedge 对冲单成交 → 跳过（对冲正在生效，避免重复计算）
+4. 触发状态检查 (checkStateTransition)
+5. WebSocket 收到 MINED 事件
+6. 更新 MINED 仓位 (position.ApplyMinedTrade)
+7. 检查可合并数量，推入 merge 队列
 ```
 
 #### 对冲触发时机
-1. **成交触发**: WebSocket 成交事件后立即触发状态转换（延迟 < 100ms）
-2. **定时触发**: 每 `hedge_retry_interval` 检查一次
+1. **Grid 成交触发**: Grid 铺单成交后立即调用 `checkAndHedge()`
+2. **定时兜底触发**: 每 `hedge_retry_interval` 在 Opening/Running 状态下检查一次
 
 #### 断连处理
 - WebSocket 断开后自动重连（指数退避）
@@ -355,21 +347,19 @@ sequenceDiagram
     participant WS as WebSocket
     participant E as Engine
     participant P as Position
-    participant ST as StateMachine
     participant H as HedgeManager
     participant M as MergeQueue
 
     WS->>E: Trade MATCHED Event
     E->>P: ApplyTrade(outcome, side, size, price)
     P-->>E: 更新 MATCHED 仓位
-    E->>ST: checkStateTransition()
-    alt 净仓 ≠ 0
-        ST->>ST: 转换到 HEDGING
-        ST->>H: onStateEnter(HEDGING) → checkAndHedge()
+    alt Grid 铺单成交
+        E->>H: checkAndHedge()
         H->>H: 计算对冲参数 (方向/价格/数量)
         H->>H: 撤销旧对冲单 (如有)
         H->>H: 下新对冲单 (保留双侧网格单)
     end
+    E->>E: checkStateTransition()
 
     WS->>E: Trade MINED Event
     E->>P: ApplyMinedTrade(outcome, side, size)
