@@ -149,7 +149,15 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 	}
 
 	m.lastHedgeAt = time.Now()
-	logger.Info("[hedge] orders placed", "outcome", outcome, "net", net, "hedge_size", hedgeSize, "level", len(orders), "progress", fmt.Sprintf("%.2f", progress))
+	logger.Info("[hedge] orders placed",
+		"outcome", outcome,
+		"net", net,
+		"hedge_size", hedgeSize,
+		"level", len(orders),
+		"progress", fmt.Sprintf("%.2f", progress),
+		"entry_price", entryPrice.String(),
+		"max_price", maxPrice.String(),
+	)
 	return len(orders), nil
 }
 
@@ -167,9 +175,9 @@ func (m *HedgeManager) hasActiveHedge() bool {
 //   - entryPrice: 已持有头寸的平均成本价
 //   - size: 需要对冲的数量
 //
-// 逻辑:
-//   - net > 0 (多UP) → 买 DOWN 对冲，entryPrice = UP 均价
-//   - net < 0 (多DOWN) → 买 UP 对冲，entryPrice = DOWN 均价
+// 净仓位含义:
+//   - net > 0: 有未配平的 UP 铺单 → 买 DOWN 对冲，entryPrice = UP 均价
+//   - net < 0: 有未配平的 DOWN 铺单 → 买 UP 对冲，entryPrice = DOWN 均价
 func (m *HedgeManager) hedgeParams(net int64) (tokenID string, outcome string, entryPrice decimal.Decimal, size int64) {
 	if net > 0 {
 		tokenID = m.market.DownTokenID
@@ -209,10 +217,10 @@ func (m *HedgeManager) cancelAllHedgeOrders(ctx context.Context) error {
 	}
 	if resp != nil {
 		if len(resp.Canceled) > 0 {
-			logger.Info("[hedge] canceled hedge orders", "canceled", resp.Canceled)
+			logger.Info("[hedge] canceled hedge orders", "count", len(resp.Canceled))
 		}
 		if len(resp.NotCanceled) > 0 {
-			logger.Warn("[hedge] failed to cancel hedge orders", "not_canceled", resp.NotCanceled)
+			logger.Warn("[hedge] failed to cancel hedge orders", "count", len(resp.NotCanceled))
 		}
 	}
 	return nil

@@ -33,9 +33,10 @@ type MarketWatcher struct {
 	marketID     string
 	pollInterval time.Duration
 
-	mu        sync.RWMutex
-	snapshot  MarketSnapshot
-	lastError bool // 上次刷新是否有错误，用于恢复日志
+	mu           sync.RWMutex
+	snapshot     MarketSnapshot
+	lastError    bool   // 上次刷新是否有错误，用于恢复日志
+	lastErrorMsg string // 上次错误消息，用于去重
 }
 
 // NewMarketWatcher 创建市场监控器
@@ -111,15 +112,21 @@ func (w *MarketWatcher) refresh(ctx context.Context) {
 	}
 
 	if err != nil {
+		errMsg := err.Error()
 		w.mu.Lock()
 		w.snapshot = MarketSnapshot{
 			MarketID:  currentID,
 			UpdatedAt: time.Now().UTC(),
 			Err:       err,
 		}
+		// 错误去重：只在错误消息变化时输出日志
+		shouldLog := errMsg != w.lastErrorMsg
 		w.lastError = true
+		w.lastErrorMsg = errMsg
 		w.mu.Unlock()
-		logger.Warn("[market_watcher] fetch failed", "market_id", currentID, "error", err)
+		if shouldLog {
+			logger.Warn("[market_watcher] fetch failed", "market_id", currentID, "error", err)
+		}
 		return
 	}
 
@@ -162,5 +169,6 @@ func (w *MarketWatcher) refresh(ctx context.Context) {
 		Err:             parseErr,
 	}
 	w.lastError = false
+	w.lastErrorMsg = "" // 清空错误消息记录
 	w.mu.Unlock()
 }

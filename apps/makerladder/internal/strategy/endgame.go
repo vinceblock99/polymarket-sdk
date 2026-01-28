@@ -47,10 +47,10 @@ func (h *EndGameHandler) Handle(ctx context.Context) error {
 		logger.Warn("[endgame] failed to cancel orders", "error", err)
 	} else {
 		if len(cResp.Canceled) > 0 {
-			logger.Info("[endgame] canceled orders", "canceled", cResp.Canceled)
+			logger.Info("[endgame] canceled orders", "count", len(cResp.Canceled))
 		}
 		if len(cResp.NotCanceled) > 0 {
-			logger.Warn("[endgame] failed to cancel some orders", "not_canceled", cResp.NotCanceled)
+			logger.Warn("[endgame] failed to cancel some orders", "count", len(cResp.NotCanceled))
 		}
 	}
 

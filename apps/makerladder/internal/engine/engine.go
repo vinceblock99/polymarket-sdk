@@ -107,6 +107,9 @@ type Engine struct {
 	gridPlaceMu      sync.Mutex // 防止并发重复铺单
 	gridPlaceCount   int        // 当前市场的铺单次数（市场切换时重置）
 	lastGridPlacedAt time.Time  // 上次铺单时间
+
+	// 日志去重
+	lastSnapshotErrMsg string // 上次快照错误消息，用于去重
 }
 
 // NewEngine 创建引擎实例

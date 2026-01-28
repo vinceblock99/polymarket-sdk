@@ -29,8 +29,18 @@ func (e *Engine) checkStateTransition() {
 
 	snapshot := e.marketWatcher.GetSnapshot()
 	if snapshot.Err != nil {
-		logger.Warn("[engine] market snapshot error", "market_id", snapshot.MarketID, "error", snapshot.Err)
+		// 错误去重：只在错误消息变化时输出日志
+		errMsg := snapshot.Err.Error()
+		if errMsg != e.lastSnapshotErrMsg {
+			logger.Warn("[engine] market snapshot error", "market_id", snapshot.MarketID, "error", snapshot.Err)
+			e.lastSnapshotErrMsg = errMsg
+		}
 		return
+	}
+	// 从错误恢复时清空记录
+	if e.lastSnapshotErrMsg != "" {
+		logger.Info("[engine] market snapshot recovered", "market_id", snapshot.MarketID)
+		e.lastSnapshotErrMsg = ""
 	}
 
 	if snapshot.Start.IsZero() || snapshot.End.IsZero() {
@@ -190,7 +200,8 @@ func (e *Engine) transitionTo(next State) {
 
 	prev := e.state
 	e.state = next
-	logger.Info("[engine] state transition", "from", prev, "to", next)
+	reason := transitionReason(prev, next)
+	logger.Info("[engine] state transition", "from", prev, "to", next, "reason", reason)
 
 	go e.onStateEnter(next)
 }

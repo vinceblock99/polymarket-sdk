@@ -114,10 +114,15 @@ func (t *Tracker) reducePosition(outcome string, size int64) {
 
 // GetNetPosition 获取净仓位 (基于 MATCHED)
 //
-// 返回值:
-//   - > 0: 净多 UP (需要买 DOWN 对冲)
-//   - < 0: 净多 DOWN (需要买 UP 对冲)
-//   - = 0: 平衡
+// 净仓位 = upSize - downSize，反映未配平的铺单敞口:
+//   - > 0: 有未配平的 UP 铺单 (需要买 DOWN 对冲)
+//   - < 0: 有未配平的 DOWN 铺单 (需要买 UP 对冲)
+//   - = 0: 全部配平，可以 merge
+//
+// 时序说明:
+//   - 对冲单价格档位比铺单高，所以会优先成交
+//   - 不可能同时存在未配平的 UP 铺单和未配平的 DOWN 铺单
+//   - 净敞口永远只来自最新一侧的未对冲铺单
 func (t *Tracker) GetNetPosition() int64 {
 	t.mu.RLock()
 	defer t.mu.RUnlock()

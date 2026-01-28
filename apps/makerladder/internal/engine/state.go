@@ -95,3 +95,43 @@ func (s State) CanTransitionTo(next State) bool {
 		return false
 	}
 }
+
+// transitionReason 根据状态对返回转换原因
+func transitionReason(from, to State) string {
+	switch {
+	case from == StateInit && to == StateOpening:
+		return "within_open_window"
+	case from == StateInit && to == StateWaitingNextMarket:
+		return "missed_open_window"
+	case from == StateOpening && to == StateHedging:
+		return "net_position_changed"
+	case from == StateOpening && to == StateRunning:
+		return "open_window_ended"
+	case from == StateOpening && to == StateEndGame:
+		return "close_window_reached"
+	case from == StateRunning && to == StateHedging:
+		return "net_position_changed"
+	case from == StateRunning && to == StateEndGame:
+		return "close_window_reached"
+	case from == StateHedging && to == StateRunning:
+		return "position_balanced"
+	case from == StateHedging && to == StateEndGame:
+		return "close_window_reached"
+	case from == StateEndGame && to == StateMarketSwitch:
+		return "market_ended_auto_rotate"
+	case from == StateEndGame && to == StateStopped:
+		return "market_ended"
+	case from == StateWaitingNextMarket && to == StateMarketSwitch:
+		return "market_ended_auto_rotate"
+	case from == StateWaitingNextMarket && to == StateStopped:
+		return "market_ended"
+	case from == StateMarketSwitch && to == StateInit:
+		return "switch_completed"
+	case from == StateMarketSwitch && to == StateStopped:
+		return "switch_failed"
+	case to == StateStopped:
+		return "stopped"
+	default:
+		return "unknown"
+	}
+}

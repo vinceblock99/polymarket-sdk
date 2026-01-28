@@ -220,10 +220,10 @@ func (m *Manager) HandleMarketEnd(
 			logger.Warn("[lifecycle] failed to cancel orders", "error", err)
 		} else if resp != nil {
 			if len(resp.Canceled) > 0 {
-				logger.Info("[lifecycle] cancel orders", "canceled", resp.Canceled)
+				logger.Info("[lifecycle] cancel orders", "count", len(resp.Canceled))
 			}
 			if len(resp.NotCanceled) > 0 {
-				logger.Warn("[lifecycle] cancel orders", "not_canceled", resp.NotCanceled)
+				logger.Warn("[lifecycle] cancel orders failed", "count", len(resp.NotCanceled))
 			}
 		}
 	}
