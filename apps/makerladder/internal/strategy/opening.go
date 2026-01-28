@@ -25,10 +25,10 @@ type OpeningManager struct {
 	// builder.address as funder and proxyAddress
 	funder       string
 	proxyAddress common.Address
-	openWindow   time.Duration
+	gridWindow   time.Duration
 }
 
-func NewOpeningManager(cfg *config.GridConfig, market *types.MarketInfo, orderMgr *order.Manager, sdk *polymarket.SDK, openWindow time.Duration, funder string) *OpeningManager {
+func NewOpeningManager(cfg *config.GridConfig, market *types.MarketInfo, orderMgr *order.Manager, sdk *polymarket.SDK, gridWindow time.Duration, funder string) *OpeningManager {
 	var proxyAddr common.Address
 	if funder != "" {
 		proxyAddr = common.HexToAddress(funder)
@@ -40,7 +40,7 @@ func NewOpeningManager(cfg *config.GridConfig, market *types.MarketInfo, orderMg
 		sdk:          sdk,
 		funder:       funder,
 		proxyAddress: proxyAddr,
-		openWindow:   openWindow,
+		gridWindow:   gridWindow,
 	}
 }
 

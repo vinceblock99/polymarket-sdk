@@ -125,8 +125,8 @@ type GridConfig struct {
 	// LadderLevels 网格档位列表 (价格降序，数量升序)
 	LadderLevels []LadderLevel `yaml:"ladder_levels"`
 
-	// OpenWindowDuration 开盘窗口时长 (例: "5m")
-	OpenWindowDuration string `yaml:"open_window_duration"`
+	// GridWindowDuration 网格窗口时长 (例: "5m")
+	GridWindowDuration string `yaml:"grid_window_duration"`
 
 	// InitialSpread 初始价差，范围 (0, 1)
 	InitialSpread float64 `yaml:"initial_spread"`

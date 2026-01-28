@@ -120,7 +120,7 @@ func TestValidateFill(t *testing.T) {
 
 func TestCheckInitTransition(t *testing.T) {
 	e := &Engine{
-		openWindow: 5 * time.Minute,
+		gridWindow: 5 * time.Minute,
 	}
 
 	tests := []struct {
@@ -171,87 +171,6 @@ func TestCheckInitTransition(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestCheckOpeningTransition(t *testing.T) {
-	tests := []struct {
-		name          string
-		now           time.Time
-		snapshot      MarketSnapshot
-		shouldTransit bool
-		expectedState State
-	}{
-		{
-			name: "接近收盘，优先转换到 EndGame",
-			now:  time.Date(2024, 1, 1, 10, 52, 0, 0, time.UTC),
-			snapshot: MarketSnapshot{
-				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-			},
-			shouldTransit: true,
-			expectedState: StateEndGame,
-		},
-		{
-			name: "开仓窗口结束，净仓位为 0，转换到 Running",
-			now:  time.Date(2024, 1, 1, 10, 6, 0, 0, time.UTC),
-			snapshot: MarketSnapshot{
-				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-			},
-			shouldTransit: true,
-			expectedState: StateRunning,
-		},
-		{
-			name: "仍在开仓窗口内，净仓位为 0，不转换",
-			now:  time.Date(2024, 1, 1, 10, 3, 0, 0, time.UTC),
-			snapshot: MarketSnapshot{
-				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-			},
-			shouldTransit: false,
-			expectedState: StateOpening,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := &Engine{
-				openWindow:  5 * time.Minute,
-				closeWindow: 10 * time.Minute,
-				position:    position.NewTracker(), // 初始净仓位为 0
-			}
-			shouldTransit, nextState := e.checkOpeningTransition(tt.now, tt.snapshot)
-			assert.Equal(t, tt.shouldTransit, shouldTransit)
-			if shouldTransit {
-				assert.Equal(t, tt.expectedState, nextState)
-			}
-		})
-	}
-}
-
-func TestCheckOpeningTransitionWithNetPosition(t *testing.T) {
-	// 移除 StateHedging 后，有净仓位不再触发特殊转换
-	// Opening 状态下有净仓位时，会在 openWindow 结束后转换到 Running
-	// 对冲逻辑由 Grid 成交触发，不依赖状态转换
-	e := &Engine{
-		openWindow:  5 * time.Minute,
-		closeWindow: 10 * time.Minute,
-		position:    position.NewTracker(),
-	}
-
-	// 模拟有净仓位 (买入 UP)
-	e.position.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.35))
-
-	snapshot := MarketSnapshot{
-		Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-		End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-	}
-	now := time.Date(2024, 1, 1, 10, 3, 0, 0, time.UTC)
-
-	// 仍在开仓窗口内，不转换（净仓位不影响状态转换）
-	shouldTransit, nextState := e.checkOpeningTransition(now, snapshot)
-	assert.False(t, shouldTransit, "仍在开仓窗口内，不应触发转换")
-	assert.Equal(t, StateOpening, nextState)
 }
 
 func TestCheckRunningTransition(t *testing.T) {
@@ -524,10 +443,10 @@ func TestCheckAndReplaceGrid_StateFilter(t *testing.T) {
 			description: "Init 状态不应执行重新铺单",
 		},
 		{
-			name:        "StateOpening 应执行",
+			name:        "StateOpening 应跳过",
 			state:       StateOpening,
-			shouldSkip:  false,
-			description: "Opening 状态可以执行重新铺单",
+			shouldSkip:  true,
+			description: "Opening 状态不应执行重新铺单",
 		},
 		{
 			name:        "StateRunning 应执行",
@@ -553,7 +472,7 @@ func TestCheckAndReplaceGrid_StateFilter(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			e := &Engine{
 				state:      tt.state,
-				openWindow: 5 * time.Minute,
+				gridWindow: 5 * time.Minute,
 				position:   position.NewTracker(),
 			}
 
@@ -573,42 +492,42 @@ func TestCheckAndReplaceGrid_StateFilter(t *testing.T) {
 }
 
 func TestCheckAndReplaceGrid_OpenWindowFilter(t *testing.T) {
-	// 测试 openWindow 时间窗口过滤
+	// 测试 gridWindow 时间窗口过滤
 	baseTime := time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC)
 
 	tests := []struct {
 		name             string
 		marketStart      time.Time
 		currentTime      time.Time
-		openWindow       time.Duration
+		gridWindow       time.Duration
 		shouldBeInWindow bool
 	}{
 		{
 			name:             "在开盘窗口内 (刚开始)",
 			marketStart:      baseTime,
 			currentTime:      baseTime.Add(1 * time.Minute),
-			openWindow:       5 * time.Minute,
+			gridWindow:       5 * time.Minute,
 			shouldBeInWindow: true,
 		},
 		{
 			name:             "在开盘窗口边界",
 			marketStart:      baseTime,
 			currentTime:      baseTime.Add(4*time.Minute + 59*time.Second),
-			openWindow:       5 * time.Minute,
+			gridWindow:       5 * time.Minute,
 			shouldBeInWindow: true,
 		},
 		{
 			name:             "刚好超出开盘窗口",
 			marketStart:      baseTime,
 			currentTime:      baseTime.Add(5 * time.Minute),
-			openWindow:       5 * time.Minute,
+			gridWindow:       5 * time.Minute,
 			shouldBeInWindow: false,
 		},
 		{
 			name:             "远超出开盘窗口",
 			marketStart:      baseTime,
 			currentTime:      baseTime.Add(30 * time.Minute),
-			openWindow:       5 * time.Minute,
+			gridWindow:       5 * time.Minute,
 			shouldBeInWindow: false,
 		},
 	}
@@ -617,10 +536,10 @@ func TestCheckAndReplaceGrid_OpenWindowFilter(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// 计算是否在窗口内
 			elapsed := tt.currentTime.Sub(tt.marketStart)
-			inWindow := elapsed < tt.openWindow
+			inWindow := elapsed < tt.gridWindow
 
 			assert.Equal(t, tt.shouldBeInWindow, inWindow,
-				"elapsed=%v, openWindow=%v", elapsed, tt.openWindow)
+				"elapsed=%v, gridWindow=%v", elapsed, tt.gridWindow)
 		})
 	}
 }

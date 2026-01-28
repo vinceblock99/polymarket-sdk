@@ -62,8 +62,6 @@ func (e *Engine) checkStateTransition() {
 	switch current {
 	case StateInit:
 		shouldTransition, next = e.checkInitTransition(now, snapshot)
-	case StateOpening:
-		shouldTransition, next = e.checkOpeningTransition(now, snapshot)
 	case StateRunning:
 		shouldTransition, next = e.checkRunningTransition(now, snapshot)
 	case StateEndGame:
@@ -90,37 +88,22 @@ func (e *Engine) checkInitTransition(now time.Time, snapshot MarketSnapshot) (bo
 
 	// Market has started, check if we're still within the opening window
 	timeSinceStart := now.Sub(snapshot.Start)
-	if timeSinceStart < e.openWindow {
+	if timeSinceStart < e.gridWindow {
 		// Still within opening window - proceed to place orders
-		logger.Info("[engine] within opening window, proceeding to open",
+		logger.Info("[engine] within grid window, proceeding to open",
 			"time_since_start", timeSinceStart,
-			"open_window", e.openWindow,
+			"grid_window", e.gridWindow,
 		)
 		return true, StateOpening
 	}
 
 	// Too late for opening - skip this market and wait for next one
-	logger.Warn("[engine] started too late for current market opening, waiting for next market",
+	logger.Warn("[engine] started too late for current market grid window, waiting for next market",
 		"time_since_start", timeSinceStart,
-		"open_window", e.openWindow,
+		"grid_window", e.gridWindow,
 		"market_end", snapshot.End,
 	)
 	return true, StateWaitingNextMarket
-}
-
-// checkOpeningTransition 检查 Opening 状态的转换条件
-func (e *Engine) checkOpeningTransition(now time.Time, snapshot MarketSnapshot) (bool, State) {
-	// 优先检查是否接近收盘
-	if snapshot.End.Sub(now) <= e.closeWindow {
-		return true, StateEndGame
-	}
-
-	// 开仓窗口结束，进入正常运行
-	if now.Sub(snapshot.Start) >= e.openWindow {
-		return true, StateRunning
-	}
-
-	return false, StateOpening
 }
 
 // checkRunningTransition 检查 Running 状态的转换条件
@@ -217,12 +200,16 @@ func (e *Engine) handleOpeningEnter() {
 	if err != nil {
 		logger.Error("[engine] opening grid failed", "error", err)
 		e.recordFailure("opening", err)
+		e.transitionTo(StateStopped)
 		return
 	}
 	e.gridPlaceCount++
 	e.lastGridPlacedAt = time.Now()
 	e.recordSuccess()
 	e.addOrdersPlaced(placed)
+
+	// 铺单结束立刻转换到 Running 状态
+	e.transitionTo(StateRunning)
 }
 
 // handleEndGameEnter 处理进入 EndGame 状态
@@ -332,10 +319,10 @@ func (e *Engine) handleMarketSwitch() {
 //   - hedgeTicker 定时触发 (兜底保护)
 //
 // 执行条件:
-//   - 仅在 Opening 或 Running 状态下执行
+//   - 仅在 Running 状态下执行
 func (e *Engine) checkAndHedge() {
 	state := e.getState()
-	if state != StateOpening && state != StateRunning {
+	if state != StateRunning {
 		return
 	}
 	if e.hedge == nil {
@@ -367,7 +354,7 @@ func (e *Engine) checkAndHedge() {
 }
 
 // checkAndReplaceGrid 检查是否需要补铺网格单
-// 职责：在 openWindow 时间窗口内，当双侧网格单都已成交时重新铺单
+// 职责：在 gridWindow 时间窗口内，当双侧网格单都已成交时重新铺单
 // 注意：首次铺单由 handleOpeningEnter 负责，本函数只负责补铺
 func (e *Engine) checkAndReplaceGrid() {
 	// 1. 首次铺单检查：必须等 handleOpeningEnter 完成首次铺单后才能补铺
@@ -383,13 +370,13 @@ func (e *Engine) checkAndReplaceGrid() {
 	if snapshot.Start.IsZero() {
 		return
 	}
-	if time.Since(snapshot.Start) >= e.openWindow {
-		return // 已超出开盘窗口
+	if time.Since(snapshot.Start) >= e.gridWindow {
+		return // 已超出网格窗口
 	}
 
 	// 3. 状态检查
 	state := e.getState()
-	if state != StateOpening && state != StateRunning {
+	if state != StateRunning {
 		return
 	}
 
@@ -422,7 +409,7 @@ func (e *Engine) checkAndReplaceGrid() {
 	}
 
 	// 双侧网格单都已成交，补铺新网格
-	logger.Info("[engine] grid orders fully filled within open window, placing new grid")
+	logger.Info("[engine] grid orders fully filled within grid window, placing new grid")
 
 	ctx, cancel := context.WithTimeout(e.ctx, 30*time.Second)
 	defer cancel()

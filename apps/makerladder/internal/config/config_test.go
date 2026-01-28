@@ -136,7 +136,7 @@ func createValidStrategy() StrategyConfig {
 				{Price: 0.35, Size: 10},
 				{Price: 0.30, Size: 15},
 			},
-			OpenWindowDuration: "5m",
+			GridWindowDuration: "5m",
 			InitialSpread:      0.10,
 		},
 		Hedge: HedgeConfig{
@@ -388,13 +388,13 @@ func TestStrategyConfig_ParsedDurations(t *testing.T) {
 
 func TestStrategyConfig_ParsedDurations_Defaults(t *testing.T) {
 	cfg := createValidStrategy()
-	cfg.Grid.OpenWindowDuration = ""
+	cfg.Grid.GridWindowDuration = ""
 	cfg.EndGame.CloseWindow = ""
 	cfg.System.PollInterval = ""
 
 	openWindow, closeWindow, pollInterval := cfg.ParsedDurations()
 
-	assert.Equal(t, defaultOpenWindow, openWindow)
+	assert.Equal(t, defaultGridWindow, openWindow)
 	assert.Equal(t, defaultCloseWindow, closeWindow)
 	assert.Equal(t, defaultPollInterval, pollInterval)
 }
@@ -510,7 +510,7 @@ func TestApplyEnvOverrides_Empty(t *testing.T) {
 func TestConstants(t *testing.T) {
 	assert.Equal(t, "linear", HedgePriceDecayLinear)
 	assert.Equal(t, "exponential", HedgePriceDecayExponential)
-	assert.Equal(t, 5*time.Minute, defaultOpenWindow)
+	assert.Equal(t, 5*time.Minute, defaultGridWindow)
 	assert.Equal(t, 1*time.Minute, defaultCloseWindow)
 	assert.Equal(t, 60*time.Second, defaultHedgeRetry)
 	assert.Equal(t, 1*time.Second, defaultPollInterval)

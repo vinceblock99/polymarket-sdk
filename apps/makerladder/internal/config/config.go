@@ -24,7 +24,7 @@ const (
 	envPrivateKey = "POLYMARKET_PRIVATE_KEY"
 
 	// 默认时长
-	defaultOpenWindow   = 5 * time.Minute
+	defaultGridWindow   = 5 * time.Minute
 	defaultCloseWindow  = 1 * time.Minute
 	defaultHedgeRetry   = 60 * time.Second
 	defaultPollInterval = 1 * time.Second
@@ -258,14 +258,14 @@ func (a *AccountConfig) ToBuilderConfig() *sdkconfig.BuilderConfig {
 // ParsedDurations 获取解析后的时长配置 (应用默认值)
 //
 // 返回:
-//   - openWindow: 开盘窗口时长
+//   - gridWindow: 网格窗口时长
 //   - closeWindow: 收盘窗口时长
 //   - pollInterval: 轮询间隔
-func (s *StrategyConfig) ParsedDurations() (openWindow, closeWindow, pollInterval time.Duration) {
-	openWindow = parseDurationOrDefault(s.Grid.OpenWindowDuration, defaultOpenWindow)
+func (s *StrategyConfig) ParsedDurations() (gridWindow, closeWindow, pollInterval time.Duration) {
+	gridWindow = parseDurationOrDefault(s.Grid.GridWindowDuration, defaultGridWindow)
 	closeWindow = parseDurationOrDefault(s.EndGame.CloseWindow, defaultCloseWindow)
 	pollInterval = parseDurationOrDefault(s.System.PollInterval, defaultPollInterval)
-	return openWindow, closeWindow, pollInterval
+	return gridWindow, closeWindow, pollInterval
 }
 
 // HedgeRetryDuration 获取对冲重试间隔

@@ -72,7 +72,7 @@ type Engine struct {
 	tradeWatcher  *tracker.Watcher // WebSocket 成交监听
 
 	// 时间窗口配置
-	openWindow   time.Duration
+	gridWindow   time.Duration
 	closeWindow  time.Duration
 	pollInterval time.Duration
 	hedgeRetry   time.Duration
@@ -122,7 +122,7 @@ func NewEngine(cfg *appconfig.Config) (*Engine, error) {
 		return nil, errors.New("config is required")
 	}
 
-	openWindow, closeWindow, pollInterval := cfg.Strategy.ParsedDurations()
+	gridWindow, closeWindow, pollInterval := cfg.Strategy.ParsedDurations()
 	hedgeRetry := cfg.Strategy.HedgeRetryDuration()
 
 	// 解析 Proxy Wallet 地址 (Builder 配置可能为空)
@@ -134,7 +134,7 @@ func NewEngine(cfg *appconfig.Config) (*Engine, error) {
 	return &Engine{
 		cfg:          cfg,
 		proxyAddr:    proxyAddr,
-		openWindow:   openWindow,
+		gridWindow:   gridWindow,
 		closeWindow:  closeWindow,
 		pollInterval: pollInterval,
 		hedgeRetry:   hedgeRetry,
@@ -283,7 +283,7 @@ func (e *Engine) run() {
 		select {
 		case <-ticker.C:
 			e.checkStateTransition()
-			e.checkAndReplaceGrid() // Opening 状态下检查是否需要重新铺单
+			e.checkAndReplaceGrid() // Running 状态下检查是否需要重新铺单
 		case <-hedgeTicker.C:
 			e.checkAndHedge()
 		case <-positionTicker.C:

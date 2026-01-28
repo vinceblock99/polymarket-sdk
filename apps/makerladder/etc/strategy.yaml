@@ -38,7 +38,7 @@ grid:
     - price: 0.18
       size: 17     # 成本: 3.06 USDC (最低档提高到 0.18)
   # 缩短开盘窗口，减少单边行情下的累积敞口
-  open_window_duration: "3m"
+  grid_window_duration: "3m"
   # 初始价差: 更大的价差更保守
   # UP@0.30 + DOWN@0.30 = 0.60 < 1 - 0.40 = 0.60 ✓
   initial_spread: 0.40

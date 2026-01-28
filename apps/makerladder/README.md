@@ -47,17 +47,14 @@ apps/makerladder/
 ## 状态机
 
 ```
-┌──────────┐   market    ┌───────────┐  open_window   ┌─────────┐  close_window
-│          │   started   │           │   expired      │         │   approaching
+┌──────────┐   market    ┌───────────┐  grid_placed    ┌─────────┐  close_window
+│          │   started   │           │  (instant)      │         │   approaching
 │   INIT   │ ──────────> │  OPENING  │ ─────────────> │ RUNNING │ ────────┐
-│          │             │           │                │         │         │
-└──────────┘             └───────────┘                └─────────┘         │
-     │  ^                      │                                         │
-     │  │                      │ close_window                            │
-     │  │                      │ approaching                             │
-     │  │                      └──────────────────────────────────┐      │
-     │  │                                                         │      │
-     │  │ switch                                                  v      v
+│          │             │ (铺单后    │                │         │         │
+└──────────┘             │  立即转入) │                └─────────┘         │
+     │  ^                └───────────┘                                    │
+     │  │                                                                 │
+     │  │ switch                                                          v
      │  │ completed            ┌───────────────┐  market_ended  ┌─────────┐
      │  └───────────────────── │               │ <───────────── │         │
      │                         │ MARKET_SWITCH │                │ ENDGAME │
@@ -81,8 +78,8 @@ apps/makerladder/
 | 状态 | 说明 | 执行操作 |
 |------|------|----------|
 | **INIT** | 等待市场开始 | 不下单，监控市场时间 |
-| **OPENING** | 开盘铺单阶段 | 在 UP/DOWN 双边铺设网格买单；openWindow 内双侧完全成交后自动重新铺单；Grid 成交触发对冲检查 |
-| **RUNNING** | 正常运行 | 监控成交、同步仓位、队列 merge；Grid 成交触发对冲检查；hedgeTicker 定时兜底对冲 |
+| **OPENING** | 开盘铺单（瞬时） | 铺设 UP/DOWN 双边网格买单后立即转入 RUNNING |
+| **RUNNING** | 正常运行 | 监控成交、同步仓位、队列 merge；gridWindow 内双侧完全成交后自动重新铺单；Grid 成交触发对冲检查；hedgeTicker 定时兜底对冲 |
 | **ENDGAME** | 收盘阶段 | 撤销所有订单，评估仓位盈亏 |
 | **WAITING_NEXT_MARKET** | 等待下一盘 | 启动太晚，跳过当前市场 |
 | **MARKET_SWITCH** | 市场切换 | 撤单、flush merge、赎回、切换市场 |
@@ -183,7 +180,7 @@ grid:
       size: 25
     - price: 0.10
       size: 30
-  open_window_duration: "5m"   # 开盘窗口时长
+  grid_window_duration: "5m"   # 开盘窗口时长
   initial_spread: 0.10         # 初始价差要求（UP + DOWN < 1 - spread）
 
 hedge:
@@ -259,13 +256,13 @@ export POLYMARKET_PRIVATE_KEY="0x..."
 
 ## 核心流程
 
-### 开盘 (OPENING)
-1. **异步**赎回上一盘残余 token（不阻塞铺单）
-2. 检查抵押品余额
-3. 生成 UP/DOWN 双边网格订单
-4. 校验价差安全性 (`UP + DOWN < 1 - spread`)
-5. 提交订单
-6. **双侧完全成交后自动重新铺单**（仅 openWindow 时间窗口内）
+### 开盘 (OPENING → RUNNING)
+1. 检查抵押品余额
+2. 生成 UP/DOWN 双边网格订单
+3. 校验价差安全性 (`UP + DOWN < 1 - spread`)
+4. 提交订单
+5. 铺单完成后立即转入 RUNNING（无论成功或失败）
+6. **双侧完全成交后自动重新铺单**（由 RUNNING 状态在 gridWindow 时间窗口内执行）
 
 ### 运行 (RUNNING)
 1. WebSocket 实时接收成交事件
@@ -274,7 +271,7 @@ export POLYMARKET_PRIVATE_KEY="0x..."
 4. 监控市场时间
 
 ### 对冲逻辑
-对冲不再是独立状态，而是在 Opening/Running 状态下由 Grid 成交事件驱动：
+对冲不再是独立状态，而是在 Running 状态下由 Grid 成交事件驱动：
 1. Grid 铺单成交 → `handleFill()` 检测为 Grid 订单 → 立即调用 `checkAndHedge()`
 2. 计算对冲方向和数量 (hedgeSize = |net|)
 3. 根据时间进度计算对冲价格 (progress 越大价格越激进)

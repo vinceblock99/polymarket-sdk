@@ -61,7 +61,7 @@ func TestState_CanTransitionTo_FromOpening(t *testing.T) {
 		{StateInit, false},
 		{StateOpening, false},
 		{StateRunning, true},
-		{StateEndGame, true},
+		{StateEndGame, false},
 		{StateMarketSwitch, false},
 		{StateStopped, true},
 	}

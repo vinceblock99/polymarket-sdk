@@ -62,7 +62,7 @@ func (s State) String() string {
 //
 // 状态转换规则 (线性推进):
 //   - Init → Opening, WaitingNextMarket, Stopped
-//   - Opening → Running, EndGame, Stopped
+//   - Opening → Running, Stopped
 //   - Running → EndGame, Stopped
 //   - EndGame → MarketSwitch, Stopped
 //   - WaitingNextMarket → MarketSwitch, Stopped
@@ -73,7 +73,7 @@ func (s State) CanTransitionTo(next State) bool {
 	case StateInit:
 		return next == StateOpening || next == StateWaitingNextMarket || next == StateStopped
 	case StateOpening:
-		return next == StateRunning || next == StateEndGame || next == StateStopped
+		return next == StateRunning || next == StateStopped
 	case StateRunning:
 		return next == StateEndGame || next == StateStopped
 	case StateEndGame:
@@ -93,13 +93,13 @@ func (s State) CanTransitionTo(next State) bool {
 func transitionReason(from, to State) string {
 	switch {
 	case from == StateInit && to == StateOpening:
-		return "within_open_window"
+		return "market_started"
 	case from == StateInit && to == StateWaitingNextMarket:
-		return "missed_open_window"
+		return "missed_grid_window"
 	case from == StateOpening && to == StateRunning:
-		return "open_window_ended"
-	case from == StateOpening && to == StateEndGame:
-		return "close_window_reached"
+		return "grid_placed"
+	case from == StateOpening && to == StateStopped:
+		return "grid_place_failed"
 	case from == StateRunning && to == StateEndGame:
 		return "close_window_reached"
 	case from == StateEndGame && to == StateMarketSwitch:
