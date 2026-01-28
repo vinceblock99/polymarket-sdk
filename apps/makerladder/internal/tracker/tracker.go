@@ -323,7 +323,7 @@ func (t *FillTracker) handleOrderUpdate(msg *websocket.OrderMessage) {
 			t.processedTrades[tradeID] = struct{}{}
 		}
 
-		t.logger.Info("[tracker] maker fill",
+		t.logger.Debug("[tracker] maker fill",
 			"order_id", msg.ID,
 			"outcome", outcome,
 			"side", msg.Side,
@@ -461,7 +461,7 @@ func (t *FillTracker) handleTradeMatched(msg *websocket.TradeMessage) {
 		}
 		fillCallback = t.onFill
 
-		t.logger.Info("[tracker] taker fill",
+		t.logger.Debug("[tracker] taker fill",
 			"trade_id", msg.ID,
 			"taker_order_id", msg.TakerOrderID,
 			"outcome", outcome,
@@ -506,7 +506,7 @@ func (t *FillTracker) processPendingTakerTrade(msg *websocket.TradeMessage) *Fil
 		Timestamp: parseTimestamp(msg.Timestamp),
 	}
 
-	t.logger.Info("[tracker] processed pending taker fill",
+	t.logger.Debug("[tracker] processed pending taker fill",
 		"trade_id", msg.ID,
 		"taker_order_id", msg.TakerOrderID,
 		"outcome", outcome,

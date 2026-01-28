@@ -36,9 +36,10 @@ const (
 
 // Request merge 请求
 type Request struct {
-	Size      int64     // 请求 merge 的数量
-	Timestamp time.Time // 请求时间
-	Force     bool      // 是否强制执行 (忽略阈值检查)
+	Size        int64       // 请求 merge 的数量
+	Timestamp   time.Time   // 请求时间
+	Force       bool        // 是否强制执行 (忽略阈值检查)
+	ConditionID common.Hash // 请求时的市场 conditionID (用于校验)
 }
 
 // Result merge 结果
@@ -203,24 +204,31 @@ func (m *Manager) QueueMerge(size int64, force bool) bool {
 	}
 	pending := m.pendingSize
 	threshold := m.mergeThreshold
-	m.mu.Unlock()
-
-	if pending <= 0 {
-		return false
-	}
+	conditionID := m.conditionID
 
 	shouldMerge := force || pending >= threshold
-	if !shouldMerge {
+	if !shouldMerge || pending <= 0 {
+		m.mu.Unlock()
 		return false
 	}
 
+	// 先清零再发送，避免竞态条件导致丢失后续新增的 size
+	m.pendingSize = 0
+	m.mu.Unlock()
+
 	select {
-	case m.requestCh <- Request{Size: pending, Timestamp: time.Now(), Force: force}:
-		m.mu.Lock()
-		m.pendingSize = 0
-		m.mu.Unlock()
+	case m.requestCh <- Request{
+		Size:        pending,
+		Timestamp:   time.Now(),
+		Force:       force,
+		ConditionID: conditionID,
+	}:
 		return true
 	default:
+		// 发送失败，把 pending 加回去
+		m.mu.Lock()
+		m.pendingSize += pending
+		m.mu.Unlock()
 		logger.Warn("[merge] channel full, skipping")
 		return false
 	}
@@ -263,11 +271,6 @@ func (m *Manager) Stats() (totalMerged int64, totalProfit decimal.Decimal, merge
 	return m.totalMerged, m.totalProfit, m.mergeCount
 }
 
-// Results 获取结果通道 (用于监控)
-func (m *Manager) Results() <-chan Result {
-	return m.resultCh
-}
-
 // ============================================================================
 // Worker 协程
 // ============================================================================
@@ -277,11 +280,18 @@ func (m *Manager) worker(ctx context.Context) {
 	for {
 		select {
 		case req := <-m.requestCh:
-			// 速率限制: 确保两次 merge 之间有最小间隔
+			// 校验请求是否属于当前市场 (市场切换后旧请求应丢弃)
 			m.mu.Lock()
+			currentConditionID := m.conditionID
 			lastMerge := m.lastMergeAt
 			m.mu.Unlock()
 
+			if req.ConditionID != currentConditionID {
+				// 旧市场的请求，丢弃
+				continue
+			}
+
+			// 速率限制: 确保两次 merge 之间有最小间隔
 			if elapsed := time.Since(lastMerge); elapsed < minMergeInterval {
 				time.Sleep(minMergeInterval - elapsed)
 			}

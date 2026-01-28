@@ -67,9 +67,18 @@ func (e *Engine) initTradeWatcher() error {
 	return nil
 }
 
-// handleFill 处理成交回调 (MATCHED 事件)
-// 用于更新 MATCHED 仓位，用于 hedge 计算
-// 注意：merge 队列在 handleMined 中处理，因为只有上链后的 token 才能 merge
+// handleFill 处理成交回调
+//
+// 数据来源 (由 FillTracker 统一回调):
+//   - Maker 成交: Order UPDATE 消息 → handleOrderUpdate → fillCallback
+//   - Taker 成交: Trade MATCHED 消息 → handleTradeMatched → fillCallback
+//
+// 处理逻辑:
+//  1. 校验 fill 数据有效性
+//  2. 更新 MATCHED 仓位 (用于 hedge 计算)
+//  4. 触发状态检查 (可能进入 HEDGING 状态)
+//
+// 注意: merge 队列在 handleMined 中处理，因为只有上链后的 token 才能 merge
 func (e *Engine) handleFill(fill tracker.Fill) {
 	// 校验 fill 数据
 	if !e.validateFill(fill) {
@@ -81,16 +90,24 @@ func (e *Engine) handleFill(fill tracker.Fill) {
 		return
 	}
 
-	logger.Info("[engine] fill received",
+	// 更新 MATCHED 仓位 (用于 hedge 计算)
+	e.position.ApplyTrade(fill.Outcome, fill.Side, fill.Size, fill.Price)
+
+	// 获取更新后的仓位状态
+	upSize := e.position.UpSize()
+	downSize := e.position.DownSize()
+	net := e.position.GetNetPosition()
+
+	logger.Info("[engine] order fill received",
 		"outcome", fill.Outcome,
 		"side", fill.Side,
 		"price", fill.Price.String(),
 		"size", fill.Size,
 		"is_maker", fill.IsMaker,
+		"up", upSize,
+		"down", downSize,
+		"net", net,
 	)
-
-	// 更新 MATCHED 仓位 (用于 hedge 计算)
-	e.position.ApplyTrade(fill.Outcome, fill.Side, fill.Size, fill.Price)
 	e.addTradesProcessed(1)
 
 	// 更新最大净敞口统计

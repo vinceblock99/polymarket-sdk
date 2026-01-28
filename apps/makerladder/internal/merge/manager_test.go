@@ -233,15 +233,6 @@ func TestManager_Stop(t *testing.T) {
 	assert.NotNil(t, manager)
 }
 
-// TestManager_Results_Channel tests result channel access
-func TestManager_Results(t *testing.T) {
-	manager := createTestManager(50)
-
-	resultCh := manager.Results()
-
-	assert.NotNil(t, resultCh)
-}
-
 // ============================================================================
 // 类型测试
 // ============================================================================
