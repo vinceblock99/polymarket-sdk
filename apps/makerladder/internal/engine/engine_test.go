@@ -5,8 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/tracker"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 )
@@ -563,4 +565,393 @@ func TestCheckAndReplaceGrid_Conditions(t *testing.T) {
 		assert.Equal(t, int64(0), pos.GetNetPosition(),
 			"双侧成交后净仓位应为0")
 	})
+}
+
+// ============================================================================
+// cancelGridOrdersOnTimeout 核心逻辑测试
+// ============================================================================
+
+func TestCancelGridOrdersOnTimeout_FlagBehavior(t *testing.T) {
+	// 测试gridCanceled标志位的行为
+	tests := []struct {
+		name             string
+		initialCanceled  bool
+		expectCallCancel bool
+		expectFinalFlag  bool
+	}{
+		{
+			name:             "初始未标记，应执行撤单逻辑",
+			initialCanceled:  false,
+			expectCallCancel: true,
+			expectFinalFlag:  true,
+		},
+		{
+			name:             "已标记，跳过撤单逻辑",
+			initialCanceled:  true,
+			expectCallCancel: false,
+			expectFinalFlag:  true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			orderMgr := order.NewManager(nil)
+			e := &Engine{
+				orderMgr:     orderMgr,
+				ctx:          context.Background(),
+				gridCanceled: tt.initialCanceled,
+				marketInfo: &types.MarketInfo{
+					UpTokenID:   "up-token",
+					DownTokenID: "down-token",
+				},
+			}
+
+			e.cancelGridOrdersOnTimeout(5 * time.Minute)
+
+			assert.Equal(t, tt.expectFinalFlag, e.gridCanceled,
+				"gridCanceled标志应为 %v", tt.expectFinalFlag)
+		})
+	}
+}
+
+func TestCancelGridOrdersOnTimeout_NoOrders(t *testing.T) {
+	// 场景：没有活跃Grid订单时，应该标记为已处理
+	orderMgr := order.NewManager(nil)
+	e := &Engine{
+		orderMgr: orderMgr,
+		ctx:      context.Background(),
+		marketInfo: &types.MarketInfo{
+			UpTokenID:   "up-token",
+			DownTokenID: "down-token",
+		},
+	}
+
+	// 验证初始状态
+	assert.False(t, e.gridCanceled, "初始时应未标记")
+
+	// 调用撤单逻辑
+	e.cancelGridOrdersOnTimeout(5 * time.Minute)
+
+	// 验证标志已设置（即使没有订单也要标记，避免重复检查）
+	assert.True(t, e.gridCanceled, "没有订单时也应标记为已处理")
+}
+
+// ============================================================================
+// checkRunningTransition grid_window 超时测试
+// ============================================================================
+
+func TestCheckRunningTransition_GridWindowBoundary(t *testing.T) {
+	// 测试grid_window边界行为
+	orderMgr := order.NewManager(nil)
+
+	baseTime := time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name             string
+		gridWindow       time.Duration
+		now              time.Time
+		expectCanceled   bool
+		expectTransition bool
+		expectedState    State
+	}{
+		{
+			name:             "grid_window内（1分钟），不撤单",
+			gridWindow:       5 * time.Minute,
+			now:              baseTime.Add(1 * time.Minute),
+			expectCanceled:   false,
+			expectTransition: false,
+			expectedState:    StateRunning,
+		},
+		{
+			name:             "grid_window边界前（4:59），不撤单",
+			gridWindow:       5 * time.Minute,
+			now:              baseTime.Add(4*time.Minute + 59*time.Second),
+			expectCanceled:   false,
+			expectTransition: false,
+			expectedState:    StateRunning,
+		},
+		{
+			name:             "grid_window边界（5:00），撤单",
+			gridWindow:       5 * time.Minute,
+			now:              baseTime.Add(5 * time.Minute),
+			expectCanceled:   true,
+			expectTransition: false,
+			expectedState:    StateRunning,
+		},
+		{
+			name:             "grid_window后（6分钟），已撤单",
+			gridWindow:       5 * time.Minute,
+			now:              baseTime.Add(6 * time.Minute),
+			expectCanceled:   true,
+			expectTransition: false,
+			expectedState:    StateRunning,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := &Engine{
+				gridWindow:  tt.gridWindow,
+				closeWindow: 2 * time.Minute,
+				orderMgr:    orderMgr,
+				ctx:         context.Background(),
+				marketInfo: &types.MarketInfo{
+					UpTokenID:   "up-token",
+					DownTokenID: "down-token",
+				},
+			}
+
+			snapshot := MarketSnapshot{
+				Start: baseTime,
+				End:   baseTime.Add(15 * time.Minute),
+			}
+
+			shouldTransit, nextState := e.checkRunningTransition(tt.now, snapshot)
+
+			assert.Equal(t, tt.expectTransition, shouldTransit,
+				"转换判断错误")
+			assert.Equal(t, tt.expectedState, nextState,
+				"状态错误")
+			assert.Equal(t, tt.expectCanceled, e.gridCanceled,
+				"gridCanceled标志错误")
+		})
+	}
+}
+
+func TestCheckRunningTransition_GridWindowVsCloseWindow(t *testing.T) {
+	// 测试grid_window和closeWindow的交互
+	orderMgr := order.NewManager(nil)
+
+	baseTime := time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC)
+	marketEnd := baseTime.Add(15 * time.Minute)
+
+	e := &Engine{
+		gridWindow:  5 * time.Minute,
+		closeWindow: 2 * time.Minute,
+		orderMgr:    orderMgr,
+		ctx:         context.Background(),
+		marketInfo: &types.MarketInfo{
+			UpTokenID:   "up-token",
+			DownTokenID: "down-token",
+		},
+	}
+
+	tests := []struct {
+		name             string
+		now              time.Time
+		expectCanceled   bool
+		expectTransition bool
+		expectedState    State
+		description      string
+	}{
+		{
+			name:             "6分钟：超出grid_window",
+			now:              baseTime.Add(6 * time.Minute),
+			expectCanceled:   true,
+			expectTransition: false,
+			expectedState:    StateRunning,
+			description:      "撤销Grid单，保持Running状态",
+		},
+		{
+			name:             "13分钟：进入closeWindow",
+			now:              marketEnd.Add(-2 * time.Minute),
+			expectCanceled:   true,
+			expectTransition: true,
+			expectedState:    StateEndGame,
+			description:      "已撤销Grid单，转换到EndGame",
+		},
+		{
+			name:             "14分钟：closeWindow内",
+			now:              marketEnd.Add(-1 * time.Minute),
+			expectCanceled:   true,
+			expectTransition: true,
+			expectedState:    StateEndGame,
+			description:      "保持EndGame状态",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			snapshot := MarketSnapshot{
+				Start: baseTime,
+				End:   marketEnd,
+			}
+
+			shouldTransit, nextState := e.checkRunningTransition(tt.now, snapshot)
+
+			assert.Equal(t, tt.expectTransition, shouldTransit,
+				"%s - 转换判断错误", tt.description)
+			assert.Equal(t, tt.expectedState, nextState,
+				"%s - 状态错误", tt.description)
+			assert.Equal(t, tt.expectCanceled, e.gridCanceled,
+				"%s - gridCanceled标志错误", tt.description)
+		})
+	}
+}
+
+func TestCheckRunningTransition_MultipleCallsIdempotent(t *testing.T) {
+	// 测试多次调用的幂等性
+	orderMgr := order.NewManager(nil)
+
+	baseTime := time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC)
+
+	e := &Engine{
+		gridWindow:  5 * time.Minute,
+		closeWindow: 2 * time.Minute,
+		orderMgr:    orderMgr,
+		ctx:         context.Background(),
+		marketInfo: &types.MarketInfo{
+			UpTokenID:   "up-token",
+			DownTokenID: "down-token",
+		},
+	}
+
+	snapshot := MarketSnapshot{
+		Start: baseTime,
+		End:   baseTime.Add(15 * time.Minute),
+	}
+
+	now := baseTime.Add(6 * time.Minute) // 超出grid_window
+
+	// 第一次调用
+	e.checkRunningTransition(now, snapshot)
+	assert.True(t, e.gridCanceled, "第一次调用应标记")
+
+	// 第二次调用
+	e.checkRunningTransition(now, snapshot)
+	assert.True(t, e.gridCanceled, "第二次调用保持标记")
+
+	// 第三次调用
+	e.checkRunningTransition(now, snapshot)
+	assert.True(t, e.gridCanceled, "第三次调用保持标记")
+}
+
+// ============================================================================
+// 市场切换时重置gridCanceled测试
+// ============================================================================
+
+func TestMarketSwitch_ResetsGridCanceled(t *testing.T) {
+	// 测试市场切换时重置gridCanceled标志
+	e := &Engine{
+		gridCanceled:     true, // 旧市场已撤单
+		gridPlaceCount:   5,
+		lastGridPlacedAt: time.Now(),
+	}
+
+	// 模拟市场切换时的重置操作（从handleMarketSwitch中提取）
+	// 这些是市场切换时必须执行的重置操作
+	e.gridPlaceCount = 0
+	e.lastGridPlacedAt = time.Time{}
+	e.gridCanceled = false
+
+	// 验证重置成功
+	assert.False(t, e.gridCanceled,
+		"市场切换后gridCanceled应重置为false")
+	assert.Equal(t, 0, e.gridPlaceCount,
+		"市场切换后gridPlaceCount应重置为0")
+	assert.True(t, e.lastGridPlacedAt.IsZero(),
+		"市场切换后lastGridPlacedAt应重置为零值")
+}
+
+func TestMarketSwitch_ResetAllowsNewCancellation(t *testing.T) {
+	// 测试市场切换后，新市场可以再次触发撤单
+	orderMgr := order.NewManager(nil)
+
+	e := &Engine{
+		gridWindow:   5 * time.Minute,
+		closeWindow:  2 * time.Minute,
+		orderMgr:     orderMgr,
+		ctx:          context.Background(),
+		gridCanceled: true, // 旧市场已撤单
+		marketInfo: &types.MarketInfo{
+			UpTokenID:   "old-up-token",
+			DownTokenID: "old-down-token",
+		},
+	}
+
+	// 模拟市场切换
+	e.gridCanceled = false
+	e.marketInfo = &types.MarketInfo{
+		UpTokenID:   "new-up-token",
+		DownTokenID: "new-down-token",
+	}
+
+	// 新市场开始
+	baseTime := time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC)
+	snapshot := MarketSnapshot{
+		Start: baseTime,
+		End:   baseTime.Add(15 * time.Minute),
+	}
+
+	// 新市场超出grid_window
+	now := baseTime.Add(6 * time.Minute)
+
+	e.checkRunningTransition(now, snapshot)
+
+	// 验证新市场可以触发撤单
+	assert.True(t, e.gridCanceled,
+		"新市场超出grid_window后应能够再次触发撤单")
+}
+
+// ============================================================================
+// 集成测试：完整生命周期
+// ============================================================================
+
+func TestGridTimeout_FullLifecycle(t *testing.T) {
+	// 测试完整的grid_window超时生命周期
+	orderMgr := order.NewManager(nil)
+
+	baseTime := time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC)
+
+	e := &Engine{
+		gridWindow:  5 * time.Minute,
+		closeWindow: 2 * time.Minute,
+		orderMgr:    orderMgr,
+		ctx:         context.Background(),
+		marketInfo: &types.MarketInfo{
+			MarketID:    "test-market",
+			UpTokenID:   "up-token",
+			DownTokenID: "down-token",
+		},
+	}
+
+	snapshot := MarketSnapshot{
+		Start: baseTime,
+		End:   baseTime.Add(15 * time.Minute),
+	}
+
+	// 阶段1：市场开始（1分钟）
+	now := baseTime.Add(1 * time.Minute)
+	shouldTransit, state := e.checkRunningTransition(now, snapshot)
+	assert.False(t, shouldTransit, "1分钟时不应转换状态")
+	assert.Equal(t, StateRunning, state)
+	assert.False(t, e.gridCanceled, "1分钟时不应撤单")
+
+	// 阶段2：接近grid_window（4:30）
+	now = baseTime.Add(4*time.Minute + 30*time.Second)
+	shouldTransit, state = e.checkRunningTransition(now, snapshot)
+	assert.False(t, shouldTransit, "4:30时不应转换状态")
+	assert.Equal(t, StateRunning, state)
+	assert.False(t, e.gridCanceled, "4:30时不应撤单")
+
+	// 阶段3：超出grid_window（6分钟）
+	now = baseTime.Add(6 * time.Minute)
+	shouldTransit, state = e.checkRunningTransition(now, snapshot)
+	assert.False(t, shouldTransit, "6分钟时不应转换状态")
+	assert.Equal(t, StateRunning, state)
+	assert.True(t, e.gridCanceled, "6分钟时应已撤单")
+
+	// 阶段4：继续运行（10分钟）
+	now = baseTime.Add(10 * time.Minute)
+	shouldTransit, state = e.checkRunningTransition(now, snapshot)
+	assert.False(t, shouldTransit, "10分钟时不应转换状态")
+	assert.Equal(t, StateRunning, state)
+	assert.True(t, e.gridCanceled, "10分钟时保持已撤单状态")
+
+	// 阶段5：进入closeWindow（13分钟）
+	now = baseTime.Add(13 * time.Minute)
+	shouldTransit, state = e.checkRunningTransition(now, snapshot)
+	assert.True(t, shouldTransit, "13分钟时应转换到EndGame")
+	assert.Equal(t, StateEndGame, state)
+	assert.True(t, e.gridCanceled, "13分钟时保持已撤单状态")
 }

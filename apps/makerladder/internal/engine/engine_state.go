@@ -108,7 +108,13 @@ func (e *Engine) checkInitTransition(now time.Time, snapshot MarketSnapshot) (bo
 
 // checkRunningTransition 检查 Running 状态的转换条件
 func (e *Engine) checkRunningTransition(now time.Time, snapshot MarketSnapshot) (bool, State) {
-	// 检查是否进入收盘窗口
+	// 1. 检查是否超出grid_window，撤销未成交Grid订单
+	timeSinceStart := now.Sub(snapshot.Start)
+	if timeSinceStart >= e.gridWindow {
+		e.cancelGridOrdersOnTimeout(timeSinceStart)
+	}
+
+	// 2. 检查是否进入收盘窗口
 	if snapshot.End.Sub(now) <= e.closeWindow {
 		return true, StateEndGame
 	}
@@ -292,6 +298,7 @@ func (e *Engine) handleMarketSwitch() {
 	e.position.Reset()               // 重置仓位追踪器，清除旧市场数据
 	e.gridPlaceCount = 0             // 重置铺单计数，新市场从0开始
 	e.lastGridPlacedAt = time.Time{} // 重置铺单时间戳
+	e.gridCanceled = false           // 重置Grid超时撤单标志
 
 	// 重新订阅 WebSocket 到新市场
 	if e.tradeWatcher != nil {
@@ -424,4 +431,75 @@ func (e *Engine) checkAndReplaceGrid() {
 	e.lastGridPlacedAt = time.Now()
 	e.recordSuccess()
 	e.addOrdersPlaced(placed)
+}
+
+// cancelGridOrdersOnTimeout 在超出grid_window后撤销未成交的Grid订单
+// 职责：防止单边行情继续吃旧Grid单，限制净敞口风险
+// 特性：只执行一次（通过 gridCanceled 标志位）
+func (e *Engine) cancelGridOrdersOnTimeout(timeSinceStart time.Duration) {
+	// 1. 避免重复撤单
+	if e.gridCanceled {
+		return
+	}
+
+	// 2. 检查依赖组件
+	if e.orderMgr == nil || e.marketInfo == nil {
+		e.gridCanceled = true
+		return
+	}
+
+	// 3. 检查是否有活跃Grid订单
+	gridOrders := e.orderMgr.ActiveOrdersByPurpose(order.PurposeGrid)
+	if len(gridOrders) == 0 {
+		// 没有Grid订单，标记已处理
+		e.gridCanceled = true
+		return
+	}
+
+	// 4. 计算未成交的UP/DOWN订单数量
+	var upCount, downCount int
+	for _, o := range gridOrders {
+		if o.TokenID == e.marketInfo.UpTokenID {
+			upCount++
+		} else if o.TokenID == e.marketInfo.DownTokenID {
+			downCount++
+		}
+	}
+
+	logger.Info("[engine] grid window expired, canceling remaining grid orders",
+		"time_since_start", timeSinceStart,
+		"grid_window", e.gridWindow,
+		"total_orders", len(gridOrders),
+		"up_orders", upCount,
+		"down_orders", downCount,
+	)
+
+	// 5. 撤销订单
+	ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
+	defer cancel()
+
+	resp, err := e.orderMgr.CancelOrders(ctx, order.CollectOrderIDs(gridOrders))
+	if err != nil {
+		logger.Error("[engine] cancel grid orders failed", "error", err)
+		return
+	}
+
+	// 6. 记录撤单结果
+	if resp != nil {
+		if len(resp.Canceled) > 0 {
+			logger.Info("[engine] grid orders canceled",
+				"count", len(resp.Canceled),
+				"total_orders", len(gridOrders),
+			)
+		}
+		if len(resp.NotCanceled) > 0 {
+			logger.Warn("[engine] some grid orders failed to cancel",
+				"count", len(resp.NotCanceled),
+				"total_orders", len(gridOrders),
+			)
+		}
+	}
+
+	// 7. 标记已撤单
+	e.gridCanceled = true
 }
