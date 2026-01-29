@@ -18,7 +18,7 @@ var (
 // MarketClient Market Channel 订单簿客户端，实现对外接口
 type MarketClient struct {
 	mu      sync.RWMutex
-	manager *MarketManager
+	manager *marketManager
 	config  *Config
 	started bool
 }
@@ -51,7 +51,7 @@ func (s *MarketClient) Subscribe(tokenIDs []string) error {
 		return errors.New("tokenIDs cannot be empty")
 	}
 
-	s.manager = NewMarketManager(s.config)
+	s.manager = newMarketManager(s.config)
 	if err := s.manager.Subscribe(tokenIDs); err != nil {
 		s.manager = nil
 		return err

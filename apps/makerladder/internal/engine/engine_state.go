@@ -300,11 +300,11 @@ func (e *Engine) handleMarketSwitch() {
 	e.lastGridPlacedAt = time.Time{} // 重置铺单时间戳
 	e.gridCanceled = false           // 重置Grid超时撤单标志
 
-	// 重新订阅 WebSocket 到新市场
+	// 重新订阅 WebSocket 到新市场 (包括成交和订单簿)
 	if e.tradeWatcher != nil {
 		e.tradeWatcher.SetTokenOutcomes(nextInfo.UpTokenID, nextInfo.DownTokenID)
 		if err := e.tradeWatcher.Resubscribe([]string{nextInfo.ConditionID}); err != nil {
-			logger.Error("[engine] failed to resubscribe trade watcher", "error", err)
+			logger.Error("[engine] failed to resubscribe watcher", "error", err)
 			e.transitionTo(StateStopped)
 			return
 		}

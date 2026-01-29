@@ -15,6 +15,7 @@ import (
 	"github.com/polymarket/go-sdk/internal/config"
 	"github.com/polymarket/go-sdk/internal/market"
 	"github.com/polymarket/go-sdk/internal/websocket"
+	"github.com/shopspring/decimal"
 )
 
 // BaseSlug 配置 - Bitcoin Up or Down 15m 市场
@@ -171,8 +172,12 @@ func main() {
 		}
 	}
 
-	// 7. 监听订单簿更新
-	fmt.Println("\n=== 监听订单簿更新 (15秒) ===")
+	// 7. 测试高级功能 (策略相关)
+	fmt.Println("\n=== 测试高级功能 (策略相关) ===")
+	testAdvancedFeatures(marketClient, tokenIDs)
+
+	// 8. 监听订单簿更新
+	fmt.Println("\n=== 监听订单簿更新 (5秒) ===")
 	updateChan := marketClient.Updates()
 	stopChan := make(chan struct{})
 
@@ -212,13 +217,13 @@ func main() {
 	select {
 	case <-sigChan:
 		fmt.Println("\n收到退出信号")
-	case <-time.After(15 * time.Second):
+	case <-time.After(5 * time.Second):
 		fmt.Println("\n监听超时")
 	}
 
 	close(stopChan)
 
-	// 8. 打印连接状态
+	// 9. 打印连接状态
 	fmt.Println("\n=== 连接状态 ===")
 	status := marketClient.GetConnectionStatus()
 	for connID, state := range status {
@@ -226,6 +231,96 @@ func main() {
 	}
 
 	fmt.Println("\n=== 测试完成 ===")
+}
+
+// ============================================================================
+// 高级功能测试 (策略相关)
+// ============================================================================
+
+func testAdvancedFeatures(marketClient *websocket.MarketClient, tokenIDs []string) {
+	for i, tokenID := range tokenIDs {
+		label := "Up/YES"
+		if i == 1 {
+			label = "Down/NO"
+		}
+
+		fmt.Printf("\n--- %s Token 高级功能 ---\n", label)
+
+		if !marketClient.IsInitialized(tokenID) {
+			fmt.Println("  (未初始化，跳过)")
+			continue
+		}
+
+		// 获取 BBO 作为基准
+		bbo, err := marketClient.GetBBO(tokenID)
+		if err != nil || bbo.BestBid == nil || bbo.BestAsk == nil {
+			fmt.Println("  (BBO 不可用，跳过)")
+			continue
+		}
+
+		bestBid := bbo.BestBid.Price
+		bestAsk := bbo.BestAsk.Price
+		fmt.Printf("当前 BBO: %s / %s\n", bestBid, bestAsk)
+
+		// 1. SimulateBuyAsks - 模拟吃单买入 100 个 token
+		fmt.Println("\n[测试] SimulateBuyAsks - 模拟买入 100 个:")
+		if result, err := marketClient.SimulateBuyAsks(tokenID, decimal.NewFromInt(100)); err == nil {
+			fmt.Printf("  完全成交: %v\n", result.IsFullFill)
+			fmt.Printf("  成交数量: %s\n", result.FilledSize)
+			fmt.Printf("  总成本: %s USDC\n", result.TotalCost.Round(4))
+			fmt.Printf("  加权平均价: %s\n", result.AvgPrice.Round(6))
+			if !result.IsFullFill {
+				fmt.Printf("  剩余数量: %s\n", result.RemainSize)
+			}
+			fmt.Printf("  吃单档位: %d 档\n", len(result.Orders))
+		} else {
+			fmt.Printf("  失败: %v\n", err)
+		}
+
+		// 2. ScanAsksBelow - 扫描价格低于 bestAsk * 1.05 的所有卖单
+		fmt.Println("\n[测试] ScanAsksBelow - 扫描卖单 (价格 <= bestAsk * 1.05):")
+		maxPrice := bestAsk.Mul(decimal.NewFromFloat(1.05))
+		if result, err := marketClient.ScanAsksBelow(tokenID, maxPrice); err == nil {
+			fmt.Printf("  总数量: %s\n", result.TotalSize)
+			fmt.Printf("  加权平均价: %s\n", result.AvgPrice.Round(6))
+			fmt.Printf("  档位数: %d 档\n", len(result.Orders))
+			if len(result.Orders) > 0 && len(result.Orders) <= 5 {
+				fmt.Println("  详细档位:")
+				for j, order := range result.Orders {
+					fmt.Printf("    [%d] %s @ %s\n", j+1, order.Price, order.Size)
+				}
+			}
+		} else {
+			fmt.Printf("  失败: %v\n", err)
+		}
+
+		// 3. ScanBidsAbove - 扫描价格高于 bestBid * 0.95 的所有买单
+		fmt.Println("\n[测试] ScanBidsAbove - 扫描买单 (价格 >= bestBid * 0.95):")
+		minPrice := bestBid.Mul(decimal.NewFromFloat(0.95))
+		if result, err := marketClient.ScanBidsAbove(tokenID, minPrice); err == nil {
+			fmt.Printf("  总数量: %s\n", result.TotalSize)
+			fmt.Printf("  加权平均价: %s\n", result.AvgPrice.Round(6))
+			fmt.Printf("  档位数: %d 档\n", len(result.Orders))
+			if len(result.Orders) > 0 && len(result.Orders) <= 5 {
+				fmt.Println("  详细档位:")
+				for j, order := range result.Orders {
+					fmt.Printf("    [%d] %s @ %s\n", j+1, order.Price, order.Size)
+				}
+			}
+		} else {
+			fmt.Printf("  失败: %v\n", err)
+		}
+
+		// 4. 价差分析
+		fmt.Println("\n[分析] 价差和中间价:")
+		if mid, err := marketClient.GetMidPrice(tokenID); err == nil {
+			fmt.Printf("  中间价: %s\n", mid.Round(6))
+		}
+		if spread, err := marketClient.GetSpread(tokenID); err == nil {
+			spreadPct := spread.Div(bestBid).Mul(decimal.NewFromInt(100))
+			fmt.Printf("  价差: %s (%.3f%%)\n", spread.Round(6), spreadPct.InexactFloat64())
+		}
+	}
 }
 
 // ============================================================================

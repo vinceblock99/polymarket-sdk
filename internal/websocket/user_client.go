@@ -13,7 +13,7 @@ type UserClient struct {
 
 	config      *Config
 	authPayload *WSAuthPayload
-	manager     *UserManager
+	manager     *userManager
 
 	started   bool
 	closeChan chan struct{}
@@ -60,7 +60,7 @@ func (c *UserClient) Subscribe(markets []string) error {
 		return errors.New("markets cannot be empty")
 	}
 
-	c.manager = NewUserManager(c.config, c.authPayload)
+	c.manager = newUserManager(c.config, c.authPayload)
 	if err := c.manager.Subscribe(markets); err != nil {
 		c.manager = nil
 		return err

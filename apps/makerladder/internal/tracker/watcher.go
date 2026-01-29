@@ -9,10 +9,11 @@ import (
 
 	"github.com/polymarket/go-sdk/internal/auth"
 	"github.com/polymarket/go-sdk/internal/websocket"
+	"github.com/shopspring/decimal"
 )
 
 // Watcher WebSocket 订阅管理器
-// 负责管理 User Channel 连接，分发消息到 FillTracker
+// 负责管理 User Channel (成交) 和 Market Channel (订单簿) 连接
 type Watcher struct {
 	mu sync.RWMutex
 
@@ -20,13 +21,18 @@ type Watcher struct {
 	credentials *auth.Credentials
 
 	// WebSocket 客户端
-	userClient *websocket.UserClient
+	userClient   *websocket.UserClient   // User Channel: 订单成交
+	marketClient *websocket.MarketClient // Market Channel: 订单簿
 
 	// 成交追踪器
 	tracker *FillTracker
 
 	// 当前订阅的市场
 	markets []string
+
+	// 当前订阅的 tokens (UP/DOWN)
+	upTokenID   string
+	downTokenID string
 
 	// 回调
 	onDisconnect DisconnectCallback
@@ -71,6 +77,11 @@ func NewWatcher(
 
 // SetTokenOutcomes 设置 token ID 到 outcome 的映射
 func (w *Watcher) SetTokenOutcomes(upTokenID, downTokenID string) {
+	w.mu.Lock()
+	w.upTokenID = upTokenID
+	w.downTokenID = downTokenID
+	w.mu.Unlock()
+
 	w.tracker.SetTokenOutcomes(upTokenID, downTokenID)
 }
 
@@ -115,9 +126,15 @@ func (w *Watcher) Subscribe(markets []string) error {
 
 	w.markets = markets
 
-	// 创建并启动 WebSocket 客户端
+	// 创建并启动 User Channel WebSocket 客户端（订单成交）
 	if err := w.connect(); err != nil {
 		return err
+	}
+
+	// 启动 Market Channel（订单簿），如果已设置 tokenIDs
+	if err := w.subscribeOrderBooks(); err != nil {
+		w.logger.Warn("[watcher] failed to subscribe orderbooks", "error", err)
+		// 不阻止启动，订单簿订阅失败不影响成交追踪
 	}
 
 	w.started = true
@@ -158,13 +175,19 @@ func (w *Watcher) Resubscribe(markets []string) error {
 	// 内部关闭旧 WSClient 并创建新 WSClient，但 UserManager 的 channel 保持不变
 	if w.userClient != nil {
 		if err := w.userClient.Resubscribe(markets); err != nil {
-			return fmt.Errorf("resubscribe failed: %w", err)
+			return fmt.Errorf("resubscribe user channel failed: %w", err)
 		}
 	} else {
 		// 没有现有 client，创建新的
 		if err := w.connect(); err != nil {
 			return err
 		}
+	}
+
+	// 重新订阅订单簿
+	if err := w.resubscribeOrderBooks(); err != nil {
+		w.logger.Warn("[watcher] failed to resubscribe orderbooks", "error", err)
+		// 不阻止重新订阅，订单簿订阅失败不影响成交追踪
 	}
 
 	w.logger.Info("[watcher] resubscribed",
@@ -495,4 +518,124 @@ func (w *Watcher) WaitForConnection(ctx context.Context, timeout time.Duration) 
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+}
+
+// ============================================================================
+// OrderBook 订阅管理（Market Channel）
+// ============================================================================
+
+// subscribeOrderBooks 订阅订单簿（内部方法，需持有锁）
+func (w *Watcher) subscribeOrderBooks() error {
+	// 检查是否已设置 tokenIDs
+	if w.upTokenID == "" || w.downTokenID == "" {
+		// 尚未设置 token，跳过订单簿订阅
+		return nil
+	}
+
+	// 创建 MarketClient
+	config := websocket.DefaultConfig()
+	w.marketClient = websocket.NewMarketClient(config)
+
+	// 订阅 UP/DOWN token 的订单簿
+	tokenIDs := []string{w.upTokenID, w.downTokenID}
+	if err := w.marketClient.Subscribe(tokenIDs); err != nil {
+		return fmt.Errorf("subscribe orderbooks: %w", err)
+	}
+
+	w.logger.Info("[watcher] orderbooks subscribed",
+		"up_token", w.upTokenID,
+		"down_token", w.downTokenID,
+	)
+
+	return nil
+}
+
+// resubscribeOrderBooks 重新订阅订单簿（内部方法，需持有锁）
+func (w *Watcher) resubscribeOrderBooks() error {
+	// 检查是否已设置 tokenIDs
+	if w.upTokenID == "" || w.downTokenID == "" {
+		// 尚未设置 token，跳过订单簿订阅
+		return nil
+	}
+
+	// 如果没有 MarketClient，创建并订阅
+	if w.marketClient == nil {
+		return w.subscribeOrderBooks()
+	}
+
+	// 重新订阅
+	tokenIDs := []string{w.upTokenID, w.downTokenID}
+	if err := w.marketClient.Resubscribe(tokenIDs); err != nil {
+		return fmt.Errorf("resubscribe orderbooks: %w", err)
+	}
+
+	w.logger.Info("[watcher] orderbooks resubscribed",
+		"up_token", w.upTokenID,
+		"down_token", w.downTokenID,
+	)
+
+	return nil
+}
+
+// GetOrderBookBBO 获取 UP/DOWN 的最优买卖价
+// 返回: upBid, upAsk, downBid, downAsk (nil 表示不可用)
+func (w *Watcher) GetOrderBookBBO() (upBid, upAsk, downBid, downAsk *websocket.BestPrice) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+
+	if w.marketClient == nil {
+		return nil, nil, nil, nil
+	}
+
+	// 获取 UP token 的 BBO
+	if w.upTokenID != "" {
+		if bbo, err := w.marketClient.GetBBO(w.upTokenID); err == nil && bbo != nil {
+			upBid = bbo.BestBid
+			upAsk = bbo.BestAsk
+		}
+	}
+
+	// 获取 DOWN token 的 BBO
+	if w.downTokenID != "" {
+		if bbo, err := w.marketClient.GetBBO(w.downTokenID); err == nil && bbo != nil {
+			downBid = bbo.BestBid
+			downAsk = bbo.BestAsk
+		}
+	}
+
+	return upBid, upAsk, downBid, downAsk
+}
+
+// GetMidPrice 获取指定 token 的中间价
+func (w *Watcher) GetMidPrice(tokenID string) (decimal.Decimal, error) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+
+	if w.marketClient == nil {
+		return decimal.Zero, websocket.ErrNotInitialized
+	}
+	return w.marketClient.GetMidPrice(tokenID)
+}
+
+// GetSpread 获取指定 token 的价差
+func (w *Watcher) GetSpread(tokenID string) (decimal.Decimal, error) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+
+	if w.marketClient == nil {
+		return decimal.Zero, websocket.ErrNotInitialized
+	}
+	return w.marketClient.GetSpread(tokenID)
+}
+
+// SimulateBuyAsks 模拟买入指定 token 的卖单
+// 用于计算吃单的加权平均成交价格
+func (w *Watcher) SimulateBuyAsks(tokenID string, requiredSize decimal.Decimal) (*websocket.FillResult, error) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+
+	if w.marketClient == nil {
+		return nil, websocket.ErrNotInitialized
+	}
+	return w.marketClient.SimulateBuyAsks(tokenID, requiredSize)
 }

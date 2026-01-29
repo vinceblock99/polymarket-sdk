@@ -69,7 +69,7 @@ type Engine struct {
 	lifecycleMgr  *lifecycle.Manager
 	orderMgr      *order.Manager
 	position      *position.Tracker
-	tradeWatcher  *tracker.Watcher // WebSocket 成交监听
+	tradeWatcher  *tracker.Watcher // WebSocket 成交和订单簿监听
 
 	// 时间窗口配置
 	gridWindow   time.Duration
@@ -218,7 +218,7 @@ func (e *Engine) Start(ctx context.Context) error {
 		e.marketWatcher.Start(e.ctx)
 	}()
 
-	// 初始化 WebSocket 成交监听
+	// 初始化 WebSocket 监听 (成交和订单簿)
 	if err := e.initTradeWatcher(); err != nil {
 		return fmt.Errorf("init trade watcher: %w", err)
 	}

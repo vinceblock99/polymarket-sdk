@@ -9,11 +9,11 @@ import (
 )
 
 // ============================================================================
-// MarketManager - Market Channel 订单簿管理器
+// marketManager - Market Channel 订单簿管理器（内部使用）
 // ============================================================================
 
-// MarketManager Market Channel 订单簿管理器
-type MarketManager struct {
+// marketManager Market Channel 订单簿管理器（仅供 MarketClient 使用）
+type marketManager struct {
 	mu sync.RWMutex
 
 	config *Config
@@ -46,13 +46,13 @@ const maxPendingChanges = 500
 // 构造函数
 // ============================================================================
 
-// NewMarketManager 创建新的订单簿管理器
-func NewMarketManager(config *Config) *MarketManager {
+// newMarketManager 创建新的订单簿管理器（仅供 MarketClient 使用）
+func newMarketManager(config *Config) *marketManager {
 	if config == nil {
 		config = DefaultConfig()
 	}
 
-	return &MarketManager{
+	return &marketManager{
 		config:         config,
 		orderBooks:     make(map[string]*OrderBook),
 		updateChan:     make(chan OrderBookUpdate, config.UpdateChannelSize),
@@ -66,7 +66,7 @@ func NewMarketManager(config *Config) *MarketManager {
 // ============================================================================
 
 // Subscribe 订阅token列表
-func (m *MarketManager) Subscribe(tokenIDs []string) error {
+func (m *marketManager) Subscribe(tokenIDs []string) error {
 	m.mu.Lock()
 
 	// 初始化订单簿
@@ -101,7 +101,7 @@ func (m *MarketManager) Subscribe(tokenIDs []string) error {
 
 // Resubscribe 重新订阅新的 token 列表
 // 内部会关闭旧连接并建立新连接
-func (m *MarketManager) Resubscribe(tokenIDs []string) error {
+func (m *marketManager) Resubscribe(tokenIDs []string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -141,7 +141,7 @@ func (m *MarketManager) Resubscribe(tokenIDs []string) error {
 }
 
 // Close 关闭管理器
-func (m *MarketManager) Close() {
+func (m *marketManager) Close() {
 	m.closeOnce.Do(func() {
 		close(m.closeChan)
 
@@ -158,7 +158,7 @@ func (m *MarketManager) Close() {
 // ============================================================================
 
 // GetConnectionStatus 获取连接状态
-func (m *MarketManager) GetConnectionStatus() map[string]ConnectionState {
+func (m *marketManager) GetConnectionStatus() map[string]ConnectionState {
 	if m.pool == nil {
 		return nil
 	}
@@ -166,7 +166,7 @@ func (m *MarketManager) GetConnectionStatus() map[string]ConnectionState {
 }
 
 // IsInitialized 检查指定token的订单簿是否已初始化
-func (m *MarketManager) IsInitialized(tokenID string) bool {
+func (m *marketManager) IsInitialized(tokenID string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -178,7 +178,7 @@ func (m *MarketManager) IsInitialized(tokenID string) bool {
 }
 
 // IsAllInitialized 检查所有订单簿是否都已初始化
-func (m *MarketManager) IsAllInitialized() bool {
+func (m *marketManager) IsAllInitialized() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -196,14 +196,14 @@ func (m *MarketManager) IsAllInitialized() bool {
 // ============================================================================
 
 // GetOrderBook 获取指定token的订单簿
-func (m *MarketManager) GetOrderBook(tokenID string) *OrderBook {
+func (m *marketManager) GetOrderBook(tokenID string) *OrderBook {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.orderBooks[tokenID]
 }
 
 // GetAllOrderBooks 获取所有订单簿
-func (m *MarketManager) GetAllOrderBooks() map[string]*OrderBook {
+func (m *marketManager) GetAllOrderBooks() map[string]*OrderBook {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -219,7 +219,7 @@ func (m *MarketManager) GetAllOrderBooks() map[string]*OrderBook {
 // ============================================================================
 
 // Updates 获取更新通知channel
-func (m *MarketManager) Updates() <-chan OrderBookUpdate {
+func (m *marketManager) Updates() <-chan OrderBookUpdate {
 	return m.updateChan
 }
 
@@ -228,7 +228,7 @@ func (m *MarketManager) Updates() <-chan OrderBookUpdate {
 // ============================================================================
 
 // handleClientDisconnect 处理客户端断开连接
-func (m *MarketManager) handleClientDisconnect(clientID string) {
+func (m *marketManager) handleClientDisconnect(clientID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -256,7 +256,7 @@ func (m *MarketManager) handleClientDisconnect(clientID string) {
 // 支持两种格式：
 // 1. 数组格式（初始化订阅时批量发送）：[{event_type: "book", ...}, ...]
 // 2. 单个对象格式（后续增量更新）：{event_type: "book", ...}
-func (m *MarketManager) handleMessage(data []byte) {
+func (m *marketManager) handleMessage(data []byte) {
 	// 检查是否是数组格式（以 '[' 开头）
 	if len(data) > 0 && data[0] == '[' {
 		m.handleMessageArray(data)
@@ -268,7 +268,7 @@ func (m *MarketManager) handleMessage(data []byte) {
 }
 
 // handleMessageArray 处理消息数组
-func (m *MarketManager) handleMessageArray(data []byte) {
+func (m *marketManager) handleMessageArray(data []byte) {
 	var rawMessages []json.RawMessage
 	if err := json.Unmarshal(data, &rawMessages); err != nil {
 		logger.WS("[MarketManager] failed to unmarshal message array", "error", err)
@@ -283,7 +283,7 @@ func (m *MarketManager) handleMessageArray(data []byte) {
 }
 
 // handleSingleMessage 处理单条消息
-func (m *MarketManager) handleSingleMessage(data []byte) {
+func (m *marketManager) handleSingleMessage(data []byte) {
 	// 首先解析消息类型
 	var raw RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -306,7 +306,7 @@ func (m *MarketManager) handleSingleMessage(data []byte) {
 }
 
 // handleBookMessage 处理订单簿快照消息
-func (m *MarketManager) handleBookMessage(data []byte) {
+func (m *marketManager) handleBookMessage(data []byte) {
 	var msg BookMessage
 	if err := json.Unmarshal(data, &msg); err != nil {
 		logger.WS("[MarketManager] failed to unmarshal book message", "error", err)
@@ -358,7 +358,7 @@ func (m *MarketManager) handleBookMessage(data []byte) {
 }
 
 // handlePriceChangeMessage 处理价格变动消息
-func (m *MarketManager) handlePriceChangeMessage(data []byte) {
+func (m *marketManager) handlePriceChangeMessage(data []byte) {
 	var msg PriceChangeMessage
 	if err := json.Unmarshal(data, &msg); err != nil {
 		logger.WS("[MarketManager] failed to unmarshal price_change message", "error", err)
@@ -415,7 +415,7 @@ func (m *MarketManager) handlePriceChangeMessage(data []byte) {
 // ============================================================================
 
 // sendUpdate 发送更新通知
-func (m *MarketManager) sendUpdate(update OrderBookUpdate) {
+func (m *marketManager) sendUpdate(update OrderBookUpdate) {
 	select {
 	case <-m.closeChan:
 		return
