@@ -156,23 +156,27 @@ Progress = a₁·x₁ + a₂·x₂ + a₃·x₃ + a₄·x₄
 
 #### 因子定义
 
-| 因子 | 符号 | 含义 | 计算公式 | 范围 |
-|------|------|------|---------|------|
-| **时间因子** | x₁ | 市场时间进度 | `(total - remaining) / (total - closeWindow)` | [0, 1] |
-| **敞口因子** | x₂ | 净敞口比例 | `abs(netPosition) / singleSideGridSize` | [0, 1] |
-| **超时因子** | x₃ | 对冲超时程度 | `(duration - threshold) / maxOvertime` | [0, 1] |
-| **偏离因子** | x₄ | 市场价高于目标价的程度 | `(market - target) / target` 归一化 | [0, 1] |
+| 因子 | 符号 | 含义 | 计算公式 | 范围 | 状态 |
+|------|------|------|---------|------|------|
+| **时间因子** | x₁ | 市场时间进度 | `(total - remaining) / (total - closeWindow)` | [0, 1] | ✅ 启用 |
+| **敞口因子** | x₂ | 净敞口比例 | `abs(netPosition) / singleSideGridSize` | [0, 1] | ✅ 启用 |
+| **超时因子** | x₃ | 对冲超时程度 | `(duration - threshold) / maxOvertime` | [0, 1] | ✅ 启用 |
+| **偏离因子** | x₄ | 市场价高于目标价的程度 | `(market - target) / target` 归一化 | [0, 1] | ✅ 启用 |
+| **流动性因子** | x₅ | 订单簿流动性深度 | 基于前 N 档订单簿总量 | [0, 1] | 🟡 预留 (暂不启用) |
 
 #### 权重配置
 
-| 权重 | 符号 | 默认值 | 含义 | 调优建议 |
-|------|------|--------|------|---------|
-| **时间权重** | a₁ | 0.4 | 时间驱动的重要性 | 保守策略↑，激进策略↓ |
-| **敞口权重** | a₂ | 0.3 | 风险敏感度 | 风险厌恶↑ |
-| **超时权重** | a₃ | 0.4 | 成交紧迫性 | 快速成交需求↑ |
-| **偏离权重** | a₄ | 0.5 | 市场适应性 | 单边市场响应↑ |
+| 权重 | 符号 | 默认值 | 含义 | 调优建议 | 状态 |
+|------|------|--------|------|---------|------|
+| **时间权重** | a₁ | 0.4 | 时间驱动的重要性 | 保守策略↑，激进策略↓ | ✅ 启用 |
+| **敞口权重** | a₂ | 0.3 | 风险敏感度 | 风险厌恶↑ | ✅ 启用 |
+| **超时权重** | a₃ | 0.4 | 成交紧迫性 | 快速成交需求↑ | ✅ 启用 |
+| **偏离权重** | a₄ | 0.5 | 市场适应性 | 单边市场响应↑ | ✅ 启用 |
+| **流动性权重** | a₅ | 0.4 | 流动性响应 | 小币种市场启用 | 🟡 预留 |
 
-**注意**: 权重总和可以 > 1.0，允许多因子叠加快速达到 Progress = 1.0
+**注意**:
+- 权重总和可以 > 1.0，允许多因子叠加快速达到 Progress = 1.0
+- 流动性因子暂不启用（BTC 15min 流动性充足），预留扩展
 
 ### 3.2 因子计算详解
 
@@ -322,6 +326,36 @@ maxDeviation = 0.50 (50%)
 
 ---
 
+#### Factor 5: 流动性因子 x₅ (预留，暂不启用)
+
+**物理含义**: 订单簿流动性深度
+
+**状态**: 🟡 **预留设计，当前暂不实现**（BTC 15min 流动性充足）
+
+**核心逻辑**:
+```go
+x₅ = f(订单簿前 N 档总量)
+
+流动性充足 (>1000 shares) → x₅ = 0.0
+流动性一般 (500-1000)      → x₅ = 0.0-0.5 (线性)
+流动性差 (<500)           → x₅ = 0.5-1.0 (线性)
+```
+
+**使用场景**: 小币种市场、流动性枯竭时期
+
+**配置示例**:
+```yaml
+liquidity_factor:
+  enabled: false           # 当前不启用
+  depth_levels: 5          # 扫描前 5 档
+  good_threshold: 1000     # 充足阈值
+  fair_threshold: 500      # 一般阈值
+```
+
+**如果启用**: `Progress = a₁·x₁ + a₂·x₂ + a₃·x₃ + a₄·x₄ + a₅·x₅`
+
+---
+
 ### 3.3 混合定价公式 (Running 阶段)
 
 **重要说明**: 此公式仅用于 **Running 阶段**对冲定价。End 阶段直接使用 Best Ask 卖一价平仓，不使用此公式。
@@ -377,58 +411,79 @@ Progress: 1.0 → HedgePrice = 0.389 × 0.0 + 0.88 × 1.0 = 0.88 (跟随市场)
 
 ### 3.4 对冲档位设计
 
-**档位策略**: 限制最多 3 档，每档至少 5 shares，高价档位集中更多数量
+**档位策略**: 限制最多 3 档，每档至少 5 shares，**高价档是基准（必有），中低价档是尝试**，Progress 高时取消低价档
+
+**核心理念**:
+- **高价档（档位 1）**: 使用原始 hedgePrice（Progress × 1.00），这是计算出的对冲价格，必须保证成交
+- **中价档（档位 2）**: 价格略低（Progress × 0.95），尝试更好的成交价格
+- **低价档（档位 3）**: 价格更低（Progress × 0.90），尝试利润空间
 
 ```go
-// 档位数量决策
+// 档位数量和分配决策（集成 Progress）
 if hedgeSize > 25:
-  numLevels = 3  // 3 档: 20% / 30% / 50%
-  档位 1 (低价): hedgeSize × 20% @ hedgePrice × 0.90
-  档位 2 (中价): hedgeSize × 30% @ hedgePrice × 0.95
-  档位 3 (高价): hedgeSize × 50% @ hedgePrice × 1.00
+  // 基础 3 档
+  numLevels = 3
+
+  // Progress 影响分配比例
+  if progress > 0.8:
+    // 单边市场（Progress 高）：取消低价档，集中高价
+    档位 1 (高价): hedgeSize × 70% @ hedgePrice × 1.00
+    档位 2 (中价): hedgeSize × 30% @ hedgePrice × 0.95
+    // 注：实际只有 2 档
+  else:
+    // 震荡市场（Progress 正常）：保留低价档"捡漏"
+    档位 1 (高价): hedgeSize × 50% @ hedgePrice × 1.00
+    档位 2 (中价): hedgeSize × 30% @ hedgePrice × 0.95
+    档位 3 (低价): hedgeSize × 20% @ hedgePrice × 0.90
+
 else if hedgeSize > 15:
-  numLevels = 2  // 2 档: 33.3% / 66.7%
-  档位 1 (中价): hedgeSize × 33.3% @ hedgePrice × 0.95
-  档位 2 (高价): hedgeSize × 66.7% @ hedgePrice × 1.00
+  // 基础 2 档 (16 ≤ hedgeSize ≤ 25)
+  numLevels = 2
+
+  if progress > 0.8:
+    // Progress 高时降为 1 档
+    档位 1 (高价): hedgeSize × 100% @ hedgePrice × 1.00
+  else:
+    // 正常 2 档
+    档位 1 (高价): hedgeSize × 66.7% @ hedgePrice × 1.00
+    档位 2 (中价): hedgeSize × 33.3% @ hedgePrice × 0.95
+
 else:
-  numLevels = 1  // 1 档: 100%
-  档位 1: hedgeSize × 100% @ hedgePrice × 1.00
+  // 单档 (hedgeSize ≤ 15)
+  numLevels = 1
+  档位 1 (高价): hedgeSize × 100% @ hedgePrice × 1.00
 ```
 
-**分配比例策略**:
+**分配比例策略（集成 Progress）**:
 
-| 档位数 | 条件 | 档位 1 (低价) | 档位 2 (中价) | 档位 3 (高价) |
-|--------|------|-------------|-------------|-------------|
-| 1 档 | size ≤ 15 | 100% @ 1.00× | - | - |
-| 2 档 | 15 < size ≤ 25 | 33.3% @ 0.95× | 66.7% @ 1.00× | - |
-| 3 档 | size > 25 | 20% @ 0.90× | 30% @ 0.95× | 50% @ 1.00× |
+| 档位数 | hedgeSize 条件 | Progress 条件 | 档位 1 (高价) | 档位 2 (中价) | 档位 3 (低价) |
+|--------|---------------|--------------|-------------|-------------|-------------|
+| 1 档 | size ≤ 15 | - | 100% @ 1.00× | - | - |
+| 2 档 | 15 < size ≤ 25 | progress ≤ 0.8 | 66.7% @ 1.00× | 33.3% @ 0.95× | - |
+| 1 档 | 15 < size ≤ 25 | **progress > 0.8** | **100% @ 1.00×** | **-** | **-** |
+| 3 档 | size > 25 | progress ≤ 0.8 | 50% @ 1.00× | 30% @ 0.95× | 20% @ 0.90× |
+| 2 档 | size > 25 | **progress > 0.8** | **70% @ 1.00×** | **30% @ 0.95×** | **0% (取消)** |
 
 **设计理由**:
-1. **每档 ≥5**: 确保单笔订单有意义的成交量，避免碎片化订单
-2. **高价档比例大**: 集中流动性在最可能成交的价位，提高成交率
-3. **价格梯度 0.90/0.95/1.00**: 小步进避免价格跳跃，低价档作为"捡漏"机会
-4. **动态档位**: 根据总量自动调整档位数，小仓位简化策略
+1. **高价档是基准**: 档位 1 始终使用 hedgePrice × 1.00，这是计算出的对冲价格，必须保证成交
+2. **数量集中高价档**: 大部分数量（50%-70%）在高价档，确保成交率
+3. **中低价档是尝试**: 少量在中价档（30%）和低价档（20%），尝试更好的成交价格和利润
+4. **Progress 自适应**:
+   - **Progress ≤ 0.8** (震荡市场): 保留低价档 (0.90×)，争取"捡漏"机会
+   - **Progress > 0.8** (单边市场): 取消低价档，70% 集中高价档，确保成交
+5. **价格梯度 1.00/0.95/0.90**: 从高到低，梯度清晰
+6. **每档 ≥5**: 确保单笔订单有意义的成交量
 
 **示例**:
 
 ```
-场景 1: hedgeSize=30, hedgePrice=0.65
-  numLevels = 3 (30 > 25)
-  档位 1: 6 shares @ 0.585 (0.65×0.90)  // 30×20%=6
-  档位 2: 9 shares @ 0.618 (0.65×0.95)  // 30×30%=9
-  档位 3: 15 shares @ 0.65 (0.65×1.00)  // 30×50%=15
-  → 高价档集中 50% 数量，优先成交
+震荡市场: hedgeSize=30, hedgePrice=0.65, progress=0.3
+  档位 1 (高价): 15 @ 0.65 (50%)  档位 2 (中价): 9 @ 0.618 (30%)  档位 3 (低价): 6 @ 0.585 (20%)
+  → 保留低价档"捡漏"
 
-场景 2: hedgeSize=18, hedgePrice=0.88
-  numLevels = 2 (15 < 18 ≤ 25)
-  档位 1: 6 shares @ 0.836 (0.88×0.95)  // 18×33.3%≈6
-  档位 2: 12 shares @ 0.88 (0.88×1.00)  // 18×66.7%≈12
-  → 66.7% 数量在最高价，确保成交
-
-场景 3: hedgeSize=10, hedgePrice=0.70
-  numLevels = 1 (10 ≤ 15)
-  档位 1: 10 shares @ 0.70  // 10×100%=10
-  → 单档挂单，简化策略
+单边市场: hedgeSize=30, hedgePrice=0.88, progress=0.95
+  档位 1 (高价): 21 @ 0.88 (70%)  档位 2 (中价): 9 @ 0.836 (30%)
+  → 取消低价档，70% 集中高价档确保成交
 ```
 
 ---
@@ -444,6 +499,7 @@ type ProgressFactors struct {
     Exposure  float64 // x₂: 净敞口比例 [0, 1]
     Timeout   float64 // x₃: 对冲超时 [0, 1]
     Deviation float64 // x₄: 价格偏离 [0, 1]
+    Liquidity float64 // x₅: 流动性深度 [0, 1] (可选，暂不使用)
 }
 
 // ProgressWeights Progress 回归权重
@@ -524,6 +580,43 @@ function calculateDeviationFactor(targetPrice, marketPrice, config):
     return clamp(x4, 0, 1)
 ```
 
+#### 流动性因子 x₅ (可选，暂不启用)
+
+```go
+function calculateLiquidityFactor(tokenID, orderBookWatcher, config):
+    // 注：当前策略暂不启用此因子（BTC 15min 流动性充足）
+    if !config.LiquidityFactor.Enabled:
+        return 0.0  // 未启用
+
+    // 获取订单簿前 N 档深度
+    depth = orderBookWatcher.GetDepth(tokenID, config.LiquidityFactor.DepthLevels)
+    if depth == nil:
+        return 0.0  // 订单簿不可用
+
+    // 计算卖单总量（我们要买入对冲）
+    totalAskSize = sum(depth.asks[i].size for i in 0..N)
+
+    // 根据流动性阈值计算因子
+    goodThreshold = config.LiquidityFactor.GoodThreshold
+    fairThreshold = config.LiquidityFactor.FairThreshold
+    poorThreshold = config.LiquidityFactor.PoorThreshold
+
+    if totalAskSize >= goodThreshold:
+        return 0.0  // 流动性充足
+    else if totalAskSize >= fairThreshold:
+        // 流动性一般，线性映射到 [0, 0.5]
+        ratio = (goodThreshold - totalAskSize) / (goodThreshold - fairThreshold)
+        return ratio * 0.5
+    else if totalAskSize >= poorThreshold:
+        // 流动性差，线性映射到 [0.5, 1.0]
+        ratio = (fairThreshold - totalAskSize) / (fairThreshold - poorThreshold)
+        return 0.5 + ratio * 0.5
+    else:
+        return 1.0  // 流动性极差，拉满
+
+    return clamp(x5, 0, 1)
+```
+
 ### 4.3 Progress 计算
 
 #### 回归模型
@@ -587,7 +680,7 @@ function CheckAndHedge_Running(ctx, remaining, total, orderBookWatcher):
     marketBid = orderBookWatcher.GetBestBid(hedgeTokenID)  // 买一价，maker 参考
 
     // 5. 计算目标价格（基于利润的期望买入价）
-    profitRatio = 0.3  // 定价进度 30%，在价格区间的 30% 位置（70% 利润空间）
+    profitRatio = config.ProfitRatio  // 从配置读取，越小利润空间越大
     targetPrice = entryPrice + (maxPrice - entryPrice) * profitRatio
 
     // 6. 计算各个因子
@@ -596,6 +689,7 @@ function CheckAndHedge_Running(ctx, remaining, total, orderBookWatcher):
         Exposure:  calculateExposureFactor(netPosition, singleSideGridSize),
         Timeout:   calculateTimeoutFactor(getHedgeDuration(), config.Timeout),
         Deviation: calculateDeviationFactor(targetPrice, marketBid, config.Deviation),
+        // Liquidity: calculateLiquidityFactor(hedgeTokenID, orderBookWatcher, config.Liquidity),  // 可选，暂不启用
     }
 
     // 7. 计算 Progress
@@ -703,6 +797,7 @@ hedge:
   # 基础配置
   max_total_cost: 0.99          # 成本目标（非硬性上限，极端情况可超出）
   hedge_retry_interval: "60s"   # 对冲重试间隔（定时兜底触发）
+  profit_ratio: 0.3             # 定价进度系数（越小利润空间越大，建议 0.3-0.5）
 
   # Progress 回归模型配置
   progress:
@@ -723,6 +818,14 @@ hedge:
     deviation_factor:
       threshold: 0.15      # 偏离阈值：15% 开始计算 (市场价比目标价高 15%)
       max_deviation: 0.50  # 最大偏离：50% 后 x₄ = 1.0 (市场价比目标价高 50%+)
+
+    # 流动性因子配置（可选，当前暂不启用）
+    liquidity_factor:
+      enabled: false            # 是否启用流动性因子
+      depth_levels: 5           # 扫描订单簿前 N 档
+      good_threshold: 1000      # 流动性充足阈值 (shares)
+      fair_threshold: 500       # 流动性一般阈值 (shares)
+      poor_threshold: 200       # 流动性差阈值 (shares)
 ```
 
 ### 5.2 Config 结构体
@@ -732,14 +835,16 @@ hedge:
 type HedgeConfig struct {
     MaxTotalCost       float64 `yaml:"max_total_cost"`
     HedgeRetryInterval string  `yaml:"hedge_retry_interval"`
+    ProfitRatio        float64 `yaml:"profit_ratio"`
 
     Progress ProgressConfig `yaml:"progress"`
 }
 
 type ProgressConfig struct {
-    Weights        ProgressWeights       `yaml:"weights"`
-    TimeoutFactor  TimeoutFactorConfig   `yaml:"timeout_factor"`
-    DeviationFactor DeviationFactorConfig `yaml:"deviation_factor"`
+    Weights         ProgressWeights        `yaml:"weights"`
+    TimeoutFactor   TimeoutFactorConfig    `yaml:"timeout_factor"`
+    DeviationFactor DeviationFactorConfig  `yaml:"deviation_factor"`
+    LiquidityFactor LiquidityFactorConfig  `yaml:"liquidity_factor"`  // 可选
 }
 
 type ProgressWeights struct {
@@ -747,6 +852,7 @@ type ProgressWeights struct {
     Exposure  float64 `yaml:"exposure"`
     Timeout   float64 `yaml:"timeout"`
     Deviation float64 `yaml:"deviation"`
+    Liquidity float64 `yaml:"liquidity"`  // 可选，暂不使用
 }
 
 type TimeoutFactorConfig struct {
@@ -757,6 +863,14 @@ type TimeoutFactorConfig struct {
 type DeviationFactorConfig struct {
     Threshold    float64 `yaml:"threshold"`
     MaxDeviation float64 `yaml:"max_deviation"`
+}
+
+type LiquidityFactorConfig struct {
+    Enabled        bool    `yaml:"enabled"`          // 是否启用
+    DepthLevels    int     `yaml:"depth_levels"`     // 前 N 档
+    GoodThreshold  float64 `yaml:"good_threshold"`   // 流动性充足
+    FairThreshold  float64 `yaml:"fair_threshold"`   // 流动性一般
+    PoorThreshold  float64 `yaml:"poor_threshold"`   // 流动性差
 }
 ```
 
@@ -770,6 +884,7 @@ weights:
   exposure: 0.2    # 敞口影响小
   timeout: 0.2     # 超时影响小
   deviation: 0.3   # 偏离影响中等
+  liquidity: 0.0   # 不启用
 ```
 
 **适用场景**: 震荡市场为主，追求利润最大化
@@ -784,13 +899,14 @@ weights:
   exposure: 0.5    # 敞口高权重
   timeout: 0.6     # 超时高权重
   deviation: 0.7   # 偏离高权重
+  liquidity: 0.0   # 不启用
 ```
 
 **适用场景**: 单边市场较多，追求成交率和风险控制
 
 ---
 
-#### 方案 C: 平衡配置（推荐起点）
+#### 方案 C: 平衡配置（推荐起点，当前使用）
 
 ```yaml
 weights:
@@ -798,10 +914,33 @@ weights:
   exposure: 0.3    # 30% 风险控制
   timeout: 0.4     # 40% 成交紧迫性
   deviation: 0.5   # 50% 市场适应性
+  liquidity: 0.0   # 不启用（BTC 15min 流动性充足）
   # 总和 1.6，允许多因子叠加
 ```
 
 **适用场景**: 通用场景，平衡利润和风险
+
+---
+
+#### 方案 D: 启用流动性因子（小币种市场）
+
+```yaml
+weights:
+  time: 0.3
+  exposure: 0.3
+  timeout: 0.3
+  deviation: 0.5
+  liquidity: 0.4   # 启用流动性因子
+
+liquidity_factor:
+  enabled: true
+  depth_levels: 5
+  good_threshold: 1000
+  fair_threshold: 500
+  poor_threshold: 200
+```
+
+**适用场景**: 流动性较差的小币种市场
 
 ---
 
