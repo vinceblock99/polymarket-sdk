@@ -14,6 +14,23 @@ import (
 )
 
 // ============================================================================
+// 测试辅助函数
+// ============================================================================
+
+// newTestMarketInfo 创建用于测试的最小 MarketInfo
+func newTestMarketInfo(start, end time.Time) *types.MarketInfo {
+	return &types.MarketInfo{
+		MarketID:    "test-market",
+		ConditionID: "test-condition",
+		Slug:        "test-slug",
+		UpTokenID:   "test-up-token",
+		DownTokenID: "test-down-token",
+		Start:       start,
+		End:         end,
+	}
+}
+
+// ============================================================================
 // validateFill 测试
 // ============================================================================
 
@@ -128,37 +145,37 @@ func TestCheckInitTransition(t *testing.T) {
 	tests := []struct {
 		name          string
 		now           time.Time
-		snapshot      MarketSnapshot
+		info          *types.MarketInfo
 		shouldTransit bool
 		expectedState State
 	}{
 		{
 			name: "市场未开始，不转换",
 			now:  time.Date(2024, 1, 1, 9, 55, 0, 0, time.UTC),
-			snapshot: MarketSnapshot{
-				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-			},
+			info: newTestMarketInfo(
+				time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			),
 			shouldTransit: false,
 			expectedState: StateInit,
 		},
 		{
 			name: "市场已开始，在开仓窗口内，转换到 Opening",
 			now:  time.Date(2024, 1, 1, 10, 2, 0, 0, time.UTC),
-			snapshot: MarketSnapshot{
-				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-			},
+			info: newTestMarketInfo(
+				time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			),
 			shouldTransit: true,
 			expectedState: StateOpening,
 		},
 		{
 			name: "市场已开始，超过开仓窗口，转换到 WaitingNextMarket",
 			now:  time.Date(2024, 1, 1, 10, 10, 0, 0, time.UTC),
-			snapshot: MarketSnapshot{
-				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-			},
+			info: newTestMarketInfo(
+				time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			),
 			shouldTransit: true,
 			expectedState: StateWaitingNextMarket,
 		},
@@ -166,7 +183,7 @@ func TestCheckInitTransition(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			shouldTransit, nextState := e.checkInitTransition(tt.now, tt.snapshot)
+			shouldTransit, nextState := e.checkInitTransition(tt.now, tt.info)
 			assert.Equal(t, tt.shouldTransit, shouldTransit)
 			if shouldTransit {
 				assert.Equal(t, tt.expectedState, nextState)
@@ -179,27 +196,27 @@ func TestCheckRunningTransition(t *testing.T) {
 	tests := []struct {
 		name          string
 		now           time.Time
-		snapshot      MarketSnapshot
+		info          *types.MarketInfo
 		shouldTransit bool
 		expectedState State
 	}{
 		{
 			name: "接近收盘，转换到 EndGame",
 			now:  time.Date(2024, 1, 1, 10, 52, 0, 0, time.UTC),
-			snapshot: MarketSnapshot{
-				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-			},
+			info: newTestMarketInfo(
+				time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			),
 			shouldTransit: true,
 			expectedState: StateEndGame,
 		},
 		{
 			name: "正常运行，净仓位为 0，不转换",
 			now:  time.Date(2024, 1, 1, 10, 30, 0, 0, time.UTC),
-			snapshot: MarketSnapshot{
-				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-			},
+			info: newTestMarketInfo(
+				time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			),
 			shouldTransit: false,
 			expectedState: StateRunning,
 		},
@@ -211,7 +228,7 @@ func TestCheckRunningTransition(t *testing.T) {
 				closeWindow: 10 * time.Minute,
 				position:    position.NewTracker(),
 			}
-			shouldTransit, nextState := e.checkRunningTransition(tt.now, tt.snapshot)
+			shouldTransit, nextState := e.checkRunningTransition(tt.now, tt.info)
 			assert.Equal(t, tt.shouldTransit, shouldTransit)
 			if shouldTransit {
 				assert.Equal(t, tt.expectedState, nextState)
@@ -231,13 +248,13 @@ func TestCheckRunningTransitionWithNetPosition(t *testing.T) {
 	// 模拟有净仓位
 	e.position.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.35))
 
-	snapshot := MarketSnapshot{
-		Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-		End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-	}
+	info := newTestMarketInfo(
+		time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+		time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+	)
 	now := time.Date(2024, 1, 1, 10, 30, 0, 0, time.UTC)
 
-	shouldTransit, nextState := e.checkRunningTransition(now, snapshot)
+	shouldTransit, nextState := e.checkRunningTransition(now, info)
 	assert.False(t, shouldTransit, "有净仓位不应触发状态转换")
 	assert.Equal(t, StateRunning, nextState)
 }
@@ -247,7 +264,7 @@ func TestCheckEndGameTransition(t *testing.T) {
 		name          string
 		autoRotate    bool
 		now           time.Time
-		snapshot      MarketSnapshot
+		info          *types.MarketInfo
 		shouldTransit bool
 		expectedState State
 	}{
@@ -255,10 +272,10 @@ func TestCheckEndGameTransition(t *testing.T) {
 			name:       "市场未结束，不转换",
 			autoRotate: true,
 			now:        time.Date(2024, 1, 1, 10, 58, 0, 0, time.UTC),
-			snapshot: MarketSnapshot{
-				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-			},
+			info: newTestMarketInfo(
+				time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			),
 			shouldTransit: false,
 			expectedState: StateEndGame,
 		},
@@ -266,10 +283,10 @@ func TestCheckEndGameTransition(t *testing.T) {
 			name:       "市场结束，无自动轮转，转换到 Stopped",
 			autoRotate: false,
 			now:        time.Date(2024, 1, 1, 11, 1, 0, 0, time.UTC),
-			snapshot: MarketSnapshot{
-				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-			},
+			info: newTestMarketInfo(
+				time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			),
 			shouldTransit: true,
 			expectedState: StateStopped,
 		},
@@ -279,7 +296,7 @@ func TestCheckEndGameTransition(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			e := &Engine{}
 			// lifecycleMgr 为 nil 时，autoRotate 为 false
-			shouldTransit, nextState := e.checkEndGameTransition(tt.now, tt.snapshot)
+			shouldTransit, nextState := e.checkEndGameTransition(tt.now, tt.info)
 			assert.Equal(t, tt.shouldTransit, shouldTransit)
 			if shouldTransit {
 				assert.Equal(t, tt.expectedState, nextState)
@@ -292,27 +309,27 @@ func TestCheckWaitingTransition(t *testing.T) {
 	tests := []struct {
 		name          string
 		now           time.Time
-		snapshot      MarketSnapshot
+		info          *types.MarketInfo
 		shouldTransit bool
 		expectedState State
 	}{
 		{
 			name: "市场未结束，继续等待",
 			now:  time.Date(2024, 1, 1, 10, 58, 0, 0, time.UTC),
-			snapshot: MarketSnapshot{
-				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-			},
+			info: newTestMarketInfo(
+				time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			),
 			shouldTransit: false,
 			expectedState: StateWaitingNextMarket,
 		},
 		{
 			name: "市场结束，转换到 Stopped (无自动轮转)",
 			now:  time.Date(2024, 1, 1, 11, 1, 0, 0, time.UTC),
-			snapshot: MarketSnapshot{
-				Start: time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
-				End:   time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
-			},
+			info: newTestMarketInfo(
+				time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
+				time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC),
+			),
 			shouldTransit: true,
 			expectedState: StateStopped,
 		},
@@ -321,7 +338,7 @@ func TestCheckWaitingTransition(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := &Engine{}
-			shouldTransit, nextState := e.checkWaitingTransition(tt.now, tt.snapshot)
+			shouldTransit, nextState := e.checkWaitingTransition(tt.now, tt.info)
 			assert.Equal(t, tt.shouldTransit, shouldTransit)
 			if shouldTransit {
 				assert.Equal(t, tt.expectedState, nextState)
@@ -701,12 +718,12 @@ func TestCheckRunningTransition_GridWindowBoundary(t *testing.T) {
 				},
 			}
 
-			snapshot := MarketSnapshot{
-				Start: baseTime,
-				End:   baseTime.Add(15 * time.Minute),
-			}
+			info := newTestMarketInfo(
+				baseTime,
+				baseTime.Add(15*time.Minute),
+			)
 
-			shouldTransit, nextState := e.checkRunningTransition(tt.now, snapshot)
+			shouldTransit, nextState := e.checkRunningTransition(tt.now, info)
 
 			assert.Equal(t, tt.expectTransition, shouldTransit,
 				"转换判断错误")
@@ -772,12 +789,12 @@ func TestCheckRunningTransition_GridWindowVsCloseWindow(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			snapshot := MarketSnapshot{
-				Start: baseTime,
-				End:   marketEnd,
-			}
+			info := newTestMarketInfo(
+				baseTime,
+				marketEnd,
+			)
 
-			shouldTransit, nextState := e.checkRunningTransition(tt.now, snapshot)
+			shouldTransit, nextState := e.checkRunningTransition(tt.now, info)
 
 			assert.Equal(t, tt.expectTransition, shouldTransit,
 				"%s - 转换判断错误", tt.description)
@@ -806,23 +823,23 @@ func TestCheckRunningTransition_MultipleCallsIdempotent(t *testing.T) {
 		},
 	}
 
-	snapshot := MarketSnapshot{
-		Start: baseTime,
-		End:   baseTime.Add(15 * time.Minute),
-	}
+	info := newTestMarketInfo(
+		baseTime,
+		baseTime.Add(15*time.Minute),
+	)
 
 	now := baseTime.Add(6 * time.Minute) // 超出grid_window
 
 	// 第一次调用
-	e.checkRunningTransition(now, snapshot)
+	e.checkRunningTransition(now, info)
 	assert.True(t, e.gridCanceled, "第一次调用应标记")
 
 	// 第二次调用
-	e.checkRunningTransition(now, snapshot)
+	e.checkRunningTransition(now, info)
 	assert.True(t, e.gridCanceled, "第二次调用保持标记")
 
 	// 第三次调用
-	e.checkRunningTransition(now, snapshot)
+	e.checkRunningTransition(now, info)
 	assert.True(t, e.gridCanceled, "第三次调用保持标记")
 }
 
@@ -878,15 +895,15 @@ func TestMarketSwitch_ResetAllowsNewCancellation(t *testing.T) {
 
 	// 新市场开始
 	baseTime := time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC)
-	snapshot := MarketSnapshot{
-		Start: baseTime,
-		End:   baseTime.Add(15 * time.Minute),
-	}
+	info := newTestMarketInfo(
+		baseTime,
+		baseTime.Add(15*time.Minute),
+	)
 
 	// 新市场超出grid_window
 	now := baseTime.Add(6 * time.Minute)
 
-	e.checkRunningTransition(now, snapshot)
+	e.checkRunningTransition(now, info)
 
 	// 验证新市场可以触发撤单
 	assert.True(t, e.gridCanceled,
@@ -915,42 +932,42 @@ func TestGridTimeout_FullLifecycle(t *testing.T) {
 		},
 	}
 
-	snapshot := MarketSnapshot{
-		Start: baseTime,
-		End:   baseTime.Add(15 * time.Minute),
-	}
+	info := newTestMarketInfo(
+		baseTime,
+		baseTime.Add(15*time.Minute),
+	)
 
 	// 阶段1：市场开始（1分钟）
 	now := baseTime.Add(1 * time.Minute)
-	shouldTransit, state := e.checkRunningTransition(now, snapshot)
+	shouldTransit, state := e.checkRunningTransition(now, info)
 	assert.False(t, shouldTransit, "1分钟时不应转换状态")
 	assert.Equal(t, StateRunning, state)
 	assert.False(t, e.gridCanceled, "1分钟时不应撤单")
 
 	// 阶段2：接近grid_window（4:30）
 	now = baseTime.Add(4*time.Minute + 30*time.Second)
-	shouldTransit, state = e.checkRunningTransition(now, snapshot)
+	shouldTransit, state = e.checkRunningTransition(now, info)
 	assert.False(t, shouldTransit, "4:30时不应转换状态")
 	assert.Equal(t, StateRunning, state)
 	assert.False(t, e.gridCanceled, "4:30时不应撤单")
 
 	// 阶段3：超出grid_window（6分钟）
 	now = baseTime.Add(6 * time.Minute)
-	shouldTransit, state = e.checkRunningTransition(now, snapshot)
+	shouldTransit, state = e.checkRunningTransition(now, info)
 	assert.False(t, shouldTransit, "6分钟时不应转换状态")
 	assert.Equal(t, StateRunning, state)
 	assert.True(t, e.gridCanceled, "6分钟时应已撤单")
 
 	// 阶段4：继续运行（10分钟）
 	now = baseTime.Add(10 * time.Minute)
-	shouldTransit, state = e.checkRunningTransition(now, snapshot)
+	shouldTransit, state = e.checkRunningTransition(now, info)
 	assert.False(t, shouldTransit, "10分钟时不应转换状态")
 	assert.Equal(t, StateRunning, state)
 	assert.True(t, e.gridCanceled, "10分钟时保持已撤单状态")
 
 	// 阶段5：进入closeWindow（13分钟）
 	now = baseTime.Add(13 * time.Minute)
-	shouldTransit, state = e.checkRunningTransition(now, snapshot)
+	shouldTransit, state = e.checkRunningTransition(now, info)
 	assert.True(t, shouldTransit, "13分钟时应转换到EndGame")
 	assert.Equal(t, StateEndGame, state)
 	assert.True(t, e.gridCanceled, "13分钟时保持已撤单状态")

@@ -61,15 +61,14 @@ type Engine struct {
 	proxyAddr common.Address
 
 	// 子管理器
-	marketWatcher *MarketWatcher
-	opening       *strategy.OpeningManager
-	hedge         *strategy.HedgeManager
-	endgame       *strategy.EndGameHandler
-	mergeMgr      *merge.Manager
-	lifecycleMgr  *lifecycle.Manager
-	orderMgr      *order.Manager
-	position      *position.Tracker
-	tradeWatcher  *tracker.Watcher // WebSocket 成交和订单簿监听
+	opening      *strategy.OpeningManager
+	hedge        *strategy.HedgeManager
+	endgame      *strategy.EndGameHandler
+	mergeMgr     *merge.Manager
+	lifecycleMgr *lifecycle.Manager
+	orderMgr     *order.Manager
+	position     *position.Tracker
+	tradeWatcher *tracker.Watcher // WebSocket 成交和订单簿监听
 
 	// 时间窗口配置
 	gridWindow   time.Duration
@@ -107,9 +106,6 @@ type Engine struct {
 	gridPlaceCount   int        // 当前市场的铺单次数（市场切换时重置）
 	lastGridPlacedAt time.Time  // 上次铺单时间
 	gridCanceled     bool       // 标记Grid订单是否已因超时被撤销（市场切换时重置）
-
-	// 日志去重
-	lastSnapshotErrMsg string // 上次快照错误消息，用于去重
 }
 
 // NewEngine 创建引擎实例
@@ -209,14 +205,6 @@ func (e *Engine) Start(ctx context.Context) error {
 			e.setMarketInfo(info, funder)
 		}
 	}
-
-	// 启动市场监控
-	e.marketWatcher = NewMarketWatcher(e.sdk, e.getMarketInfo().MarketID, e.pollInterval)
-	e.wg.Add(1)
-	go func() {
-		defer e.wg.Done()
-		e.marketWatcher.Start(e.ctx)
-	}()
 
 	// 初始化 WebSocket 监听 (成交和订单簿)
 	if err := e.initTradeWatcher(); err != nil {

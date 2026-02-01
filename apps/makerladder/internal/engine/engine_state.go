@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/polymarket/go-sdk/pkg/logger"
 )
@@ -23,34 +24,12 @@ func (e *Engine) checkStateTransition() {
 	}
 	defer e.transitionOnce.Unlock()
 
-	if e.marketWatcher == nil {
-		return
-	}
-
-	snapshot := e.marketWatcher.GetSnapshot()
-	if snapshot.Err != nil {
-		// 错误去重：只在错误消息变化时输出日志
-		errMsg := snapshot.Err.Error()
-		if errMsg != e.lastSnapshotErrMsg {
-			logger.Warn("[engine] market snapshot error", "market_id", snapshot.MarketID, "error", snapshot.Err)
-			e.lastSnapshotErrMsg = errMsg
-		}
-		return
-	}
-	// 从错误恢复时清空记录
-	if e.lastSnapshotErrMsg != "" {
-		logger.Info("[engine] market snapshot recovered", "market_id", snapshot.MarketID)
-		e.lastSnapshotErrMsg = ""
-	}
-
-	if snapshot.Start.IsZero() || snapshot.End.IsZero() {
-		return
-	}
-
-	// Verify snapshot belongs to current market
 	info := e.getMarketInfo()
-	if info != nil && snapshot.MarketID != info.MarketID {
-		logger.Debug("[engine] ignoring stale snapshot", "got", snapshot.MarketID, "expected", info.MarketID)
+	if info == nil {
+		return
+	}
+
+	if info.Start.IsZero() || info.End.IsZero() {
 		return
 	}
 
@@ -61,13 +40,13 @@ func (e *Engine) checkStateTransition() {
 
 	switch current {
 	case StateInit:
-		shouldTransition, next = e.checkInitTransition(now, snapshot)
+		shouldTransition, next = e.checkInitTransition(now, info)
 	case StateRunning:
-		shouldTransition, next = e.checkRunningTransition(now, snapshot)
+		shouldTransition, next = e.checkRunningTransition(now, info)
 	case StateEndGame:
-		shouldTransition, next = e.checkEndGameTransition(now, snapshot)
+		shouldTransition, next = e.checkEndGameTransition(now, info)
 	case StateWaitingNextMarket:
-		shouldTransition, next = e.checkWaitingTransition(now, snapshot)
+		shouldTransition, next = e.checkWaitingTransition(now, info)
 	case StateMarketSwitch:
 		// Market switch is handled in onStateEnter, which transitions to StateInit
 		// This case handles any stuck situations
@@ -81,13 +60,13 @@ func (e *Engine) checkStateTransition() {
 }
 
 // checkInitTransition 检查 Init 状态的转换条件
-func (e *Engine) checkInitTransition(now time.Time, snapshot MarketSnapshot) (bool, State) {
-	if now.Before(snapshot.Start) {
+func (e *Engine) checkInitTransition(now time.Time, info *types.MarketInfo) (bool, State) {
+	if now.Before(info.Start) {
 		return false, StateInit
 	}
 
 	// Market has started, check if we're still within the opening window
-	timeSinceStart := now.Sub(snapshot.Start)
+	timeSinceStart := now.Sub(info.Start)
 	if timeSinceStart < e.gridWindow {
 		// Still within opening window - proceed to place orders
 		logger.Info("[engine] within grid window, proceeding to open",
@@ -101,21 +80,21 @@ func (e *Engine) checkInitTransition(now time.Time, snapshot MarketSnapshot) (bo
 	logger.Warn("[engine] started too late for current market grid window, waiting for next market",
 		"time_since_start", timeSinceStart,
 		"grid_window", e.gridWindow,
-		"market_end", snapshot.End,
+		"market_end", info.End,
 	)
 	return true, StateWaitingNextMarket
 }
 
 // checkRunningTransition 检查 Running 状态的转换条件
-func (e *Engine) checkRunningTransition(now time.Time, snapshot MarketSnapshot) (bool, State) {
+func (e *Engine) checkRunningTransition(now time.Time, info *types.MarketInfo) (bool, State) {
 	// 1. 检查是否超出grid_window，撤销未成交Grid订单
-	timeSinceStart := now.Sub(snapshot.Start)
+	timeSinceStart := now.Sub(info.Start)
 	if timeSinceStart >= e.gridWindow {
 		e.cancelGridOrdersOnTimeout(timeSinceStart)
 	}
 
 	// 2. 检查是否进入收盘窗口
-	if snapshot.End.Sub(now) <= e.closeWindow {
+	if info.End.Sub(now) <= e.closeWindow {
 		return true, StateEndGame
 	}
 
@@ -123,8 +102,8 @@ func (e *Engine) checkRunningTransition(now time.Time, snapshot MarketSnapshot) 
 }
 
 // checkEndGameTransition 检查 EndGame 状态的转换条件
-func (e *Engine) checkEndGameTransition(now time.Time, snapshot MarketSnapshot) (bool, State) {
-	if !now.After(snapshot.End) {
+func (e *Engine) checkEndGameTransition(now time.Time, info *types.MarketInfo) (bool, State) {
+	if !now.After(info.End) {
 		return false, StateEndGame
 	}
 
@@ -136,9 +115,9 @@ func (e *Engine) checkEndGameTransition(now time.Time, snapshot MarketSnapshot) 
 }
 
 // checkWaitingTransition 检查 WaitingNextMarket 状态的转换条件
-func (e *Engine) checkWaitingTransition(now time.Time, snapshot MarketSnapshot) (bool, State) {
+func (e *Engine) checkWaitingTransition(now time.Time, info *types.MarketInfo) (bool, State) {
 	// Waiting for current market to end before starting on next market
-	if !now.After(snapshot.End) {
+	if !now.After(info.End) {
 		return false, StateWaitingNextMarket
 	}
 
@@ -293,7 +272,6 @@ func (e *Engine) handleMarketSwitch() {
 		funder = e.cfg.Account.Builder.Address
 	}
 	e.setMarketInfo(nextInfo, funder)
-	e.marketWatcher.UpdateMarketID(ctx, e.getMarketInfo().MarketID)
 	e.orderMgr.Reset()
 	e.position.Reset()               // 重置仓位追踪器，清除旧市场数据
 	e.gridPlaceCount = 0             // 重置铺单计数，新市场从0开始
@@ -336,15 +314,12 @@ func (e *Engine) checkAndHedge() {
 		logger.Warn("[engine] hedge manager not initialized, skipping hedge check")
 		return
 	}
-	if e.marketWatcher == nil {
+	info := e.getMarketInfo()
+	if info == nil || info.End.IsZero() || info.Start.IsZero() {
 		return
 	}
-	snapshot := e.marketWatcher.GetSnapshot()
-	if snapshot.End.IsZero() || snapshot.Start.IsZero() {
-		return
-	}
-	remaining := time.Until(snapshot.End)
-	total := snapshot.End.Sub(snapshot.Start)
+	remaining := time.Until(info.End)
+	total := info.End.Sub(info.Start)
 
 	ctx, cancel := context.WithTimeout(e.ctx, 20*time.Second)
 	defer cancel()
@@ -370,14 +345,11 @@ func (e *Engine) checkAndReplaceGrid() {
 	}
 
 	// 2. 时间窗口检查
-	if e.marketWatcher == nil {
+	info := e.getMarketInfo()
+	if info == nil || info.Start.IsZero() {
 		return
 	}
-	snapshot := e.marketWatcher.GetSnapshot()
-	if snapshot.Start.IsZero() {
-		return
-	}
-	if time.Since(snapshot.Start) >= e.gridWindow {
+	if time.Since(info.Start) >= e.gridWindow {
 		return // 已超出网格窗口
 	}
 
