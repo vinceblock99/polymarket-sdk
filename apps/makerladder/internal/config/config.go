@@ -214,9 +214,6 @@ func (s *StrategyConfig) Validate() error {
 			return fmt.Errorf("endgame.close_window invalid: %w", err)
 		}
 	}
-	if s.EndGame.PanicSellThreshold <= 0 || s.EndGame.PanicSellThreshold >= 1 {
-		return errors.New("endgame.panic_sell_threshold must be in (0, 1)")
-	}
 
 	// Merge 配置验证
 	if s.Merge.MergeThreshold < 0 {

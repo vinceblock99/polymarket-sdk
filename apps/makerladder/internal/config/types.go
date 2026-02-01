@@ -193,10 +193,6 @@ type DeviationFactorConfig struct {
 type EndGameConfig struct {
 	// CloseWindow 收盘窗口时长 (例: "1m")
 	CloseWindow string `yaml:"close_window"`
-
-	// PanicSellThreshold 恐慌卖出阈值，范围 (0, 1)
-	// 当价格低于此阈值时触发止损卖出
-	PanicSellThreshold float64 `yaml:"panic_sell_threshold"`
 }
 
 // ============================================================================

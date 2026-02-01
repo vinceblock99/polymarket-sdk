@@ -68,10 +68,8 @@ hedge:
     max_deviation: 0.50 # 最大偏离
 
 endgame:
-  # 收盘窗口: 最后 2 分钟进入收盘模式 (增加清仓时间)
-  close_window: "2m"
-  # 恐慌卖出阈值: 价格低于 5% 时止损
-  panic_sell_threshold: 0.05
+  # 收盘窗口: 最后 1 分钟进入收盘模式，无条件以市场价清仓
+  close_window: "1m"
 
 merge:
   # Merge 阈值: 累积 15 shares 后触发 merge

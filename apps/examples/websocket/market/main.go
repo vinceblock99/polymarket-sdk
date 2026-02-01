@@ -123,21 +123,17 @@ func main() {
 			continue
 		}
 
-		// 获取 BBO
-		if bbo, err := marketClient.GetBBO(tokenID); err == nil {
-			fmt.Printf("BBO:\n")
-			if bbo.BestBid != nil {
-				fmt.Printf("  最优买价: %s @ %s\n", bbo.BestBid.Price, bbo.BestBid.Size)
-			} else {
-				fmt.Printf("  最优买价: (无)\n")
-			}
-			if bbo.BestAsk != nil {
-				fmt.Printf("  最优卖价: %s @ %s\n", bbo.BestAsk.Price, bbo.BestAsk.Size)
-			} else {
-				fmt.Printf("  最优卖价: (无)\n")
-			}
+		// 获取最优买价和卖价
+		fmt.Printf("最优买卖价:\n")
+		if bestBid, err := marketClient.GetBestBid(tokenID); err == nil {
+			fmt.Printf("  最优买价: %s @ %s\n", bestBid.Price, bestBid.Size)
 		} else {
-			fmt.Printf("获取 BBO 失败: %v\n", err)
+			fmt.Printf("  最优买价: (无)\n")
+		}
+		if bestAsk, err := marketClient.GetBestAsk(tokenID); err == nil {
+			fmt.Printf("  最优卖价: %s @ %s\n", bestAsk.Price, bestAsk.Size)
+		} else {
+			fmt.Printf("  最优卖价: (无)\n")
 		}
 
 		// 获取中间价
@@ -202,9 +198,11 @@ func main() {
 				fmt.Printf("[更新 #%d] Token=%s Event=%s Timestamp=%d\n",
 					updateCount, tokenLabel, update.EventType, update.Timestamp)
 
-				// 每次更新后打印该 token 的 BBO
-				if bbo, err := marketClient.GetBBO(update.TokenID); err == nil && bbo.BestBid != nil && bbo.BestAsk != nil {
-					fmt.Printf("  BBO: %s / %s\n", bbo.BestBid.Price, bbo.BestAsk.Price)
+				// 每次更新后打印该 token 的最优买卖价
+				bestBid, errBid := marketClient.GetBestBid(update.TokenID)
+				bestAsk, errAsk := marketClient.GetBestAsk(update.TokenID)
+				if errBid == nil && errAsk == nil {
+					fmt.Printf("  最优买卖价: %s / %s\n", bestBid.Price, bestAsk.Price)
 				}
 			}
 		}
@@ -251,16 +249,15 @@ func testAdvancedFeatures(marketClient *websocket.MarketClient, tokenIDs []strin
 			continue
 		}
 
-		// 获取 BBO 作为基准
-		bbo, err := marketClient.GetBBO(tokenID)
-		if err != nil || bbo.BestBid == nil || bbo.BestAsk == nil {
-			fmt.Println("  (BBO 不可用，跳过)")
+		// 获取最优买卖价作为基准
+		bestBid, errBid := marketClient.GetBestBid(tokenID)
+		bestAsk, errAsk := marketClient.GetBestAsk(tokenID)
+		if errBid != nil || errAsk != nil {
+			fmt.Println("  (最优买卖价不可用，跳过)")
 			continue
 		}
 
-		bestBid := bbo.BestBid.Price
-		bestAsk := bbo.BestAsk.Price
-		fmt.Printf("当前 BBO: %s / %s\n", bestBid, bestAsk)
+		fmt.Printf("当前最优买卖价: %s / %s\n", bestBid.Price, bestAsk.Price)
 
 		// 1. SimulateBuyAsks - 模拟吃单买入 100 个 token
 		fmt.Println("\n[测试] SimulateBuyAsks - 模拟买入 100 个:")
@@ -279,7 +276,7 @@ func testAdvancedFeatures(marketClient *websocket.MarketClient, tokenIDs []strin
 
 		// 2. ScanAsksBelow - 扫描价格低于 bestAsk * 1.05 的所有卖单
 		fmt.Println("\n[测试] ScanAsksBelow - 扫描卖单 (价格 <= bestAsk * 1.05):")
-		maxPrice := bestAsk.Mul(decimal.NewFromFloat(1.05))
+		maxPrice := bestAsk.Price.Mul(decimal.NewFromFloat(1.05))
 		if result, err := marketClient.ScanAsksBelow(tokenID, maxPrice); err == nil {
 			fmt.Printf("  总数量: %s\n", result.TotalSize)
 			fmt.Printf("  加权平均价: %s\n", result.AvgPrice.Round(6))
@@ -296,7 +293,7 @@ func testAdvancedFeatures(marketClient *websocket.MarketClient, tokenIDs []strin
 
 		// 3. ScanBidsAbove - 扫描价格高于 bestBid * 0.95 的所有买单
 		fmt.Println("\n[测试] ScanBidsAbove - 扫描买单 (价格 >= bestBid * 0.95):")
-		minPrice := bestBid.Mul(decimal.NewFromFloat(0.95))
+		minPrice := bestBid.Price.Mul(decimal.NewFromFloat(0.95))
 		if result, err := marketClient.ScanBidsAbove(tokenID, minPrice); err == nil {
 			fmt.Printf("  总数量: %s\n", result.TotalSize)
 			fmt.Printf("  加权平均价: %s\n", result.AvgPrice.Round(6))
@@ -317,7 +314,7 @@ func testAdvancedFeatures(marketClient *websocket.MarketClient, tokenIDs []strin
 			fmt.Printf("  中间价: %s\n", mid.Round(6))
 		}
 		if spread, err := marketClient.GetSpread(tokenID); err == nil {
-			spreadPct := spread.Div(bestBid).Mul(decimal.NewFromInt(100))
+			spreadPct := spread.Div(bestBid.Price).Mul(decimal.NewFromInt(100))
 			fmt.Printf("  价差: %s (%.3f%%)\n", spread.Round(6), spreadPct.InexactFloat64())
 		}
 	}

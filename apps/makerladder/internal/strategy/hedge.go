@@ -459,18 +459,13 @@ func (m *HedgeManager) getBestBid(_ context.Context, tokenID string) (decimal.De
 		return decimal.Zero, fmt.Errorf("watcher not available")
 	}
 
-	// 获取 BBO (Best Bid and Offer)
-	upBid, _, downBid, _ := m.watcher.GetOrderBookBBO()
-
-	// 根据 tokenID 返回对应的买一价
-	if tokenID == m.market.UpTokenID && upBid != nil {
-		return upBid.Price, nil
-	}
-	if tokenID == m.market.DownTokenID && downBid != nil {
-		return downBid.Price, nil
+	// 使用 Watcher.GetBestBid 获取最优买价
+	bestBid, err := m.watcher.GetBestBid(tokenID)
+	if err != nil {
+		return decimal.Zero, err
 	}
 
-	return decimal.Zero, fmt.Errorf("best bid not available for token %s", tokenID)
+	return bestBid.Price, nil
 }
 
 // buildProgressConfig 构建 Progress 配置

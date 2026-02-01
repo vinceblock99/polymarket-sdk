@@ -7,6 +7,7 @@ import (
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/tracker"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/polymarket/go-sdk/pkg/logger"
@@ -19,23 +20,23 @@ import (
 // 处理逻辑:
 //  1. 取消所有挂单
 //  2. 检查净仓位，平衡则跳过
-//  3. 价格低于 panic_sell_threshold → 止损卖出
-//  4. 价格高于入场均价 → 盈利卖出
-//  5. 否则持有到到期
+//  3. 直接以买一价（Best Bid）作为 Taker 卖出
 type EndGameHandler struct {
 	cfg      *config.EndGameConfig
 	market   *types.MarketInfo
 	position *position.Tracker
 	sdk      *polymarket.SDK
+	watcher  *tracker.Watcher // WebSocket 订单簿监听器（用于获取实时买一价）
 	funder   string
 }
 
-func NewEndGameHandler(cfg *config.EndGameConfig, market *types.MarketInfo, position *position.Tracker, sdk *polymarket.SDK, funder string) *EndGameHandler {
+func NewEndGameHandler(cfg *config.EndGameConfig, market *types.MarketInfo, position *position.Tracker, sdk *polymarket.SDK, watcher *tracker.Watcher, funder string) *EndGameHandler {
 	return &EndGameHandler{
 		cfg:      cfg,
 		market:   market,
 		position: position,
 		sdk:      sdk,
+		watcher:  watcher,
 		funder:   funder,
 	}
 }
@@ -54,44 +55,30 @@ func (h *EndGameHandler) Handle(ctx context.Context) error {
 		}
 	}
 
-	// 2. 使用 MINED 仓位计算净敞口 (只有上链的 token 才能卖出)
-	minedUp := h.position.MinedUpSize()
-	minedDown := h.position.MinedDownSize()
-	net := minedUp - minedDown
-
-	if net == 0 {
+	// 2. 计算净仓位详情
+	tokenID, outcome, size, minedUp, minedDown, balanced := h.netPositionDetails()
+	if balanced {
 		logger.Info("[endgame] balanced", "mined_up", minedUp, "mined_down", minedDown)
 		return nil
 	}
 
-	tokenID, outcome, size := h.netPositionDetails(net)
+	// 3. 获取当前买一价
 	current, err := h.getBestBid(ctx, tokenID)
 	if err != nil {
 		return err
 	}
 
-	// 3. 价格低于阈值 → 止损卖出
-	if h.shouldPanicSell(current) {
-		logger.Warn("[endgame] panic sell", "outcome", outcome, "size", size, "price", current)
-		return h.sellPositionWithRetry(ctx, tokenID, size, current)
+	// 4. 直接以买一价（Best Bid）作为 Taker 卖出
+	if err := h.sellPositionWithRetry(ctx, tokenID, size, current); err != nil {
+		return err
 	}
 
-	// 4. 价格高于入场均价 → 盈利卖出
-	entry := h.entryPrice(outcome)
-	if current.GreaterThan(entry) {
-		logger.Info("[endgame] sell for profit", "outcome", outcome, "size", size, "price", current, "entry", entry)
-		return h.sellPositionWithRetry(ctx, tokenID, size, current)
-	}
+	logger.Info("[endgame] sell at market success",
+		"outcome", outcome,
+		"size", size,
+		"price", current)
 
-	// 5. 持有到到期
-	logger.Info("[endgame] hold to expiry", "outcome", outcome, "size", size, "entry", entry, "price", current)
 	return nil
-}
-
-// shouldPanicSell 判断是否应该止损卖出
-// 当价格低于 panic_sell_threshold 时触发
-func (h *EndGameHandler) shouldPanicSell(price decimal.Decimal) bool {
-	return price.LessThanOrEqual(decimal.NewFromFloat(h.cfg.PanicSellThreshold))
 }
 
 // sellPositionWithRetry 卖出仓位 (带重试)
@@ -156,36 +143,47 @@ func (h *EndGameHandler) sellPosition(ctx context.Context, tokenID string, size 
 	return err
 }
 
-// getBestBid 获取当前最佳买价
-func (h *EndGameHandler) getBestBid(ctx context.Context, tokenID string) (decimal.Decimal, error) {
-	price, err := h.sdk.Trading.GetPrice(ctx, tokenID, trading.OrderSideBuy)
+// getBestBid 获取当前最佳买价（通过 WebSocket 订单簿）
+func (h *EndGameHandler) getBestBid(_ context.Context, tokenID string) (decimal.Decimal, error) {
+	if h.watcher == nil {
+		return decimal.Zero, fmt.Errorf("watcher not available")
+	}
+
+	// 使用 Watcher.GetBestBid 获取实时买一价
+	bestBid, err := h.watcher.GetBestBid(tokenID)
 	if err != nil {
 		return decimal.Zero, err
 	}
-	return price.Price, nil
+
+	return bestBid.Price, nil
 }
 
-// netPositionDetails 根据净仓位返回详情
+// netPositionDetails 计算净仓位详情
 //
 // 返回值:
-//   - tokenID: 需要卖出的 token
-//   - outcome: "UP" 或 "DOWN"
-//   - size: 需要卖出的数量 (正数)
+//   - tokenID: 需要卖出的 token（如果平衡则为空）
+//   - outcome: "UP" 或 "DOWN"（如果平衡则为空）
+//   - size: 需要卖出的数量（正数，如果平衡则为 0）
+//   - minedUp: 已上链的 UP 数量
+//   - minedDown: 已上链的 DOWN 数量
+//   - balanced: 是否平衡（true 表示净仓位为 0）
 //
 // 逻辑:
+//   - net == 0 → balanced = true
 //   - net > 0 (多UP) → 卖出 UP
 //   - net < 0 (多DOWN) → 卖出 DOWN
-func (h *EndGameHandler) netPositionDetails(net int64) (tokenID string, outcome string, size int64) {
-	if net > 0 {
-		return h.market.UpTokenID, "UP", net
-	}
-	return h.market.DownTokenID, "DOWN", -net
-}
+func (h *EndGameHandler) netPositionDetails() (tokenID string, outcome string, size int64, minedUp int64, minedDown int64, balanced bool) {
+	// 使用 MINED 仓位计算净敞口 (只有上链的 token 才能卖出)
+	minedUp = h.position.MinedUpSize()
+	minedDown = h.position.MinedDownSize()
+	net := minedUp - minedDown
 
-// entryPrice 获取入场均价
-func (h *EndGameHandler) entryPrice(outcome string) decimal.Decimal {
-	if outcome == "UP" {
-		return h.position.UpAvg()
+	if net == 0 {
+		return "", "", 0, minedUp, minedDown, true
 	}
-	return h.position.DownAvg()
+
+	if net > 0 {
+		return h.market.UpTokenID, "UP", net, minedUp, minedDown, false
+	}
+	return h.market.DownTokenID, "DOWN", -net, minedUp, minedDown, false
 }

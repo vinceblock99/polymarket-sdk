@@ -170,7 +170,7 @@ func (s *MarketClient) getOrderBookLocked(tokenID string) (*OrderBook, error) {
 	return ob, nil
 }
 
-// GetBestBid 获取最优买价（包括量）
+// GetBestBid 获取最优买价（买一价，包括量）
 func (s *MarketClient) GetBestBid(tokenID string) (*BestPrice, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -189,7 +189,7 @@ func (s *MarketClient) GetBestBid(tokenID string) (*BestPrice, error) {
 	return result, nil
 }
 
-// GetBestAsk 获取最优卖价（包括量）
+// GetBestAsk 获取最优卖价（卖一价，包括量）
 func (s *MarketClient) GetBestAsk(tokenID string) (*BestPrice, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

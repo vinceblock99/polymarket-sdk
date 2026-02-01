@@ -159,8 +159,7 @@ func createValidStrategy() StrategyConfig {
 			},
 		},
 		EndGame: EndGameConfig{
-			CloseWindow:        "1m",
-			PanicSellThreshold: 0.10,
+			CloseWindow: "1m",
 		},
 		Merge: MergeConfig{
 			MergeThreshold: 30,
@@ -378,11 +377,6 @@ func TestStrategyConfig_Validate_EndGame(t *testing.T) {
 			name:    "invalid close_window",
 			modify:  func(s *StrategyConfig) { s.EndGame.CloseWindow = "invalid" },
 			wantErr: "endgame.close_window invalid",
-		},
-		{
-			name:    "invalid panic_sell_threshold",
-			modify:  func(s *StrategyConfig) { s.EndGame.PanicSellThreshold = 1.5 },
-			wantErr: "endgame.panic_sell_threshold must be in (0, 1)",
 		},
 	}
 

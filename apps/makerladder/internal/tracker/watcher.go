@@ -577,33 +577,26 @@ func (w *Watcher) resubscribeOrderBooks() error {
 	return nil
 }
 
-// GetOrderBookBBO 获取 UP/DOWN 的最优买卖价
-// 返回: upBid, upAsk, downBid, downAsk (nil 表示不可用)
-func (w *Watcher) GetOrderBookBBO() (upBid, upAsk, downBid, downAsk *websocket.BestPrice) {
+// GetBestBid 获取指定 token 的最优买价
+func (w *Watcher) GetBestBid(tokenID string) (*websocket.BestPrice, error) {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 
 	if w.marketClient == nil {
-		return nil, nil, nil, nil
+		return nil, websocket.ErrNotInitialized
 	}
+	return w.marketClient.GetBestBid(tokenID)
+}
 
-	// 获取 UP token 的 BBO
-	if w.upTokenID != "" {
-		if bbo, err := w.marketClient.GetBBO(w.upTokenID); err == nil && bbo != nil {
-			upBid = bbo.BestBid
-			upAsk = bbo.BestAsk
-		}
+// GetBestAsk 获取指定 token 的最优卖价
+func (w *Watcher) GetBestAsk(tokenID string) (*websocket.BestPrice, error) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+
+	if w.marketClient == nil {
+		return nil, websocket.ErrNotInitialized
 	}
-
-	// 获取 DOWN token 的 BBO
-	if w.downTokenID != "" {
-		if bbo, err := w.marketClient.GetBBO(w.downTokenID); err == nil && bbo != nil {
-			downBid = bbo.BestBid
-			downAsk = bbo.BestAsk
-		}
-	}
-
-	return upBid, upAsk, downBid, downAsk
+	return w.marketClient.GetBestAsk(tokenID)
 }
 
 // GetMidPrice 获取指定 token 的中间价

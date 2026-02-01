@@ -191,7 +191,6 @@ hedge:
 
 endgame:
   close_window: "1m"           # 收盘前进入 ENDGAME 的时间
-  panic_sell_threshold: 0.05   # 恐慌抛售阈值
 
 merge:
   merge_threshold: 50          # 触发 merge 的最小数量
@@ -282,10 +281,9 @@ export POLYMARKET_PRIVATE_KEY="0x..."
 
 ### 收盘 (ENDGAME)
 1. 撤销所有订单
-2. 评估剩余仓位：
-   - 价格 < `panic_sell_threshold`: 恐慌抛售
-   - 价格 > 均价: 获利卖出
-   - 否则: 持有到期
+2. 处理剩余仓位：
+   - 净仓位 = 0: 平衡，无需处理
+   - 净仓位 ≠ 0: 无条件以买一价（Best Bid）作为 Taker 卖出
 
 ### 市场切换 (MARKET_SWITCH)
 1. 撤销所有订单
@@ -382,12 +380,12 @@ sequenceDiagram
 
 ### 其他参数配置
 
-| 资金 | initial_spread | max_total_cost | max_position_size | merge_threshold | panic_sell_threshold |
-|------|----------------|----------------|-------------------|-----------------|----------------------|
-| 200u | 0.30 | 0.94 | 50 | 15 | 0.08 |
-| 500u | 0.30 | 0.95 | 120 | 35 | 0.06 |
-| 1000u | 0.30 | 0.96 | 250 | 80 | 0.05 |
-| 3000u | 0.30 | 0.97 | 750 | 200 | 0.05 |
+| 资金 | initial_spread | max_total_cost | max_position_size | merge_threshold |
+|------|----------------|----------------|-------------------|-----------------|
+| 200u | 0.30 | 0.94 | 50 | 15 |
+| 500u | 0.30 | 0.95 | 120 | 35 |
+| 1000u | 0.30 | 0.96 | 250 | 80 |
+| 3000u | 0.30 | 0.97 | 750 | 200 |
 
 ### 参数说明
 
@@ -398,12 +396,11 @@ sequenceDiagram
 | `max_total_cost` | 对冲最大成本，`持仓均价+对冲价 ≤ 此值` |
 | `max_position_size` | 单次对冲上限 |
 | `merge_threshold` | 触发合并的最小数量 |
-| `panic_sell_threshold` | 恐慌抛售价格阈值 |
 
 ### 风险应对
 
 | 场景 | 调整方案 |
 |------|---------|
 | 单边行情 | 降低 `max_total_cost`（如 0.92） |
-| 高波动 | 提高 `panic_sell_threshold`（如 0.10） |
+| 高波动 | 缩短 `close_window`（如 30 秒） |
 | 低流动性 | 减小 `max_position_size`，增大 `merge_threshold` |
