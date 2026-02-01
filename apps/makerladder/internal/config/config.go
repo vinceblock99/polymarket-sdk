@@ -28,10 +28,6 @@ const (
 	defaultCloseWindow  = 1 * time.Minute
 	defaultHedgeRetry   = 60 * time.Second
 	defaultPollInterval = 1 * time.Second
-
-	// HedgePriceDecay 可选值
-	HedgePriceDecayLinear      = "linear"
-	HedgePriceDecayExponential = "exponential"
 )
 
 // ============================================================================
@@ -171,20 +167,45 @@ func (s *StrategyConfig) Validate() error {
 	if s.Hedge.MaxTotalCost <= 0 || s.Hedge.MaxTotalCost >= 1 {
 		return errors.New("hedge.max_total_cost must be in (0, 1)")
 	}
-	if s.Hedge.HedgePriceDecay != "" {
-		if s.Hedge.HedgePriceDecay != HedgePriceDecayLinear &&
-			s.Hedge.HedgePriceDecay != HedgePriceDecayExponential {
-			return fmt.Errorf("hedge.hedge_price_decay must be '%s' or '%s'",
-				HedgePriceDecayLinear, HedgePriceDecayExponential)
-		}
-	}
 	if s.Hedge.HedgeRetryInterval != "" {
 		if _, err := time.ParseDuration(s.Hedge.HedgeRetryInterval); err != nil {
 			return fmt.Errorf("hedge.hedge_retry_interval invalid: %w", err)
 		}
 	}
-	if s.Hedge.MaxPositionSize < 0 {
-		return errors.New("hedge.max_position_size must be >= 0")
+	// Pricing 配置验证
+	if s.Hedge.ProfitRatio < 0 || s.Hedge.ProfitRatio > 1 {
+		return errors.New("hedge.profit_ratio must be in [0, 1]")
+	}
+	// Progress 权重验证
+	if s.Hedge.ProgressWeights.Time < 0 {
+		return errors.New("hedge.progress_weights.time must be >= 0")
+	}
+	if s.Hedge.ProgressWeights.Exposure < 0 {
+		return errors.New("hedge.progress_weights.exposure must be >= 0")
+	}
+	if s.Hedge.ProgressWeights.Timeout < 0 {
+		return errors.New("hedge.progress_weights.timeout must be >= 0")
+	}
+	if s.Hedge.ProgressWeights.Deviation < 0 {
+		return errors.New("hedge.progress_weights.deviation must be >= 0")
+	}
+	// Timeout 因子验证
+	if s.Hedge.TimeoutFactor.Threshold != "" {
+		if _, err := time.ParseDuration(s.Hedge.TimeoutFactor.Threshold); err != nil {
+			return fmt.Errorf("hedge.timeout_factor.threshold invalid: %w", err)
+		}
+	}
+	if s.Hedge.TimeoutFactor.MaxOvertime != "" {
+		if _, err := time.ParseDuration(s.Hedge.TimeoutFactor.MaxOvertime); err != nil {
+			return fmt.Errorf("hedge.timeout_factor.max_overtime invalid: %w", err)
+		}
+	}
+	// Deviation 因子验证
+	if s.Hedge.DeviationFactor.Threshold < 0 {
+		return errors.New("hedge.deviation_factor.threshold must be >= 0")
+	}
+	if s.Hedge.DeviationFactor.MaxDeviation <= 0 {
+		return errors.New("hedge.deviation_factor.max_deviation must be > 0")
 	}
 
 	// 收盘配置验证

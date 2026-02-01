@@ -6,26 +6,30 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// CalculateProgress 计算 Progress 值（多元线性回归）
+// CalculateProgressFromParams 从参数直接计算 Progress（端到端便捷函数）
 //
-// 模型公式: Progress = a₁·x₁ + a₂·x₂ + a₃·x₃ + a₄·x₄
+// 参数: 同 calculateAllFactors
 //
-// 参数:
-//   - factors: 归一化后的因子值
-//   - weights: 回归权重
-//
-// 返回值: [0, 1]，值越大表示越需要激进对冲（跟随市场价）
-func CalculateProgress(factors ProgressFactors, weights ProgressWeights) float64 {
-	progress := weights.Time*factors.Time +
-		weights.Exposure*factors.Exposure +
-		weights.Timeout*factors.Timeout +
-		weights.Deviation*factors.Deviation
+// 返回值: Progress 值 [0, 1]
+func CalculateProgressFromParams(
+	remaining, total, closeWindow time.Duration,
+	netPosition, singleSideGridSize int64,
+	hedgeDuration time.Duration,
+	targetPrice, marketPrice decimal.Decimal,
+	config ProgressConfig,
+) float64 {
+	factors := calculateAllFactors(
+		remaining, total, closeWindow,
+		netPosition, singleSideGridSize,
+		hedgeDuration,
+		targetPrice, marketPrice,
+		config,
+	)
 
-	// 限制在 [0, 1]，允许权重总和 > 1.0 导致的叠加
-	return clamp(progress, 0, 1)
+	return calculateProgress(factors, config.Weights)
 }
 
-// CalculateAllFactors 计算所有因子（便捷函数）
+// calculateAllFactors 计算所有因子（便捷函数）
 //
 // 参数:
 //   - remaining: 剩余时间
@@ -39,7 +43,7 @@ func CalculateProgress(factors ProgressFactors, weights ProgressWeights) float64
 //   - config: Progress 配置
 //
 // 返回值: ProgressFactors 结构体
-func CalculateAllFactors(
+func calculateAllFactors(
 	remaining, total, closeWindow time.Duration,
 	netPosition, singleSideGridSize int64,
 	hedgeDuration time.Duration,
@@ -54,25 +58,21 @@ func CalculateAllFactors(
 	}
 }
 
-// CalculateProgressFromParams 从参数直接计算 Progress（端到端便捷函数）
+// calculateProgress 计算 Progress 值（多元线性回归）
 //
-// 参数: 同 CalculateAllFactors
+// 模型公式: Progress = a₁·x₁ + a₂·x₂ + a₃·x₃ + a₄·x₄
 //
-// 返回值: Progress 值 [0, 1]
-func CalculateProgressFromParams(
-	remaining, total, closeWindow time.Duration,
-	netPosition, singleSideGridSize int64,
-	hedgeDuration time.Duration,
-	targetPrice, marketPrice decimal.Decimal,
-	config ProgressConfig,
-) float64 {
-	factors := CalculateAllFactors(
-		remaining, total, closeWindow,
-		netPosition, singleSideGridSize,
-		hedgeDuration,
-		targetPrice, marketPrice,
-		config,
-	)
+// 参数:
+//   - factors: 归一化后的因子值
+//   - weights: 回归权重
+//
+// 返回值: [0, 1]，值越大表示越需要激进对冲（跟随市场价）
+func calculateProgress(factors ProgressFactors, weights ProgressWeights) float64 {
+	progress := weights.Time*factors.Time +
+		weights.Exposure*factors.Exposure +
+		weights.Timeout*factors.Timeout +
+		weights.Deviation*factors.Deviation
 
-	return CalculateProgress(factors, config.Weights)
+	// 限制在 [0, 1]，允许权重总和 > 1.0 导致的叠加
+	return clamp(progress, 0, 1)
 }

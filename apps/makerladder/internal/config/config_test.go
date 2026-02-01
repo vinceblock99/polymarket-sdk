@@ -141,9 +141,22 @@ func createValidStrategy() StrategyConfig {
 		},
 		Hedge: HedgeConfig{
 			MaxTotalCost:       0.94,
-			HedgePriceDecay:    "linear",
 			HedgeRetryInterval: "60s",
-			MaxPositionSize:    100,
+			ProfitRatio:        0.4,
+			ProgressWeights: ProgressWeightsConfig{
+				Time:      0.4,
+				Exposure:  0.3,
+				Timeout:   0.4,
+				Deviation: 0.5,
+			},
+			TimeoutFactor: TimeoutFactorConfig{
+				Threshold:   "3m",
+				MaxOvertime: "5m",
+			},
+			DeviationFactor: DeviationFactorConfig{
+				Threshold:    0.15,
+				MaxDeviation: 0.50,
+			},
 		},
 		EndGame: EndGameConfig{
 			CloseWindow:        "1m",
@@ -283,29 +296,59 @@ func TestStrategyConfig_Validate_Hedge(t *testing.T) {
 			wantErr: "hedge.max_total_cost must be in (0, 1)",
 		},
 		{
-			name:    "invalid hedge_price_decay",
-			modify:  func(s *StrategyConfig) { s.Hedge.HedgePriceDecay = "invalid" },
-			wantErr: "hedge.hedge_price_decay must be",
-		},
-		{
-			name:    "valid exponential decay",
-			modify:  func(s *StrategyConfig) { s.Hedge.HedgePriceDecay = "exponential" },
-			wantErr: "",
-		},
-		{
-			name:    "empty decay is valid",
-			modify:  func(s *StrategyConfig) { s.Hedge.HedgePriceDecay = "" },
-			wantErr: "",
-		},
-		{
 			name:    "invalid retry interval",
 			modify:  func(s *StrategyConfig) { s.Hedge.HedgeRetryInterval = "invalid" },
 			wantErr: "hedge.hedge_retry_interval invalid",
 		},
 		{
-			name:    "negative max_position_size",
-			modify:  func(s *StrategyConfig) { s.Hedge.MaxPositionSize = -1 },
-			wantErr: "hedge.max_position_size must be >= 0",
+			name:    "invalid profit_ratio negative",
+			modify:  func(s *StrategyConfig) { s.Hedge.ProfitRatio = -0.1 },
+			wantErr: "hedge.profit_ratio must be in [0, 1]",
+		},
+		{
+			name:    "invalid profit_ratio too large",
+			modify:  func(s *StrategyConfig) { s.Hedge.ProfitRatio = 1.5 },
+			wantErr: "hedge.profit_ratio must be in [0, 1]",
+		},
+		{
+			name:    "invalid progress_weights.time",
+			modify:  func(s *StrategyConfig) { s.Hedge.ProgressWeights.Time = -0.1 },
+			wantErr: "hedge.progress_weights.time must be >= 0",
+		},
+		{
+			name:    "invalid progress_weights.exposure",
+			modify:  func(s *StrategyConfig) { s.Hedge.ProgressWeights.Exposure = -0.1 },
+			wantErr: "hedge.progress_weights.exposure must be >= 0",
+		},
+		{
+			name:    "invalid progress_weights.timeout",
+			modify:  func(s *StrategyConfig) { s.Hedge.ProgressWeights.Timeout = -0.1 },
+			wantErr: "hedge.progress_weights.timeout must be >= 0",
+		},
+		{
+			name:    "invalid progress_weights.deviation",
+			modify:  func(s *StrategyConfig) { s.Hedge.ProgressWeights.Deviation = -0.1 },
+			wantErr: "hedge.progress_weights.deviation must be >= 0",
+		},
+		{
+			name:    "invalid timeout_factor.threshold",
+			modify:  func(s *StrategyConfig) { s.Hedge.TimeoutFactor.Threshold = "invalid" },
+			wantErr: "hedge.timeout_factor.threshold invalid",
+		},
+		{
+			name:    "invalid timeout_factor.max_overtime",
+			modify:  func(s *StrategyConfig) { s.Hedge.TimeoutFactor.MaxOvertime = "invalid" },
+			wantErr: "hedge.timeout_factor.max_overtime invalid",
+		},
+		{
+			name:    "invalid deviation_factor.threshold",
+			modify:  func(s *StrategyConfig) { s.Hedge.DeviationFactor.Threshold = -0.1 },
+			wantErr: "hedge.deviation_factor.threshold must be >= 0",
+		},
+		{
+			name:    "invalid deviation_factor.max_deviation",
+			modify:  func(s *StrategyConfig) { s.Hedge.DeviationFactor.MaxDeviation = 0 },
+			wantErr: "hedge.deviation_factor.max_deviation must be > 0",
 		},
 	}
 
@@ -508,8 +551,6 @@ func TestApplyEnvOverrides_Empty(t *testing.T) {
 // ============================================================================
 
 func TestConstants(t *testing.T) {
-	assert.Equal(t, "linear", HedgePriceDecayLinear)
-	assert.Equal(t, "exponential", HedgePriceDecayExponential)
 	assert.Equal(t, 5*time.Minute, defaultGridWindow)
 	assert.Equal(t, 1*time.Minute, defaultCloseWindow)
 	assert.Equal(t, 60*time.Second, defaultHedgeRetry)

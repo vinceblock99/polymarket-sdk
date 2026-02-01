@@ -4,6 +4,22 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// CalculateTargetPrice 计算目标价格（基于利润的期望买入价）
+//
+// 公式: targetPrice = entryPrice + (maxPrice - entryPrice) × profitRatio
+//
+// 参数:
+//   - entryPrice: 已持有头寸的平均成本价
+//   - maxPrice: 对冲价格上限（max_total_cost - entryPrice）
+//   - profitRatio: 定价进度系数（越小利润空间越大，建议 0.3-0.5）
+//
+// 返回值: 目标价格
+func CalculateTargetPrice(entryPrice, maxPrice decimal.Decimal, profitRatio float64) decimal.Decimal {
+	priceRange := maxPrice.Sub(entryPrice)
+	targetPrice := entryPrice.Add(priceRange.Mul(decimal.NewFromFloat(profitRatio)))
+	return targetPrice
+}
+
 // CalculateMixedPrice 计算混合定价（Running 阶段）
 //
 // 公式: HedgePrice = TargetPrice × (1 - Progress) + MarketPrice × Progress
@@ -36,20 +52,4 @@ func CalculateMixedPrice(input MixedPriceInput) decimal.Decimal {
 	// 注意: 不对 hedgePrice 做 maxPrice 限制
 	// 极端情况下允许超出成本上限，接受成本超支以确保对冲成交，避免 panic sell
 	return hedgePrice
-}
-
-// CalculateTargetPrice 计算目标价格（基于利润的期望买入价）
-//
-// 公式: targetPrice = entryPrice + (maxPrice - entryPrice) × profitRatio
-//
-// 参数:
-//   - entryPrice: 已持有头寸的平均成本价
-//   - maxPrice: 对冲价格上限（max_total_cost - entryPrice）
-//   - profitRatio: 定价进度系数（越小利润空间越大，建议 0.3-0.5）
-//
-// 返回值: 目标价格
-func CalculateTargetPrice(entryPrice, maxPrice decimal.Decimal, profitRatio float64) decimal.Decimal {
-	priceRange := maxPrice.Sub(entryPrice)
-	targetPrice := entryPrice.Add(priceRange.Mul(decimal.NewFromFloat(profitRatio)))
-	return targetPrice
 }

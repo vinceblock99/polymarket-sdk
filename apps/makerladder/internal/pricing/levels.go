@@ -4,23 +4,10 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// OrderLevel 表示一个订单档位
-type OrderLevel struct {
-	Price  decimal.Decimal // 档位价格
-	Size   int64           // 档位数量
-	Weight float64         // 档位比例（调试用）
-}
-
-// OrderLevels 表示完整的订单档位列表
-type OrderLevels []OrderLevel
-
-// OrderLevelsInput 订单档位生成输入
-type OrderLevelsInput struct {
-	HedgeSize   int64           // 需要对冲的数量
-	TargetPrice decimal.Decimal // 目标价格
-	MarketPrice decimal.Decimal // 市场参考价（买一价）
-	Progress    float64         // Progress 值 [0, 1]
-}
+// ============================================================================
+// 订单档位生成
+// ============================================================================
+// 类型定义已移至 types.go
 
 // GenerateOrderLevels 生成订单档位
 //

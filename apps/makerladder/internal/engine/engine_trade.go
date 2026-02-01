@@ -68,7 +68,7 @@ func (e *Engine) initTradeWatcher() error {
 	return nil
 }
 
-// handleFill 处理成交回调
+// handleFill 处理成交回调（所有订单成交的统一入口 grid & hedge）
 //
 // 数据来源 (由 FillTracker 统一回调):
 //   - Maker 成交: Order UPDATE 消息 → handleOrderUpdate → fillCallback
@@ -116,9 +116,13 @@ func (e *Engine) handleFill(fill tracker.Fill) {
 	e.updateMaxNetExposure()
 
 	// Grid 铺单成交时立即触发对冲检查
-	// Hedge 对冲单成交不触发（对冲正在生效，避免无意义的重复计算）
 	if e.isGridFill(fill.OrderID) {
 		e.checkAndHedge()
+	}
+
+	// 对冲单成交时重置对冲计时器（用于准确计算超时因子）
+	if e.isHedgeFill(fill.OrderID) {
+		e.hedge.OnHedgeFill()
 	}
 
 	// 触发状态检查（是否进入 EndGame）
@@ -132,6 +136,15 @@ func (e *Engine) isGridFill(orderID string) bool {
 	}
 	purpose, exists := e.orderMgr.GetOrderPurpose(orderID)
 	return exists && purpose == order.PurposeGrid
+}
+
+// isHedgeFill 判断成交是否来自 Hedge 对冲单
+func (e *Engine) isHedgeFill(orderID string) bool {
+	if orderID == "" || e.orderMgr == nil {
+		return false
+	}
+	purpose, exists := e.orderMgr.GetOrderPurpose(orderID)
+	return exists && purpose == order.PurposeHedge
 }
 
 // validateFill 校验 fill 数据有效性

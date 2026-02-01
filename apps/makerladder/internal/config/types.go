@@ -148,14 +148,41 @@ type HedgeConfig struct {
 	// UP 均价 + DOWN 最高对冲价 <= MaxTotalCost
 	MaxTotalCost float64 `yaml:"max_total_cost"`
 
-	// HedgePriceDecay 对冲价格衰减算法: "linear" (线性) 或 "exponential" (指数, k=3)
-	HedgePriceDecay string `yaml:"hedge_price_decay"`
-
-	// HedgeRetryInterval 对冲重试间隔 (例: "60s")
+	// HedgeRetryInterval 对冲重试间隔 (例: "30s")
 	HedgeRetryInterval string `yaml:"hedge_retry_interval"`
 
-	// MaxPositionSize 单边最大持仓，超过则截断对冲数量
-	MaxPositionSize int64 `yaml:"max_position_size"`
+	// ProfitRatio 定价进度系数，范围 (0, 1)
+	// 越小利润空间越大，建议 0.3-0.5
+	ProfitRatio float64 `yaml:"profit_ratio"`
+
+	// ProgressWeights Progress 回归模型权重
+	ProgressWeights ProgressWeightsConfig `yaml:"progress_weights"`
+
+	// TimeoutFactor 超时因子配置
+	TimeoutFactor TimeoutFactorConfig `yaml:"timeout_factor"`
+
+	// DeviationFactor 偏离因子配置
+	DeviationFactor DeviationFactorConfig `yaml:"deviation_factor"`
+}
+
+// ProgressWeightsConfig Progress 回归模型权重配置
+type ProgressWeightsConfig struct {
+	Time      float64 `yaml:"time"`      // 时间因子权重 (默认 0.4)
+	Exposure  float64 `yaml:"exposure"`  // 敞口因子权重 (默认 0.3)
+	Timeout   float64 `yaml:"timeout"`   // 超时因子权重 (默认 0.4)
+	Deviation float64 `yaml:"deviation"` // 偏离因子权重 (默认 0.5)
+}
+
+// TimeoutFactorConfig 超时因子配置
+type TimeoutFactorConfig struct {
+	Threshold   string `yaml:"threshold"`    // 超时阈值 (例: "3m")
+	MaxOvertime string `yaml:"max_overtime"` // 最大超时 (例: "5m")
+}
+
+// DeviationFactorConfig 偏离因子配置
+type DeviationFactorConfig struct {
+	Threshold    float64 `yaml:"threshold"`     // 偏离阈值 (默认 0.15)
+	MaxDeviation float64 `yaml:"max_deviation"` // 最大偏离 (默认 0.50)
 }
 
 // ============================================================================

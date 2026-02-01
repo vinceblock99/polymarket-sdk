@@ -1,7 +1,6 @@
 package pricing
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -143,36 +142,4 @@ func abs(n int64) int64 {
 		return -n
 	}
 	return n
-}
-
-// Validate 验证 ProgressConfig 配置是否合法
-func (c *ProgressConfig) Validate() error {
-	// 验证权重
-	if c.Weights.Time < 0 || c.Weights.Exposure < 0 || c.Weights.Timeout < 0 || c.Weights.Deviation < 0 {
-		return fmt.Errorf("progress weights must be non-negative")
-	}
-
-	// 验证超时因子配置
-	if c.TimeoutFactor.Threshold <= 0 {
-		return fmt.Errorf("timeout threshold must be positive")
-	}
-	if c.TimeoutFactor.MaxOvertime <= 0 {
-		return fmt.Errorf("timeout max_overtime must be positive")
-	}
-	if c.TimeoutFactor.Threshold >= c.TimeoutFactor.MaxOvertime {
-		return fmt.Errorf("timeout threshold must < max_overtime")
-	}
-
-	// 验证偏离因子配置
-	if c.DeviationFactor.Threshold < 0 {
-		return fmt.Errorf("deviation threshold must be non-negative")
-	}
-	if c.DeviationFactor.MaxDeviation <= 0 {
-		return fmt.Errorf("deviation max_deviation must be positive")
-	}
-	if c.DeviationFactor.Threshold >= c.DeviationFactor.MaxDeviation {
-		return fmt.Errorf("deviation threshold must < max_deviation")
-	}
-
-	return nil
 }

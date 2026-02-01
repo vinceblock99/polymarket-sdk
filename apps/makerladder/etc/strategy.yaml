@@ -12,10 +12,10 @@
 #
 # 关键改进:
 #   1. 减少网格单总量 (40 shares vs 73)
-#   2. max_position_size > 网格单总量 (确保能完全对冲)
-#   3. max_total_cost 接近 1.0 (提高对冲成交率)
-#   4. 缩短开盘窗口 (减少单边累积)
-#   5. 最低档价格提高 (避免被大单吃掉)
+#   2. max_total_cost 接近 1.0 (提高对冲成交率)
+#   3. 缩短开盘窗口 (减少单边累积)
+#   4. 最低档价格提高 (避免被大单吃掉)
+#   5. 使用多因子 Progress 模型动态调整对冲价格
 #
 # ===========================================
 
@@ -47,13 +47,25 @@ hedge:
   # 最大总成本: 接近 1.0 以提高对冲成交率
   # 即使入场价 0.18，对冲价最高可达 0.99-0.18=0.81
   max_total_cost: 0.99
-  # 指数衰减: 在接近收盘时更激进地提高对冲价格
-  hedge_price_decay: "exponential"
   # 对冲重试间隔: 缩短以更快响应价格变化
   hedge_retry_interval: "15s"
-  # 单边最大持仓: 必须 >= 网格单总量 (40)
-  # 设为 50 留有余量
-  max_position_size: 50
+  # 定价进度系数: 影响对冲价格随进度的变化幅度
+  # 值越小利润空间越大，建议 0.3-0.5
+  profit_ratio: 0.4
+  # Progress 回归模型权重
+  progress_weights:
+    time: 0.4       # 时间因子权重
+    exposure: 0.3   # 敞口因子权重
+    timeout: 0.4    # 超时因子权重
+    deviation: 0.5  # 偏离因子权重
+  # 超时因子配置
+  timeout_factor:
+    threshold: "3m"    # 超时阈值
+    max_overtime: "5m" # 最大超时
+  # 偏离因子配置
+  deviation_factor:
+    threshold: 0.15     # 偏离阈值
+    max_deviation: 0.50 # 最大偏离
 
 endgame:
   # 收盘窗口: 最后 2 分钟进入收盘模式 (增加清仓时间)

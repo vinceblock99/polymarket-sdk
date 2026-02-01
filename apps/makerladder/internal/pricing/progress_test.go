@@ -63,7 +63,7 @@ func TestCalculateProgress(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := CalculateProgress(tt.factors, weights)
+			got := calculateProgress(tt.factors, weights)
 			assert.InDelta(t, tt.want, got, 0.01, "Progress 计算错误")
 		})
 	}
@@ -85,6 +85,6 @@ func TestCalculateProgress_Clamping(t *testing.T) {
 		Deviation: 1.0,
 	}
 
-	got := CalculateProgress(factors, weights)
+	got := calculateProgress(factors, weights)
 	assert.Equal(t, 1.0, got, "Progress 应该被限制在 1.0")
 }
