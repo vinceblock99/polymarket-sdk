@@ -68,7 +68,7 @@ type Engine struct {
 	lifecycleMgr *lifecycle.Manager
 	orderMgr     *order.Manager
 	position     *position.Tracker
-	tradeWatcher *tracker.Watcher // WebSocket 成交和订单簿监听
+	watcher      *tracker.Watcher // WebSocket 成交和订单簿监听
 
 	// 时间窗口配置
 	gridWindow   time.Duration
@@ -241,8 +241,8 @@ func (e *Engine) stop(reason string) error {
 	}
 
 	// 关闭 WebSocket 连接
-	if e.tradeWatcher != nil {
-		e.tradeWatcher.Close()
+	if e.watcher != nil {
+		e.watcher.Close()
 	}
 
 	e.cancel()

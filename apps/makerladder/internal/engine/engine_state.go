@@ -279,9 +279,9 @@ func (e *Engine) handleMarketSwitch() {
 	e.gridCanceled = false           // 重置Grid超时撤单标志
 
 	// 重新订阅 WebSocket 到新市场 (包括成交和订单簿)
-	if e.tradeWatcher != nil {
-		e.tradeWatcher.SetTokenOutcomes(nextInfo.UpTokenID, nextInfo.DownTokenID)
-		if err := e.tradeWatcher.Resubscribe([]string{nextInfo.ConditionID}); err != nil {
+	if e.watcher != nil {
+		e.watcher.SetTokenOutcomes(nextInfo.UpTokenID, nextInfo.DownTokenID)
+		if err := e.watcher.Resubscribe([]string{nextInfo.ConditionID}); err != nil {
 			logger.Error("[engine] failed to resubscribe watcher", "error", err)
 			e.transitionTo(StateStopped)
 			return

@@ -25,33 +25,33 @@ func (e *Engine) initTradeWatcher() error {
 	}
 
 	watcherConfig := tracker.DefaultWatcherConfig()
-	e.tradeWatcher = tracker.NewWatcher(watcherConfig, creds, nil) // 使用默认 slog.Logger
+	e.watcher = tracker.NewWatcher(watcherConfig, creds, nil) // 使用默认 slog.Logger
 
 	info := e.getMarketInfo()
-	e.tradeWatcher.SetTokenOutcomes(info.UpTokenID, info.DownTokenID)
+	e.watcher.SetTokenOutcomes(info.UpTokenID, info.DownTokenID)
 
 	// 设置成交回调 (MATCHED 事件)
-	e.tradeWatcher.SetOnFill(e.handleFill)
+	e.watcher.SetOnFill(e.handleFill)
 
 	// 设置上链回调 (MINED 事件，用于更新 mined 仓位)
-	e.tradeWatcher.SetOnMined(e.handleMined)
+	e.watcher.SetOnMined(e.handleMined)
 
 	// 设置订单事件回调
-	e.tradeWatcher.SetOnOrderEvent(e.handleOrderEvent)
+	e.watcher.SetOnOrderEvent(e.handleOrderEvent)
 
 	// 设置断连回调
-	e.tradeWatcher.SetOnDisconnect(e.handleWSDisconnect)
+	e.watcher.SetOnDisconnect(e.handleWSDisconnect)
 
 	// 订阅当前市场
 	markets := []string{info.ConditionID}
-	if err := e.tradeWatcher.Subscribe(markets); err != nil {
+	if err := e.watcher.Subscribe(markets); err != nil {
 		return fmt.Errorf("subscribe markets: %w", err)
 	}
 
 	// 等待连接建立
 	ctx, cancel := context.WithTimeout(e.ctx, 30*time.Second)
 	defer cancel()
-	if err := e.tradeWatcher.WaitForConnection(ctx, 30*time.Second); err != nil {
+	if err := e.watcher.WaitForConnection(ctx, 30*time.Second); err != nil {
 		logger.Warn("[engine] trade watcher connection timeout", "error", err)
 		// 不返回错误，允许后台继续尝试连接
 	}
@@ -60,7 +60,7 @@ func (e *Engine) initTradeWatcher() error {
 	// 此处设置是为首次启动准备（此时 hedge 已存在）。
 	if e.hedge != nil {
 		e.hedge.SetOnTakerOrder(func(orderID string) {
-			e.tradeWatcher.RegisterTakerOrder(orderID)
+			e.watcher.RegisterTakerOrder(orderID)
 		})
 	}
 
