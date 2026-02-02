@@ -278,13 +278,12 @@ func (e *Engine) updateMaxNetExposure() {
 	if e.position == nil {
 		return
 	}
-	net := e.position.GetNetPosition()
-	if net < 0 {
-		net = -net // 取绝对值
-	}
+	net := e.position.GetNetPosition().Abs()
+	// 转换为整数进行统计（maxNetExposure 是 int64）
+	netInt := net.Round(0).IntPart()
 	e.statsMu.Lock()
-	if net > e.maxNetExposure {
-		e.maxNetExposure = net
+	if netInt > e.maxNetExposure {
+		e.maxNetExposure = netInt
 	}
 	e.statsMu.Unlock()
 }
@@ -319,14 +318,15 @@ func (e *Engine) writeStats(reason string) {
 		upAvg := e.position.UpAvg()
 		downAvg := e.position.DownAvg()
 
-		stats.UpSize = upSize
+		// 转换为整数用于统计展示（四舍五入）
+		stats.UpSize = upSize.Round(0).IntPart()
 		stats.UpAvgPrice = upAvg.Round(4).String()
-		stats.DownSize = downSize
+		stats.DownSize = downSize.Round(0).IntPart()
 		stats.DownAvgPrice = downAvg.Round(4).String()
 
-		// 计算资金投入 (USDC)
-		upCost := upAvg.Mul(decimal.NewFromInt(upSize))
-		downCost := downAvg.Mul(decimal.NewFromInt(downSize))
+		// 计算资金投入 (USDC)，使用完整的 decimal 精度
+		upCost := upAvg.Mul(upSize)
+		downCost := downAvg.Mul(downSize)
 		totalCost := upCost.Add(downCost)
 
 		stats.UpCostUSDC = upCost.Round(2).String()
@@ -357,14 +357,13 @@ func (e *Engine) writeStats(reason string) {
 		upAvg := e.position.UpAvg()
 		downAvg := e.position.DownAvg()
 
-		// 剩余仓位成本
-		remainingCost := upAvg.Mul(decimal.NewFromInt(upSize)).Add(
-			downAvg.Mul(decimal.NewFromInt(downSize)))
+		// 剩余仓位成本，使用完整的 decimal 精度
+		remainingCost := upAvg.Mul(upSize).Add(downAvg.Mul(downSize))
 
 		// 预期价值 (假设 50/50 市场，每个 token 结算价值 0.5)
 		// 实际价值取决于市场结算结果
-		expectedValue := decimal.NewFromFloat(0.5).Mul(
-			decimal.NewFromInt(upSize + downSize))
+		totalSize := upSize.Add(downSize)
+		expectedValue := decimal.NewFromFloat(0.5).Mul(totalSize)
 
 		unrealizedPnL := expectedValue.Sub(remainingCost)
 		stats.UnrealizedPnL = unrealizedPnL.Round(6).String()

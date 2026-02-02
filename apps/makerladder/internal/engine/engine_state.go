@@ -380,7 +380,7 @@ func (e *Engine) checkAndReplaceGrid() {
 	}
 
 	// 4. 净仓位检查：只有净仓位为0时才考虑补铺
-	if e.position.GetNetPosition() != 0 {
+	if !e.position.GetNetPosition().IsZero() {
 		return
 	}
 

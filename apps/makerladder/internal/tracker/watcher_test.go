@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -71,7 +72,7 @@ func TestWatcher_Callbacks(t *testing.T) {
 		orderEventCallbackCalled = true
 	})
 
-	watcher.SetOnMined(func(outcome string, side string, size int64) {
+	watcher.SetOnMined(func(outcome string, side string, size decimal.Decimal) {
 		minedCallbackCalled = true
 	})
 
@@ -86,7 +87,7 @@ func TestWatcher_Callbacks(t *testing.T) {
 	watcher.tracker.onOrderEvent("test-order", "MATCHED", 10, 5)
 	assert.True(t, orderEventCallbackCalled)
 
-	watcher.tracker.onMined("UP", "BUY", 10)
+	watcher.tracker.onMined("UP", "BUY", decimal.NewFromInt(10))
 	assert.True(t, minedCallbackCalled)
 
 	// 断连回调需要真实连接才能测试，这里只验证设置成功
@@ -136,7 +137,7 @@ func TestWatcher_ResetTracker(t *testing.T) {
 	defer watcher.Close()
 
 	// 添加一些状态
-	watcher.tracker.orderFilled["test-order"] = 10
+	watcher.tracker.orderFilled["test-order"] = decimal.NewFromInt(10)
 	watcher.tracker.processedTrades["test-trade"] = struct{}{}
 
 	// 重置

@@ -118,34 +118,43 @@ func (m *HedgeManager) OnHedgeFill() {
 //   - hedgeTicker 定时兜底触发
 //
 // 流程:
-//  1. 检查净仓位，无敞口则跳过
-//  2. 计算对冲参数: 方向、均价、数量
-//  3. 计算最大对冲价格
-//  4. 生成对冲订单（使用 pricing 模块）
-//  5. 撤销旧对冲单
-//  6. 下新对冲单
+//  1. 检查净仓位（decimal），无敞口则跳过
+//  2. 转换为整数（追踪成交用 decimal 精确，下单时转整型简化对冲逻辑）
+//  3. 计算对冲参数: 方向、均价、数量
+//  4. 计算最大对冲价格
+//  5. 生成对冲订单（使用 pricing 模块）
+//  6. 撤销旧对冲单
+//  7. 下新对冲单
 func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.Duration) (int, error) {
 	// 1. 检查净仓位
 	net := m.position.GetNetPosition()
-	if net == 0 {
+	if net.IsZero() {
 		return 0, nil
 	}
 
-	// 2. 计算对冲参数
-	hedgeTokenID, outcome, entryPrice, hedgeSize := m.hedgeParams(net)
+	// 2. 转换为整数用于对冲（四舍五入）
+	// 原因：
+	//   - Position Tracker 保留 decimal 精度（核心数据准确）
+	//   - 对冲订单使用整数 size（简化 pricing 档位计算）
+	//   - 对冲目的是快速平仓，不需要小数精度
+	//   - 误差最多 ±0.5，可接受（如 5.98 → 6，过度对冲 0.02）
+	netInt := net.Round(0).IntPart()
+
+	// 3. 计算对冲参数
+	hedgeTokenID, outcome, entryPrice, hedgeSize := m.hedgeParams(netInt)
 	if hedgeSize == 0 {
 		return 0, nil
 	}
 
-	// 3. 计算最大对冲价格
+	// 4. 计算最大对冲价格
 	maxPrice := m.calculateMaxHedgePrice(entryPrice)
 	if maxPrice.LessThanOrEqual(decimal.Zero) {
 		return 0, fmt.Errorf("max hedge price <= 0 (entry=%s)", entryPrice)
 	}
 
-	// 4. 生成对冲订单
+	// 5. 生成对冲订单
 	orders, progress, targetPrice, marketPrice, err := m.generateHedgeOrders(
-		ctx, hedgeTokenID, hedgeSize, entryPrice, maxPrice, net, remaining, total,
+		ctx, hedgeTokenID, hedgeSize, entryPrice, maxPrice, netInt, remaining, total,
 	)
 	if err != nil {
 		return 0, err
@@ -172,7 +181,7 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 	}
 
 	// 输出日志
-	m.logHedgeOrders(orders, outcome, net, hedgeSize, progress, targetPrice, marketPrice, entryPrice, maxPrice)
+	m.logHedgeOrders(orders, outcome, netInt, hedgeSize, progress, targetPrice, marketPrice, entryPrice, maxPrice)
 
 	return len(orders), nil
 }
@@ -183,11 +192,14 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 
 // hedgeParams 根据净仓位计算对冲参数
 //
+// 参数:
+//   - net: 净仓位（整数，已在 CheckAndHedge 中从 decimal 四舍五入）
+//
 // 返回值:
 //   - tokenID: 对冲标的 (要买入的 token)
 //   - outcome: 对冲方向 ("UP" 或 "DOWN")
 //   - entryPrice: 已持有头寸的平均成本价
-//   - size: 需要对冲的数量
+//   - size: 需要对冲的数量（整数）
 //
 // 净仓位含义:
 //   - net > 0: 有未配平的 UP 铺单 → 买 DOWN 对冲，entryPrice = UP 均价

@@ -28,7 +28,8 @@ type Fill struct {
 	Price decimal.Decimal
 
 	// Size 成交数量 (本次成交的增量，不是累计值)
-	Size int64
+	// 使用 decimal.Decimal 保留完整精度，避免截断导致的仓位统计错误
+	Size decimal.Decimal
 
 	// IsMaker 是否为 Maker 成交
 	IsMaker bool
@@ -66,5 +67,5 @@ type OrderEventCallback func(orderID string, eventType string, originalSize, siz
 // MinedCallback 交易上链回调函数类型 (用于 Position Tracker 更新 mined 仓位)
 // outcome: "UP" 或 "DOWN"
 // side: "BUY" 或 "SELL"
-// size: 成交数量
-type MinedCallback func(outcome string, side string, size int64)
+// size: 成交数量 (使用 decimal.Decimal 保留完整精度)
+type MinedCallback func(outcome string, side string, size decimal.Decimal)

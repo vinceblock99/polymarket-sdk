@@ -34,7 +34,8 @@ type FillTracker struct {
 
 	// orderFilled 记录每个订单已处理的累计成交量
 	// 用于计算本次成交的增量 (新 size_matched - 旧 size_matched)
-	orderFilled map[string]int64
+	// 使用 decimal.Decimal 保留完整精度
+	orderFilled map[string]decimal.Decimal
 
 	// processedTrades 已处理的 trade ID，防止重复
 	processedTrades map[string]struct{}
@@ -77,7 +78,7 @@ func NewFillTracker(logger *slog.Logger) *FillTracker {
 		logger = slog.Default()
 	}
 	t := &FillTracker{
-		orderFilled:     make(map[string]int64),
+		orderFilled:     make(map[string]decimal.Decimal),
 		processedTrades: make(map[string]struct{}),
 		pendingTrades:   make(map[string][]*pendingTradeEntry),
 		tokenOutcomes:   make(map[string]string),
@@ -149,7 +150,7 @@ func (t *FillTracker) RegisterTakerOrder(orderID string) {
 		}
 
 		// 首次注册
-		t.orderFilled[orderID] = 0
+		t.orderFilled[orderID] = decimal.Zero
 
 		// 检查并处理 pendingTrades（竞态场景：Trade MATCHED 先于此函数到达）
 		if pending, exists := t.pendingTrades[orderID]; exists {
@@ -219,13 +220,13 @@ func (t *FillTracker) handleOrderPlacement(msg *websocket.OrderMessage) {
 		defer t.mu.Unlock()
 
 		// 初始化订单的已成交量为 0
-		t.orderFilled[msg.ID] = 0
+		t.orderFilled[msg.ID] = decimal.Zero
 
 		// 准备 OrderManager 回调数据
 		if t.onOrderEvent != nil {
 			orderCallback = t.onOrderEvent
-			originalSize = parseSize(msg.OriginalSize)
-			sizeMatched = parseSize(msg.SizeMatched)
+			originalSize = parseSize(msg.OriginalSize).IntPart()
+			sizeMatched = parseSize(msg.SizeMatched).IntPart()
 		}
 
 		// 检查是否有待处理的 Taker Trade
@@ -276,22 +277,25 @@ func (t *FillTracker) handleOrderUpdate(msg *websocket.OrderMessage) {
 
 		// 解析累计成交量
 		newMatched := parseSize(msg.SizeMatched)
-		prevMatched := t.orderFilled[msg.ID]
+		prevMatched, exists := t.orderFilled[msg.ID]
+		if !exists {
+			prevMatched = decimal.Zero
+		}
 
 		// 准备 OrderManager 回调数据
 		if t.onOrderEvent != nil {
 			orderCallback = t.onOrderEvent
-			originalSize = parseSize(msg.OriginalSize)
-			sizeMatched = newMatched
+			originalSize = parseSize(msg.OriginalSize).IntPart()
+			sizeMatched = newMatched.IntPart()
 		}
 
 		// 检查是否有新成交
-		if newMatched <= prevMatched {
+		if newMatched.LessThanOrEqual(prevMatched) {
 			return
 		}
 
 		// 计算本次成交增量
-		delta := newMatched - prevMatched
+		delta := newMatched.Sub(prevMatched)
 		t.orderFilled[msg.ID] = newMatched
 
 		// 解析 outcome
@@ -523,7 +527,7 @@ func (t *FillTracker) processPendingTakerTrade(msg *websocket.TradeMessage) *Fil
 func (t *FillTracker) handleTradeMined(msg *websocket.TradeMessage) {
 	var callback MinedCallback
 	var outcome, side string
-	var size int64
+	var size decimal.Decimal
 
 	func() {
 		t.mu.Lock()
@@ -579,7 +583,7 @@ func (t *FillTracker) Reset() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	t.orderFilled = make(map[string]int64)
+	t.orderFilled = make(map[string]decimal.Decimal)
 	t.processedTrades = make(map[string]struct{})
 	t.pendingTrades = make(map[string][]*pendingTradeEntry)
 
@@ -651,17 +655,17 @@ func (t *FillTracker) doCleanupPendingTrades() {
 	}
 }
 
-// parseSize 解析数量字符串为 int64
-func parseSize(s string) int64 {
+// parseSize 解析数量字符串为 decimal.Decimal
+// 保留完整精度，避免 IntPart() 截断导致的仓位统计错误
+func parseSize(s string) decimal.Decimal {
 	if s == "" {
-		return 0
+		return decimal.Zero
 	}
-	// 尝试解析为浮点数再转整数
 	d, err := decimal.NewFromString(s)
 	if err != nil {
-		return 0
+		return decimal.Zero
 	}
-	return d.IntPart()
+	return d
 }
 
 // parsePrice 解析价格字符串为 decimal.Decimal

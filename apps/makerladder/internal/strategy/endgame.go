@@ -58,9 +58,10 @@ func (h *EndGameHandler) Handle(ctx context.Context) error {
 	// 2. 计算净仓位详情
 	tokenID, outcome, size, minedUp, minedDown, balanced := h.netPositionDetails()
 	if balanced {
-		logger.Info("[endgame] balanced", "mined_up", minedUp, "mined_down", minedDown)
+		logger.Info("[endgame] balanced net position", "mined_up", minedUp, "mined_down", minedDown)
 		return nil
 	}
+	logger.Info("[endgame] unbalanced net position", "mined_up", minedUp, "mined_down", minedDown)
 
 	// 3. 获取当前买一价
 	current, err := h.getBestBid(ctx, tokenID)
@@ -174,8 +175,12 @@ func (h *EndGameHandler) getBestBid(_ context.Context, tokenID string) (decimal.
 //   - net < 0 (多DOWN) → 卖出 DOWN
 func (h *EndGameHandler) netPositionDetails() (tokenID string, outcome string, size int64, minedUp int64, minedDown int64, balanced bool) {
 	// 使用 MINED 仓位计算净敞口 (只有上链的 token 才能卖出)
-	minedUp = h.position.MinedUpSize()
-	minedDown = h.position.MinedDownSize()
+	minedUpDec := h.position.MinedUpSize()
+	minedDownDec := h.position.MinedDownSize()
+
+	// 转换为整数用于订单创建（四舍五入）
+	minedUp = minedUpDec.Round(0).IntPart()
+	minedDown = minedDownDec.Round(0).IntPart()
 	net := minedUp - minedDown
 
 	if net == 0 {

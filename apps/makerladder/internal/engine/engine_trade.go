@@ -158,7 +158,7 @@ func (e *Engine) validateFill(fill tracker.Fill) bool {
 		return false
 	}
 	// 校验 size
-	if fill.Size <= 0 {
+	if fill.Size.LessThanOrEqual(decimal.Zero) {
 		return false
 	}
 	// 校验 price
@@ -170,7 +170,7 @@ func (e *Engine) validateFill(fill tracker.Fill) bool {
 
 // handleMined 处理上链回调 (MINED 事件)
 // 用于更新 MINED 仓位，用于 merge 计算
-func (e *Engine) handleMined(outcome string, side string, size int64) {
+func (e *Engine) handleMined(outcome string, side string, size decimal.Decimal) {
 	logger.Debug("[engine] trade mined",
 		"outcome", outcome,
 		"side", side,
@@ -184,8 +184,9 @@ func (e *Engine) handleMined(outcome string, side string, size int64) {
 	// 使用 MergeableSize() 基于 MINED 仓位计算，确保只合并链上已确认的 token
 	if e.mergeMgr != nil {
 		mergeableSize := e.position.MergeableSize()
-		if mergeableSize > 0 {
-			e.mergeMgr.QueueMerge(mergeableSize, false)
+		if mergeableSize.GreaterThan(decimal.Zero) {
+			// QueueMerge 需要整数 size，使用 Round 转换
+			e.mergeMgr.QueueMerge(mergeableSize.Round(0).IntPart(), false)
 		}
 	}
 }
@@ -258,7 +259,8 @@ func (e *Engine) syncPositions() {
 	}
 
 	// Token decimal=6，需要除以 10^6
-	upSize := decimal.NewFromBigInt(upBal, -6).IntPart()
-	downSize := decimal.NewFromBigInt(downBal, -6).IntPart()
+	// 保留 decimal 精度，避免截断误差
+	upSize := decimal.NewFromBigInt(upBal, -6)
+	downSize := decimal.NewFromBigInt(downBal, -6)
 	e.position.SyncFromBalances(upSize, downSize)
 }

@@ -62,20 +62,20 @@ func TestParseSize(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
-		want  int64
+		want  decimal.Decimal
 	}{
-		{"整数", "100", 100},
-		{"带小数（截断）", "100.5", 100},
-		{"零", "0", 0},
-		{"负数", "-10", -10},
-		{"空字符串", "", 0},
-		{"无效字符串", "abc", 0},
+		{"整数", "100", decimal.NewFromInt(100)},
+		{"带小数（保留精度）", "100.5", decimal.NewFromFloat(100.5)},
+		{"零", "0", decimal.Zero},
+		{"负数", "-10", decimal.NewFromInt(-10)},
+		{"空字符串", "", decimal.Zero},
+		{"无效字符串", "abc", decimal.Zero},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := parseSize(tt.input)
-			assert.Equal(t, tt.want, got)
+			assert.True(t, tt.want.Equal(got), "expected %s, got %s", tt.want, got)
 		})
 	}
 }
@@ -187,7 +187,7 @@ func TestFillTracker_MakerFill(t *testing.T) {
 	assert.Equal(t, "UP", receivedFill.Outcome)
 	assert.Equal(t, "BUY", receivedFill.Side)
 	assert.True(t, receivedFill.Price.Equal(decimal.NewFromFloat(0.35)))
-	assert.Equal(t, int64(50), receivedFill.Size)
+	assert.True(t, receivedFill.Size.Equal(decimal.NewFromInt(50)))
 	assert.True(t, receivedFill.IsMaker)
 
 	// 3. 再次成交，检查增量计算
@@ -205,7 +205,7 @@ func TestFillTracker_MakerFill(t *testing.T) {
 	})
 
 	assert.NotNil(t, receivedFill)
-	assert.Equal(t, int64(30), receivedFill.Size, "应该是增量 80-50=30")
+	assert.True(t, receivedFill.Size.Equal(decimal.NewFromInt(30)), "应该是增量 80-50=30")
 }
 
 func TestFillTracker_TakerFill(t *testing.T) {
@@ -251,7 +251,7 @@ func TestFillTracker_TakerFill(t *testing.T) {
 	assert.Equal(t, "UP", receivedFill.Outcome)
 	assert.Equal(t, "BUY", receivedFill.Side)
 	assert.True(t, receivedFill.Price.Equal(decimal.NewFromFloat(0.40)))
-	assert.Equal(t, int64(50), receivedFill.Size)
+	assert.True(t, receivedFill.Size.Equal(decimal.NewFromInt(50)))
 	assert.False(t, receivedFill.IsMaker)
 }
 
@@ -350,7 +350,7 @@ func TestFillTracker_PendingTrade(t *testing.T) {
 	// 现在应该处理待处理的 Trade
 	assert.NotNil(t, receivedFill, "Order PLACEMENT 后应该处理待处理的 Trade")
 	assert.Equal(t, "order-pending-001", receivedFill.OrderID)
-	assert.Equal(t, int64(25), receivedFill.Size)
+	assert.True(t, receivedFill.Size.Equal(decimal.NewFromInt(25)))
 }
 
 func TestFillTracker_RegisterTakerOrder_ProcessesPendingTrades(t *testing.T) {
@@ -396,7 +396,7 @@ func TestFillTracker_RegisterTakerOrder_ProcessesPendingTrades(t *testing.T) {
 	// 现在应该处理待处理的 Trade
 	assert.NotNil(t, receivedFill, "RegisterTakerOrder 后应该处理待处理的 Trade")
 	assert.Equal(t, orderID, receivedFill.OrderID)
-	assert.Equal(t, int64(30), receivedFill.Size)
+	assert.True(t, receivedFill.Size.Equal(decimal.NewFromInt(30)))
 	assert.Equal(t, "UP", receivedFill.Outcome)
 
 	// 验证 pendingTrades 已清理
@@ -414,9 +414,9 @@ func TestFillTracker_MinedCallback(t *testing.T) {
 	tracker.SetTokenOutcomes(upTokenID, "token-down-456")
 
 	var minedOutcome, minedSide string
-	var minedSize int64
+	var minedSize decimal.Decimal
 
-	tracker.SetOnMined(func(outcome string, side string, size int64) {
+	tracker.SetOnMined(func(outcome string, side string, size decimal.Decimal) {
 		minedOutcome = outcome
 		minedSide = side
 		minedSize = size
@@ -433,7 +433,7 @@ func TestFillTracker_MinedCallback(t *testing.T) {
 
 	assert.Equal(t, "UP", minedOutcome)
 	assert.Equal(t, "BUY", minedSide)
-	assert.Equal(t, int64(100), minedSize)
+	assert.Equal(t, decimal.NewFromInt(100), minedSize)
 }
 
 func TestFillTracker_Reset(t *testing.T) {

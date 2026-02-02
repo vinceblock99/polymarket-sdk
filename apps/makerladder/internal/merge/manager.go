@@ -468,7 +468,7 @@ func (m *Manager) handleResult(result Result) {
 	m.mu.Unlock()
 
 	// 减少仓位 (UP 和 DOWN 各减少 result.Size)
-	m.position.ReduceBoth(result.Size)
+	m.position.ReduceBoth(decimal.NewFromInt(result.Size))
 }
 
 // calcProfit 计算 merge 利润

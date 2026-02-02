@@ -19,8 +19,9 @@ type Tracker struct {
 	mu sync.RWMutex
 
 	// MATCHED 状态的仓位，用于 hedge 计算
-	upSize   int64
-	downSize int64
+	// 使用 decimal.Decimal 保留小数精度，避免 parseSize 截断导致的统计错误
+	upSize   decimal.Decimal
+	downSize decimal.Decimal
 
 	// 加权平均价格，用于 endgame 判断是否盈利卖出
 	upAvg   decimal.Decimal
@@ -28,15 +29,20 @@ type Tracker struct {
 
 	// MINED 状态的仓位，用于 merge 和 endgame sell 计算
 	// 只有上链后的 token 才能进行 merge 操作或卖出
-	minedUpSize   int64
-	minedDownSize int64
+	// 使用 decimal.Decimal 保留小数精度
+	minedUpSize   decimal.Decimal
+	minedDownSize decimal.Decimal
 }
 
 // NewTracker 创建仓位追踪器
 func NewTracker() *Tracker {
 	return &Tracker{
-		upAvg:   decimal.Zero,
-		downAvg: decimal.Zero,
+		upSize:        decimal.Zero,
+		downSize:      decimal.Zero,
+		upAvg:         decimal.Zero,
+		downAvg:       decimal.Zero,
+		minedUpSize:   decimal.Zero,
+		minedDownSize: decimal.Zero,
 	}
 }
 
@@ -53,8 +59,8 @@ func NewTracker() *Tracker {
 //   - price: 成交价格
 //
 // 注意: 此方法更新 MATCHED 仓位，MINED 仓位通过 ApplyMinedTrade 单独更新
-func (t *Tracker) ApplyTrade(outcome string, side string, size int64, price decimal.Decimal) {
-	if size <= 0 {
+func (t *Tracker) ApplyTrade(outcome string, side string, size decimal.Decimal, price decimal.Decimal) {
+	if size.LessThanOrEqual(decimal.Zero) {
 		return // 忽略无效 size
 	}
 
@@ -68,8 +74,8 @@ func (t *Tracker) ApplyTrade(outcome string, side string, size int64, price deci
 
 // addPosition 增加仓位 (BUY)
 // 参数 outcome 为 "UP" 或 "DOWN"
-func (t *Tracker) addPosition(outcome string, size int64, price decimal.Decimal) {
-	if size <= 0 {
+func (t *Tracker) addPosition(outcome string, size decimal.Decimal, price decimal.Decimal) {
+	if size.LessThanOrEqual(decimal.Zero) {
 		return
 	}
 
@@ -79,17 +85,17 @@ func (t *Tracker) addPosition(outcome string, size int64, price decimal.Decimal)
 	switch outcome {
 	case "UP":
 		t.upAvg = weightedAvg(t.upAvg, t.upSize, price, size)
-		t.upSize += size
+		t.upSize = t.upSize.Add(size)
 	case "DOWN":
 		t.downAvg = weightedAvg(t.downAvg, t.downSize, price, size)
-		t.downSize += size
+		t.downSize = t.downSize.Add(size)
 	}
 }
 
 // reducePosition 减少仓位 (SELL)
 // 参数 outcome 为 "UP" 或 "DOWN"
-func (t *Tracker) reducePosition(outcome string, size int64) {
-	if size <= 0 {
+func (t *Tracker) reducePosition(outcome string, size decimal.Decimal) {
+	if size.LessThanOrEqual(decimal.Zero) {
 		return
 	}
 
@@ -98,15 +104,15 @@ func (t *Tracker) reducePosition(outcome string, size int64) {
 
 	switch outcome {
 	case "UP":
-		t.upSize -= size
-		if t.upSize <= 0 {
-			t.upSize = 0
+		t.upSize = t.upSize.Sub(size)
+		if t.upSize.LessThanOrEqual(decimal.Zero) {
+			t.upSize = decimal.Zero
 			t.upAvg = decimal.Zero
 		}
 	case "DOWN":
-		t.downSize -= size
-		if t.downSize <= 0 {
-			t.downSize = 0
+		t.downSize = t.downSize.Sub(size)
+		if t.downSize.LessThanOrEqual(decimal.Zero) {
+			t.downSize = decimal.Zero
 			t.downAvg = decimal.Zero
 		}
 	}
@@ -123,26 +129,26 @@ func (t *Tracker) reducePosition(outcome string, size int64) {
 //   - 对冲单价格档位比铺单高，所以会优先成交
 //   - 不可能同时存在未配平的 UP 铺单和未配平的 DOWN 铺单
 //   - 净敞口永远只来自最新一侧的未对冲铺单
-func (t *Tracker) GetNetPosition() int64 {
+func (t *Tracker) GetNetPosition() decimal.Decimal {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	return t.upSize - t.downSize
+	return t.upSize.Sub(t.downSize)
 }
 
 // IsBalanced 检查仓位是否平衡 (基于 MATCHED)
 func (t *Tracker) IsBalanced() bool {
-	return t.GetNetPosition() == 0
+	return t.GetNetPosition().IsZero()
 }
 
 // UpSize 获取 UP 仓位 (MATCHED)
-func (t *Tracker) UpSize() int64 {
+func (t *Tracker) UpSize() decimal.Decimal {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.upSize
 }
 
 // DownSize 获取 DOWN 仓位 (MATCHED)
-func (t *Tracker) DownSize() int64 {
+func (t *Tracker) DownSize() decimal.Decimal {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.downSize
@@ -175,8 +181,8 @@ func (t *Tracker) DownAvg() decimal.Decimal {
 //   - outcome: "UP" 或 "DOWN"
 //   - side: "BUY" 或 "SELL"
 //   - size: 成交数量 (必须 > 0)
-func (t *Tracker) ApplyMinedTrade(outcome string, side string, size int64) {
-	if size <= 0 {
+func (t *Tracker) ApplyMinedTrade(outcome string, side string, size decimal.Decimal) {
+	if size.LessThanOrEqual(decimal.Zero) {
 		return
 	}
 
@@ -187,35 +193,35 @@ func (t *Tracker) ApplyMinedTrade(outcome string, side string, size int64) {
 	case "BUY":
 		switch outcome {
 		case "UP":
-			t.minedUpSize += size
+			t.minedUpSize = t.minedUpSize.Add(size)
 		case "DOWN":
-			t.minedDownSize += size
+			t.minedDownSize = t.minedDownSize.Add(size)
 		}
 	case "SELL":
 		switch outcome {
 		case "UP":
-			t.minedUpSize -= size
-			if t.minedUpSize < 0 {
-				t.minedUpSize = 0
+			t.minedUpSize = t.minedUpSize.Sub(size)
+			if t.minedUpSize.LessThan(decimal.Zero) {
+				t.minedUpSize = decimal.Zero
 			}
 		case "DOWN":
-			t.minedDownSize -= size
-			if t.minedDownSize < 0 {
-				t.minedDownSize = 0
+			t.minedDownSize = t.minedDownSize.Sub(size)
+			if t.minedDownSize.LessThan(decimal.Zero) {
+				t.minedDownSize = decimal.Zero
 			}
 		}
 	}
 }
 
 // MinedUpSize 获取 UP 仓位 (MINED，链上已确认)
-func (t *Tracker) MinedUpSize() int64 {
+func (t *Tracker) MinedUpSize() decimal.Decimal {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.minedUpSize
 }
 
 // MinedDownSize 获取 DOWN 仓位 (MINED，链上已确认)
-func (t *Tracker) MinedDownSize() int64 {
+func (t *Tracker) MinedDownSize() decimal.Decimal {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.minedDownSize
@@ -227,20 +233,23 @@ func (t *Tracker) MinedDownSize() int64 {
 //   - > 0: 净多 UP
 //   - < 0: 净多 DOWN
 //   - = 0: 平衡
-func (t *Tracker) GetMinedNetPosition() int64 {
+func (t *Tracker) GetMinedNetPosition() decimal.Decimal {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	return t.minedUpSize - t.minedDownSize
+	return t.minedUpSize.Sub(t.minedDownSize)
 }
 
 // MergeableSize 获取可合并的 token 数量
 //
 // 只有 MINED (链上已确认) 的 token 才能合并
 // 返回 min(minedUpSize, minedDownSize)
-func (t *Tracker) MergeableSize() int64 {
+func (t *Tracker) MergeableSize() decimal.Decimal {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	return min(t.minedUpSize, t.minedDownSize)
+	if t.minedUpSize.LessThan(t.minedDownSize) {
+		return t.minedUpSize
+	}
+	return t.minedDownSize
 }
 
 // ReduceMinedBoth 减少 MINED 仓位 (仅 MINED)
@@ -249,22 +258,22 @@ func (t *Tracker) MergeableSize() int64 {
 // 例如: 外部合并操作完成后
 //
 // 注意: 通常应使用 ReduceBoth 同时减少 MATCHED 和 MINED
-func (t *Tracker) ReduceMinedBoth(size int64) {
-	if size <= 0 {
+func (t *Tracker) ReduceMinedBoth(size decimal.Decimal) {
+	if size.LessThanOrEqual(decimal.Zero) {
 		return
 	}
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	t.minedUpSize -= size
-	if t.minedUpSize < 0 {
-		t.minedUpSize = 0
+	t.minedUpSize = t.minedUpSize.Sub(size)
+	if t.minedUpSize.LessThan(decimal.Zero) {
+		t.minedUpSize = decimal.Zero
 	}
 
-	t.minedDownSize -= size
-	if t.minedDownSize < 0 {
-		t.minedDownSize = 0
+	t.minedDownSize = t.minedDownSize.Sub(size)
+	if t.minedDownSize.LessThan(decimal.Zero) {
+		t.minedDownSize = decimal.Zero
 	}
 }
 
@@ -278,8 +287,8 @@ func (t *Tracker) ReduceMinedBoth(size int64) {
 //
 // 参数:
 //   - size: 合并数量 (必须 > 0)
-func (t *Tracker) ReduceBoth(size int64) {
-	if size <= 0 {
+func (t *Tracker) ReduceBoth(size decimal.Decimal) {
+	if size.LessThanOrEqual(decimal.Zero) {
 		return
 	}
 
@@ -287,27 +296,27 @@ func (t *Tracker) ReduceBoth(size int64) {
 	defer t.mu.Unlock()
 
 	// 减少 MATCHED 仓位
-	t.upSize -= size
-	if t.upSize <= 0 {
-		t.upSize = 0
+	t.upSize = t.upSize.Sub(size)
+	if t.upSize.LessThanOrEqual(decimal.Zero) {
+		t.upSize = decimal.Zero
 		t.upAvg = decimal.Zero
 	}
 
-	t.downSize -= size
-	if t.downSize <= 0 {
-		t.downSize = 0
+	t.downSize = t.downSize.Sub(size)
+	if t.downSize.LessThanOrEqual(decimal.Zero) {
+		t.downSize = decimal.Zero
 		t.downAvg = decimal.Zero
 	}
 
 	// 减少 MINED 仓位
-	t.minedUpSize -= size
-	if t.minedUpSize < 0 {
-		t.minedUpSize = 0
+	t.minedUpSize = t.minedUpSize.Sub(size)
+	if t.minedUpSize.LessThan(decimal.Zero) {
+		t.minedUpSize = decimal.Zero
 	}
 
-	t.minedDownSize -= size
-	if t.minedDownSize < 0 {
-		t.minedDownSize = 0
+	t.minedDownSize = t.minedDownSize.Sub(size)
+	if t.minedDownSize.LessThan(decimal.Zero) {
+		t.minedDownSize = decimal.Zero
 	}
 }
 
@@ -322,16 +331,16 @@ func (t *Tracker) ReduceBoth(size int64) {
 //   - 如果远程余额 = 0: 重置均价为 0
 //
 // 注意: 链上余额代表 MINED 状态，所以 MINED 计数会被直接覆盖
-func (t *Tracker) SyncFromBalances(upSize, downSize int64) {
+func (t *Tracker) SyncFromBalances(upSize, downSize decimal.Decimal) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	const syncTolerance int64 = 1 // 忽略差异 <= 1
+	syncTolerance := decimal.NewFromInt(1) // 忽略差异 <= 1
 
 	// 同步 UP 仓位
-	upDiff := upSize - t.upSize
-	if abs(upDiff) > syncTolerance {
-		if upSize == 0 {
+	upDiff := upSize.Sub(t.upSize)
+	if upDiff.Abs().GreaterThan(syncTolerance) {
+		if upSize.IsZero() {
 			t.upAvg = decimal.Zero
 		}
 		t.upSize = upSize
@@ -340,9 +349,9 @@ func (t *Tracker) SyncFromBalances(upSize, downSize int64) {
 	t.minedUpSize = upSize
 
 	// 同步 DOWN 仓位
-	downDiff := downSize - t.downSize
-	if abs(downDiff) > syncTolerance {
-		if downSize == 0 {
+	downDiff := downSize.Sub(t.downSize)
+	if downDiff.Abs().GreaterThan(syncTolerance) {
+		if downSize.IsZero() {
 			t.downAvg = decimal.Zero
 		}
 		t.downSize = downSize
@@ -358,12 +367,12 @@ func (t *Tracker) Reset() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	t.upSize = 0
-	t.downSize = 0
+	t.upSize = decimal.Zero
+	t.downSize = decimal.Zero
 	t.upAvg = decimal.Zero
 	t.downAvg = decimal.Zero
-	t.minedUpSize = 0
-	t.minedDownSize = 0
+	t.minedUpSize = decimal.Zero
+	t.minedDownSize = decimal.Zero
 }
 
 // ============================================================================
@@ -373,19 +382,19 @@ func (t *Tracker) Reset() {
 // Snapshot 仓位快照
 type Snapshot struct {
 	// MATCHED 状态
-	UpSize   int64
-	DownSize int64
+	UpSize   decimal.Decimal
+	DownSize decimal.Decimal
 	UpAvg    decimal.Decimal
 	DownAvg  decimal.Decimal
 
 	// MINED 状态
-	MinedUpSize   int64
-	MinedDownSize int64
+	MinedUpSize   decimal.Decimal
+	MinedDownSize decimal.Decimal
 
 	// 计算值
-	NetPosition      int64 // upSize - downSize
-	MinedNetPosition int64 // minedUpSize - minedDownSize
-	MergeableSize    int64 // min(minedUpSize, minedDownSize)
+	NetPosition      decimal.Decimal // upSize - downSize
+	MinedNetPosition decimal.Decimal // minedUpSize - minedDownSize
+	MergeableSize    decimal.Decimal // min(minedUpSize, minedDownSize)
 }
 
 // GetSnapshot 获取仓位快照
@@ -395,6 +404,11 @@ func (t *Tracker) GetSnapshot() Snapshot {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 
+	mergeableSize := t.minedUpSize
+	if t.minedDownSize.LessThan(t.minedUpSize) {
+		mergeableSize = t.minedDownSize
+	}
+
 	return Snapshot{
 		UpSize:           t.upSize,
 		DownSize:         t.downSize,
@@ -402,9 +416,9 @@ func (t *Tracker) GetSnapshot() Snapshot {
 		DownAvg:          t.downAvg,
 		MinedUpSize:      t.minedUpSize,
 		MinedDownSize:    t.minedDownSize,
-		NetPosition:      t.upSize - t.downSize,
-		MinedNetPosition: t.minedUpSize - t.minedDownSize,
-		MergeableSize:    min(t.minedUpSize, t.minedDownSize),
+		NetPosition:      t.upSize.Sub(t.downSize),
+		MinedNetPosition: t.minedUpSize.Sub(t.minedDownSize),
+		MergeableSize:    mergeableSize,
 	}
 }
 
@@ -412,22 +426,14 @@ func (t *Tracker) GetSnapshot() Snapshot {
 // 辅助函数
 // ============================================================================
 
-// abs 返回绝对值
-func abs(n int64) int64 {
-	if n < 0 {
-		return -n
-	}
-	return n
-}
-
 // weightedAvg 计算加权平均价格
 //
 // 公式: (oldAvg * oldSize + price * newSize) / (oldSize + newSize)
-func weightedAvg(oldAvg decimal.Decimal, oldSize int64, price decimal.Decimal, newSize int64) decimal.Decimal {
-	totalSize := oldSize + newSize
-	if totalSize == 0 {
+func weightedAvg(oldAvg decimal.Decimal, oldSize decimal.Decimal, price decimal.Decimal, newSize decimal.Decimal) decimal.Decimal {
+	totalSize := oldSize.Add(newSize)
+	if totalSize.IsZero() {
 		return decimal.Zero
 	}
-	total := oldAvg.Mul(decimal.NewFromInt(oldSize)).Add(price.Mul(decimal.NewFromInt(newSize)))
-	return total.Div(decimal.NewFromInt(totalSize))
+	total := oldAvg.Mul(oldSize).Add(price.Mul(newSize))
+	return total.Div(totalSize)
 }

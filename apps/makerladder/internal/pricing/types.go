@@ -23,7 +23,7 @@ type OrderLevels []OrderLevel
 
 // OrderLevelsInput 订单档位生成输入
 type OrderLevelsInput struct {
-	HedgeSize   int64           // 需要对冲的数量
+	HedgeSize   int64           // 需要对冲的数量（整数，简化档位计算）
 	TargetPrice decimal.Decimal // 目标价格
 	MarketPrice decimal.Decimal // 市场参考价（买一价）
 	Progress    float64         // Progress 值 [0, 1]
