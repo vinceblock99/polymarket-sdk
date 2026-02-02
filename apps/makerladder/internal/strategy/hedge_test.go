@@ -10,6 +10,7 @@ import (
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/pricing"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
 	"github.com/polymarket/go-sdk/internal/trading"
+	tick2 "github.com/polymarket/go-sdk/pkg/tick"
 	"github.com/shopspring/decimal"
 )
 
@@ -142,9 +143,13 @@ func TestCalculateMaxHedgePrice(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			h := &HedgeManager{
 				cfg: &config.HedgeConfig{MaxTotalCost: tt.maxTotalCost},
+				market: &types.MarketInfo{
+					UpTickSize:   decimal.NewFromFloat(0.01),
+					DownTickSize: decimal.NewFromFloat(0.01),
+				},
 			}
 
-			maxPrice := h.calculateMaxHedgePrice(decimal.NewFromFloat(tt.entryPrice))
+			maxPrice := h.calculateMaxHedgePrice(decimal.NewFromFloat(tt.entryPrice), "DOWN")
 			want := decimal.NewFromFloat(tt.wantMaxPrice)
 
 			if !maxPrice.Equal(want) {
@@ -760,4 +765,80 @@ func TestCancelAllHedgeOrders_LogicDocumentation(t *testing.T) {
 	t.Log("关键修复:")
 	t.Log("- 任何被本地追踪的订单都跳过（无论 purpose）")
 	t.Log("- 只有未被追踪的订单才识别为孤儿订单")
+}
+
+// ============================================================================
+// Test: formatPrice - 价格格式化
+// ============================================================================
+
+func TestFormatPrice(t *testing.T) {
+	tests := []struct {
+		name     string
+		price    string
+		tick     string
+		expected string
+	}{
+		{
+			name:     "标准 tick 0.01 - 长小数",
+			price:    "0.5944209392057142768",
+			tick:     "0.01",
+			expected: "0.59",
+		},
+		{
+			name:     "标准 tick 0.01 - 需要向下取整",
+			price:    "0.7123042189552381349",
+			tick:     "0.01",
+			expected: "0.71",
+		},
+		{
+			name:     "标准 tick 0.01 - 整数价格",
+			price:    "0.50",
+			tick:     "0.01",
+			expected: "0.5",
+		},
+		{
+			name:     "tick 0.001 - 三位小数",
+			price:    "0.7123042189552381349",
+			tick:     "0.001",
+			expected: "0.712",
+		},
+		{
+			name:     "tick 0.1 - 一位小数",
+			price:    "0.7123042189552381349",
+			tick:     "0.1",
+			expected: "0.7",
+		},
+		{
+			name:     "tick 0.01 - 两位小数",
+			price:    "0.5944209392057142768",
+			tick:     "0.01",
+			expected: "0.59",
+		},
+		{
+			name:     "价格刚好在 tick 边界",
+			price:    "0.72",
+			tick:     "0.01",
+			expected: "0.72",
+		},
+		{
+			name:     "价格接近 tick 边界（下一个tick）",
+			price:    "0.7199999999",
+			tick:     "0.01",
+			expected: "0.71",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			price := decimal.RequireFromString(tt.price)
+			tick := decimal.RequireFromString(tt.tick)
+
+			got := tick2.AlignToTick(price, tick).String()
+
+			if got != tt.expected {
+				t.Errorf("formatPrice(%s, %s) = %s, want %s",
+					tt.price, tt.tick, got, tt.expected)
+			}
+		})
+	}
 }

@@ -1,6 +1,7 @@
 package pricing
 
 import (
+	"github.com/polymarket/go-sdk/pkg/tick"
 	"github.com/shopspring/decimal"
 )
 
@@ -46,8 +47,11 @@ func GenerateOrderLevels(input OrderLevelsInput) OrderLevels {
 			Progress:    adjustedProgress,
 		})
 
+		// 对价格进行 tick 对齐（向下取整）
+		alignedPrice := tick.AlignToTick(price, input.TickSize)
+
 		levels[i] = OrderLevel{
-			Price:  price,
+			Price:  alignedPrice,
 			Size:   sizes[i],
 			Weight: weights[i],
 		}

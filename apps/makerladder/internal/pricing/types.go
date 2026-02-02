@@ -27,6 +27,7 @@ type OrderLevelsInput struct {
 	TargetPrice decimal.Decimal // 目标价格
 	MarketPrice decimal.Decimal // 市场参考价（买一价）
 	Progress    float64         // Progress 值 [0, 1]
+	TickSize    decimal.Decimal // 价格最小变动单位（用于 tick 对齐）
 }
 
 // ============================================================================

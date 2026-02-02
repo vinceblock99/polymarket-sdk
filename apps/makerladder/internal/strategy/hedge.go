@@ -15,6 +15,7 @@ import (
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/polymarket/go-sdk/pkg/logger"
+	"github.com/polymarket/go-sdk/pkg/tick"
 	"github.com/shopspring/decimal"
 )
 
@@ -175,8 +176,8 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 		return 0, nil
 	}
 
-	// 4. 计算最大对冲价格
-	maxPrice := m.calculateMaxHedgePrice(entryPrice)
+	// 4. 计算最大对冲价格（已对齐到 tick）
+	maxPrice := m.calculateMaxHedgePrice(entryPrice, outcome)
 	if maxPrice.LessThanOrEqual(decimal.Zero) {
 		return 0, fmt.Errorf("max hedge price <= 0 (entry=%s)", entryPrice)
 	}
@@ -232,28 +233,51 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 //   - net > 0: 有未配平的 UP 铺单 → 买 DOWN 对冲，entryPrice = UP 均价
 //   - net < 0: 有未配平的 DOWN 铺单 → 买 UP 对冲，entryPrice = DOWN 均价
 func (m *HedgeManager) hedgeParams(net int64) (tokenID string, outcome string, entryPrice decimal.Decimal, size int64) {
+	var avgPrice decimal.Decimal
 	if net > 0 {
 		tokenID = m.market.DownTokenID
 		outcome = "DOWN"
-		entryPrice = m.position.UpAvg()
+		avgPrice = m.position.UpAvg()
 		size = net
 	} else {
 		tokenID = m.market.UpTokenID
 		outcome = "UP"
-		entryPrice = m.position.DownAvg()
+		avgPrice = m.position.DownAvg()
 		size = int64(math.Abs(float64(net)))
 	}
 
+	// 对齐 entryPrice 到 tick（因为它会用于后续的价格计算）
+	tickSize := m.getTickSizeByOutcome(outcome)
+	entryPrice = tick.AlignToTick(avgPrice, tickSize)
+
 	return tokenID, outcome, entryPrice, size
+}
+
+// getTickSize 获取指定 token 的 tick 大小
+func (m *HedgeManager) getTickSize(tokenID string) decimal.Decimal {
+	if tokenID == m.market.UpTokenID {
+		return m.market.UpTickSize
+	}
+	return m.market.DownTickSize
+}
+
+// getTickSizeByOutcome 根据 outcome 获取对应 token 的 tick 大小
+func (m *HedgeManager) getTickSizeByOutcome(outcome string) decimal.Decimal {
+	if outcome == "UP" {
+		return m.market.UpTickSize
+	}
+	return m.market.DownTickSize
 }
 
 // calculateMaxHedgePrice 计算最大对冲价格
 //
 // 确保 entryPrice + hedgePrice ≤ MaxTotalCost
-// 向下取整到 0.01，确保不超过 MaxTotalCost
-func (m *HedgeManager) calculateMaxHedgePrice(entryPrice decimal.Decimal) decimal.Decimal {
+// 向下取整到 tick，确保不超过 MaxTotalCost
+func (m *HedgeManager) calculateMaxHedgePrice(entryPrice decimal.Decimal, outcome string) decimal.Decimal {
+	tickSize := m.getTickSizeByOutcome(outcome)
 	maxPrice := decimal.NewFromFloat(m.cfg.MaxTotalCost).Sub(entryPrice)
-	return maxPrice.Mul(decimal.NewFromInt(100)).Floor().Div(decimal.NewFromInt(100))
+	// 对齐到 tick（向下取整，确保不超过 MaxTotalCost）
+	return tick.AlignToTick(maxPrice, tickSize)
 }
 
 // ============================================================================
@@ -290,15 +314,16 @@ func (m *HedgeManager) generateHedgeOrders(
 	// 2. 计算 Progress
 	progress := m.calculateHedgeProgress(net, hedgeDuration, targetPrice, marketPrice, remaining, total)
 
-	// 3. 生成订单档位
+	// 3. 生成订单档位（价格会自动对齐到 tick）
 	levels := pricing.GenerateOrderLevels(pricing.OrderLevelsInput{
 		HedgeSize:   hedgeSize,
 		TargetPrice: targetPrice,
 		MarketPrice: marketPrice,
 		Progress:    progress,
+		TickSize:    m.getTickSize(hedgeTokenID),
 	})
 
-	// 4. 转换为订单请求
+	// 5. 转换为订单请求
 	orders := m.levelsToOrders(levels, hedgeTokenID)
 
 	if err := m.enrichOrderParams(ctx, orders, hedgeTokenID); err != nil {
@@ -311,8 +336,8 @@ func (m *HedgeManager) generateHedgeOrders(
 // extractPricingInput 提取定价所需的输入参数
 //
 // 返回值:
-//   - targetPrice: 目标价格
-//   - marketPrice: 市场参考价（买一价）
+//   - targetPrice: 目标价格（已对齐到 tick）
+//   - marketPrice: 市场参考价（已对齐到 tick）
 //   - hedgeDuration: 对冲持续时间
 //   - err: 错误信息
 func (m *HedgeManager) extractPricingInput(
@@ -320,14 +345,20 @@ func (m *HedgeManager) extractPricingInput(
 	hedgeTokenID string,
 	entryPrice, maxPrice decimal.Decimal,
 ) (targetPrice, marketPrice decimal.Decimal, hedgeDuration time.Duration, err error) {
-	// 计算目标价格
-	targetPrice = pricing.CalculateTargetPrice(entryPrice, maxPrice, m.cfg.ProfitRatio)
+	// 获取 tick 大小
+	tickSize := m.getTickSize(hedgeTokenID)
 
-	// 获取市场参考价（买一价）
+	// 计算目标价格并对齐到 tick
+	targetPrice = pricing.CalculateTargetPrice(entryPrice, maxPrice, m.cfg.ProfitRatio)
+	targetPrice = tick.AlignToTick(targetPrice, tickSize)
+
+	// 获取市场参考价（买一价）并对齐到 tick
 	marketPrice, err = m.getBestBid(ctx, hedgeTokenID)
 	if err != nil {
 		logger.Warn("[hedge] failed to get market price, using target price", "error", err)
 		marketPrice = targetPrice
+	} else {
+		marketPrice = tick.AlignToTick(marketPrice, tickSize)
 	}
 
 	// 计算对冲持续时间（用于超时因子）
@@ -518,6 +549,8 @@ func (m *HedgeManager) enrichOrderParams(_ context.Context, orders []*trading.Cr
 // ============================================================================
 
 // logHedgeOrders 输出对冲订单日志
+//
+// 注意: 所有价格参数已在计算时对齐到 tick，直接输出即可
 func (m *HedgeManager) logHedgeOrders(
 	orders []*trading.CreateOrderRequest,
 	outcome string,

@@ -3,6 +3,7 @@ package pricing
 import (
 	"testing"
 
+	tick2 "github.com/polymarket/go-sdk/pkg/tick"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 )
@@ -190,6 +191,83 @@ func TestCalculateMixedPrice_EdgeCases(t *testing.T) {
 
 			got := CalculateMixedPrice(input)
 			tt.expectFunc(t, got)
+		})
+	}
+}
+
+func TestAlignToTick(t *testing.T) {
+	tests := []struct {
+		name     string
+		price    string
+		tick     string
+		expected string
+	}{
+		{
+			name:     "标准 tick 0.01 - 长小数",
+			price:    "0.7199999999",
+			tick:     "0.01",
+			expected: "0.71",
+		},
+		{
+			name:     "标准 tick 0.01 - 向下取整",
+			price:    "0.7201",
+			tick:     "0.01",
+			expected: "0.72",
+		},
+		{
+			name:     "标准 tick 0.01 - 刚好在边界",
+			price:    "0.72",
+			tick:     "0.01",
+			expected: "0.72",
+		},
+		{
+			name:     "tick 0.001 - 三位小数",
+			price:    "0.7123456",
+			tick:     "0.001",
+			expected: "0.712",
+		},
+		{
+			name:     "tick 0.1 - 一位小数",
+			price:    "0.76",
+			tick:     "0.1",
+			expected: "0.7",
+		},
+		{
+			name:     "tick 为零 - 返回原价格",
+			price:    "0.7199999999",
+			tick:     "0",
+			expected: "0.7199999999",
+		},
+		{
+			name:     "tick 为负 - 返回原价格",
+			price:    "0.7199999999",
+			tick:     "-0.01",
+			expected: "0.7199999999",
+		},
+		{
+			name:     "price 接近下一个 tick - 向下取整",
+			price:    "0.7199",
+			tick:     "0.01",
+			expected: "0.71",
+		},
+		{
+			name:     "price 精确对齐 - 不变",
+			price:    "0.50",
+			tick:     "0.01",
+			expected: "0.50",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			price := decimal.RequireFromString(tt.price)
+			tick := decimal.RequireFromString(tt.tick)
+			expected := decimal.RequireFromString(tt.expected)
+
+			got := tick2.AlignToTick(price, tick)
+
+			assert.True(t, got.Equal(expected),
+				"AlignToTick(%s, %s) = %s, want %s", tt.price, tt.tick, got, expected)
 		})
 	}
 }
