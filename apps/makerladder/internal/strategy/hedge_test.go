@@ -55,10 +55,10 @@ func TestHedgeParams(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			pos := position.NewTracker()
 			if tt.upSize > 0 {
-				pos.ApplyTrade("UP", "BUY", tt.upSize, tt.upAvg)
+				pos.ApplyTrade("UP", "BUY", decimal.NewFromInt(tt.upSize), tt.upAvg)
 			}
 			if tt.downSize > 0 {
-				pos.ApplyTrade("DOWN", "BUY", tt.downSize, tt.downAvg)
+				pos.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(tt.downSize), tt.downAvg)
 			}
 
 			market := &types.MarketInfo{
@@ -73,12 +73,14 @@ func TestHedgeParams(t *testing.T) {
 			}
 
 			net := pos.GetNetPosition()
-			if net == 0 {
+			if net.IsZero() {
 				t.Skip("net position is 0")
 				return
 			}
 
-			tokenID, outcome, entryPrice, size := h.hedgeParams(net)
+			// Convert to int64 for hedgeParams (matches boundary conversion in CheckAndHedge)
+			netInt := net.Round(0).IntPart()
+			tokenID, outcome, entryPrice, size := h.hedgeParams(netInt)
 
 			if outcome != tt.wantOutcome {
 				t.Errorf("outcome = %s, want %s", outcome, tt.wantOutcome)

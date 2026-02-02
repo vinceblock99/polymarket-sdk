@@ -165,7 +165,7 @@ func TestManager_SwitchToNextMarket_NoNextMarket(t *testing.T) {
 // TestManager_SwitchToNextMarket_Success tests successful market switch
 func TestManager_SwitchToNextMarket_Success(t *testing.T) {
 	pos := position.NewTracker()
-	pos.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.30))
+	pos.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.30))
 
 	manager := NewManager(nil, &config.MarketConfig{SlugPrefix: "test"}, nil, pos)
 
@@ -208,7 +208,7 @@ func TestManager_SwitchToNextMarket_Success(t *testing.T) {
 	assert.Nil(t, manager.GetNextMarket())
 
 	// Verify position is reset
-	assert.Equal(t, int64(0), pos.UpSize())
+	assert.True(t, pos.UpSize().IsZero())
 }
 
 // TestManager_SwitchToNextMarket_NoPreviousMarket tests switch without previous market

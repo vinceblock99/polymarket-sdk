@@ -14,11 +14,11 @@ func TestNewTracker_InitialState(t *testing.T) {
 	tracker := NewTracker()
 
 	require.NotNil(t, tracker)
-	assert.Equal(t, int64(0), tracker.UpSize())
-	assert.Equal(t, int64(0), tracker.DownSize())
+	assert.True(t, tracker.UpSize().IsZero())
+	assert.True(t, tracker.DownSize().IsZero())
 	assert.True(t, tracker.UpAvg().IsZero())
 	assert.True(t, tracker.DownAvg().IsZero())
-	assert.Equal(t, int64(0), tracker.GetNetPosition())
+	assert.True(t, tracker.GetNetPosition().IsZero())
 	assert.True(t, tracker.IsBalanced())
 }
 
@@ -26,11 +26,11 @@ func TestNewTracker_InitialState(t *testing.T) {
 func TestApplyTrade_SingleBuy(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.30))
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.30))
 
-	assert.Equal(t, int64(10), tracker.UpSize())
+	assert.True(t, tracker.UpSize().Equal(decimal.NewFromInt(10)))
 	assert.True(t, tracker.UpAvg().Equal(decimal.NewFromFloat(0.30)))
-	assert.Equal(t, int64(0), tracker.DownSize())
+	assert.True(t, tracker.DownSize().IsZero())
 }
 
 // TestApplyTrade_WeightedAverage tests weighted average calculation
@@ -38,11 +38,11 @@ func TestApplyTrade_WeightedAverage(t *testing.T) {
 	tracker := NewTracker()
 
 	// First buy: 10 @ 0.30
-	tracker.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.30))
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.30))
 	// Second buy: 5 @ 0.20
-	tracker.ApplyTrade("UP", "BUY", 5, decimal.NewFromFloat(0.20))
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(5), decimal.NewFromFloat(0.20))
 
-	assert.Equal(t, int64(15), tracker.UpSize())
+	assert.True(t, tracker.UpSize().Equal(decimal.NewFromInt(15)))
 
 	// Expected avg: (10*0.30 + 5*0.20) / 15 = (3.0 + 1.0) / 15 = 0.26666...
 	expectedAvg := decimal.NewFromFloat(0.30).Mul(decimal.NewFromInt(10)).
@@ -115,11 +115,11 @@ func TestApplyTrade_BuySell(t *testing.T) {
 			tracker := NewTracker()
 
 			for _, trade := range tt.trades {
-				tracker.ApplyTrade(trade.outcome, trade.side, trade.size, decimal.NewFromFloat(trade.price))
+				tracker.ApplyTrade(trade.outcome, trade.side, decimal.NewFromInt(trade.size), decimal.NewFromFloat(trade.price))
 			}
 
-			assert.Equal(t, tt.wantUpSize, tracker.UpSize())
-			assert.Equal(t, tt.wantDownSize, tracker.DownSize())
+			assert.True(t, tracker.UpSize().Equal(decimal.NewFromInt(tt.wantUpSize)))
+			assert.True(t, tracker.DownSize().Equal(decimal.NewFromInt(tt.wantDownSize)))
 		})
 	}
 }
@@ -128,12 +128,12 @@ func TestApplyTrade_BuySell(t *testing.T) {
 func TestApplyTrade_SellResetsAverage(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.30))
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.30))
 	assert.False(t, tracker.UpAvg().IsZero())
 
-	tracker.ApplyTrade("UP", "SELL", 10, decimal.NewFromFloat(0.50))
+	tracker.ApplyTrade("UP", "SELL", decimal.NewFromInt(10), decimal.NewFromFloat(0.50))
 
-	assert.Equal(t, int64(0), tracker.UpSize())
+	assert.True(t, tracker.UpSize().IsZero())
 	assert.True(t, tracker.UpAvg().IsZero(), "expected avg to reset to zero")
 }
 
@@ -141,10 +141,10 @@ func TestApplyTrade_SellResetsAverage(t *testing.T) {
 func TestApplyTrade_OverSell(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyTrade("UP", "BUY", 5, decimal.NewFromFloat(0.30))
-	tracker.ApplyTrade("UP", "SELL", 10, decimal.NewFromFloat(0.40))
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(5), decimal.NewFromFloat(0.30))
+	tracker.ApplyTrade("UP", "SELL", decimal.NewFromInt(10), decimal.NewFromFloat(0.40))
 
-	assert.Equal(t, int64(0), tracker.UpSize())
+	assert.True(t, tracker.UpSize().IsZero())
 	assert.True(t, tracker.UpAvg().IsZero())
 }
 
@@ -192,13 +192,13 @@ func TestGetNetPosition(t *testing.T) {
 			tracker := NewTracker()
 
 			if tt.upSize > 0 {
-				tracker.ApplyTrade("UP", "BUY", tt.upSize, decimal.NewFromFloat(0.30))
+				tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(tt.upSize), decimal.NewFromFloat(0.30))
 			}
 			if tt.downSize > 0 {
-				tracker.ApplyTrade("DOWN", "BUY", tt.downSize, decimal.NewFromFloat(0.70))
+				tracker.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(tt.downSize), decimal.NewFromFloat(0.70))
 			}
 
-			assert.Equal(t, tt.wantNet, tracker.GetNetPosition())
+			assert.True(t, tracker.GetNetPosition().Equal(decimal.NewFromInt(tt.wantNet)))
 			assert.Equal(t, tt.wantBal, tracker.IsBalanced())
 		})
 	}
@@ -209,13 +209,13 @@ func TestSyncFromBalances_PreservesAverage(t *testing.T) {
 	tracker := NewTracker()
 
 	// Build position with known average
-	tracker.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.25))
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.25))
 	originalAvg := tracker.UpAvg()
 
 	// Sync with larger balance (simulating external buy)
-	tracker.SyncFromBalances(15, 0)
+	tracker.SyncFromBalances(decimal.NewFromInt(15), decimal.Zero)
 
-	assert.Equal(t, int64(15), tracker.UpSize())
+	assert.True(t, tracker.UpSize().Equal(decimal.NewFromInt(15)))
 	assert.True(t, tracker.UpAvg().Equal(originalAvg),
 		"average should be preserved on sync")
 }
@@ -224,12 +224,12 @@ func TestSyncFromBalances_PreservesAverage(t *testing.T) {
 func TestSyncFromBalances_ResetsOnZero(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.25))
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.25))
 	assert.False(t, tracker.UpAvg().IsZero())
 
-	tracker.SyncFromBalances(0, 0)
+	tracker.SyncFromBalances(decimal.Zero, decimal.Zero)
 
-	assert.Equal(t, int64(0), tracker.UpSize())
+	assert.True(t, tracker.UpSize().IsZero())
 	assert.True(t, tracker.UpAvg().IsZero())
 }
 
@@ -237,43 +237,43 @@ func TestSyncFromBalances_ResetsOnZero(t *testing.T) {
 func TestSyncFromBalances_Tolerance(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.25))
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.25))
 
 	// Difference of 1 is within tolerance (syncTolerance = 1), so it's ignored
-	tracker.SyncFromBalances(11, 0)
+	tracker.SyncFromBalances(decimal.NewFromInt(11), decimal.Zero)
 
 	// Size should NOT update because abs(diff) <= tolerance
-	assert.Equal(t, int64(10), tracker.UpSize())
+	assert.True(t, tracker.UpSize().Equal(decimal.NewFromInt(10)))
 
 	// Difference of 2 should be applied
-	tracker.SyncFromBalances(12, 0)
-	assert.Equal(t, int64(12), tracker.UpSize())
+	tracker.SyncFromBalances(decimal.NewFromInt(12), decimal.Zero)
+	assert.True(t, tracker.UpSize().Equal(decimal.NewFromInt(12)))
 }
 
 // TestReduceBoth tests merge operation reducing both sides
 func TestReduceBoth(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyTrade("UP", "BUY", 20, decimal.NewFromFloat(0.30))
-	tracker.ApplyTrade("DOWN", "BUY", 20, decimal.NewFromFloat(0.70))
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(20), decimal.NewFromFloat(0.30))
+	tracker.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(20), decimal.NewFromFloat(0.70))
 
-	tracker.ReduceBoth(10)
+	tracker.ReduceBoth(decimal.NewFromInt(10))
 
-	assert.Equal(t, int64(10), tracker.UpSize())
-	assert.Equal(t, int64(10), tracker.DownSize())
+	assert.True(t, tracker.UpSize().Equal(decimal.NewFromInt(10)))
+	assert.True(t, tracker.DownSize().Equal(decimal.NewFromInt(10)))
 }
 
 // TestReduceBoth_ToZero tests reducing to zero resets averages
 func TestReduceBoth_ToZero(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.30))
-	tracker.ApplyTrade("DOWN", "BUY", 10, decimal.NewFromFloat(0.70))
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.30))
+	tracker.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.70))
 
-	tracker.ReduceBoth(10)
+	tracker.ReduceBoth(decimal.NewFromInt(10))
 
-	assert.Equal(t, int64(0), tracker.UpSize())
-	assert.Equal(t, int64(0), tracker.DownSize())
+	assert.True(t, tracker.UpSize().IsZero())
+	assert.True(t, tracker.DownSize().IsZero())
 	assert.True(t, tracker.UpAvg().IsZero())
 	assert.True(t, tracker.DownAvg().IsZero())
 }
@@ -282,13 +282,13 @@ func TestReduceBoth_ToZero(t *testing.T) {
 func TestReduceBoth_OverReduce(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyTrade("UP", "BUY", 5, decimal.NewFromFloat(0.30))
-	tracker.ApplyTrade("DOWN", "BUY", 5, decimal.NewFromFloat(0.70))
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(5), decimal.NewFromFloat(0.30))
+	tracker.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(5), decimal.NewFromFloat(0.70))
 
-	tracker.ReduceBoth(10)
+	tracker.ReduceBoth(decimal.NewFromInt(10))
 
-	assert.Equal(t, int64(0), tracker.UpSize())
-	assert.Equal(t, int64(0), tracker.DownSize())
+	assert.True(t, tracker.UpSize().IsZero())
+	assert.True(t, tracker.DownSize().IsZero())
 	assert.True(t, tracker.UpAvg().IsZero())
 	assert.True(t, tracker.DownAvg().IsZero())
 }
@@ -297,13 +297,13 @@ func TestReduceBoth_OverReduce(t *testing.T) {
 func TestReset(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyTrade("UP", "BUY", 100, decimal.NewFromFloat(0.30))
-	tracker.ApplyTrade("DOWN", "BUY", 50, decimal.NewFromFloat(0.70))
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(100), decimal.NewFromFloat(0.30))
+	tracker.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(50), decimal.NewFromFloat(0.70))
 
 	tracker.Reset()
 
-	assert.Equal(t, int64(0), tracker.UpSize())
-	assert.Equal(t, int64(0), tracker.DownSize())
+	assert.True(t, tracker.UpSize().IsZero())
+	assert.True(t, tracker.DownSize().IsZero())
 	assert.True(t, tracker.UpAvg().IsZero())
 	assert.True(t, tracker.DownAvg().IsZero())
 	assert.True(t, tracker.IsBalanced())
@@ -341,9 +341,9 @@ func TestWeightedAvg_EdgeCases(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			result := weightedAvg(
 				decimal.NewFromFloat(tt.oldAvg),
-				tt.oldSize,
+				decimal.NewFromInt(tt.oldSize),
 				decimal.NewFromFloat(tt.price),
-				tt.newSize,
+				decimal.NewFromInt(tt.newSize),
 			)
 
 			if tt.wantZero {
@@ -370,22 +370,23 @@ func TestTracker_ConcurrentAccess(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < tradesPerGoroutine; j++ {
-				tracker.ApplyTrade("UP", "BUY", 1, decimal.NewFromFloat(0.30))
+				tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(1), decimal.NewFromFloat(0.30))
 			}
 		}()
 
 		go func() {
 			defer wg.Done()
 			for j := 0; j < tradesPerGoroutine; j++ {
-				tracker.ApplyTrade("DOWN", "BUY", 1, decimal.NewFromFloat(0.70))
+				tracker.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(1), decimal.NewFromFloat(0.70))
 			}
 		}()
 	}
 
 	wg.Wait()
 
-	assert.Equal(t, int64(numGoroutines*tradesPerGoroutine), tracker.UpSize())
-	assert.Equal(t, int64(numGoroutines*tradesPerGoroutine), tracker.DownSize())
+	expectedSize := decimal.NewFromInt(int64(numGoroutines * tradesPerGoroutine))
+	assert.True(t, tracker.UpSize().Equal(expectedSize))
+	assert.True(t, tracker.DownSize().Equal(expectedSize))
 	assert.True(t, tracker.IsBalanced())
 }
 
@@ -394,8 +395,8 @@ func TestTracker_ConcurrentReadWrite(t *testing.T) {
 	tracker := NewTracker()
 
 	// Pre-populate
-	tracker.ApplyTrade("UP", "BUY", 100, decimal.NewFromFloat(0.30))
-	tracker.ApplyTrade("DOWN", "BUY", 100, decimal.NewFromFloat(0.70))
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(100), decimal.NewFromFloat(0.30))
+	tracker.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(100), decimal.NewFromFloat(0.70))
 
 	var wg sync.WaitGroup
 
@@ -405,7 +406,7 @@ func TestTracker_ConcurrentReadWrite(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 100; j++ {
-				tracker.ApplyTrade("UP", "BUY", 1, decimal.NewFromFloat(0.30))
+				tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(1), decimal.NewFromFloat(0.30))
 			}
 		}()
 	}
@@ -438,42 +439,42 @@ func TestTracker_ConcurrentReadWrite(t *testing.T) {
 func TestApplyMinedTrade_Buy(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyMinedTrade("UP", "BUY", 10)
-	tracker.ApplyMinedTrade("DOWN", "BUY", 5)
+	tracker.ApplyMinedTrade("UP", "BUY", decimal.NewFromInt(10))
+	tracker.ApplyMinedTrade("DOWN", "BUY", decimal.NewFromInt(5))
 
-	assert.Equal(t, int64(10), tracker.MinedUpSize())
-	assert.Equal(t, int64(5), tracker.MinedDownSize())
+	assert.True(t, tracker.MinedUpSize().Equal(decimal.NewFromInt(10)))
+	assert.True(t, tracker.MinedDownSize().Equal(decimal.NewFromInt(5)))
 }
 
 // TestApplyMinedTrade_Sell tests MINED sell trades
 func TestApplyMinedTrade_Sell(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyMinedTrade("UP", "BUY", 20)
-	tracker.ApplyMinedTrade("UP", "SELL", 5)
+	tracker.ApplyMinedTrade("UP", "BUY", decimal.NewFromInt(20))
+	tracker.ApplyMinedTrade("UP", "SELL", decimal.NewFromInt(5))
 
-	assert.Equal(t, int64(15), tracker.MinedUpSize())
+	assert.True(t, tracker.MinedUpSize().Equal(decimal.NewFromInt(15)))
 }
 
 // TestApplyMinedTrade_OverSell tests selling more than owned
 func TestApplyMinedTrade_OverSell(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyMinedTrade("UP", "BUY", 5)
-	tracker.ApplyMinedTrade("UP", "SELL", 10)
+	tracker.ApplyMinedTrade("UP", "BUY", decimal.NewFromInt(5))
+	tracker.ApplyMinedTrade("UP", "SELL", decimal.NewFromInt(10))
 
-	assert.Equal(t, int64(0), tracker.MinedUpSize(), "should not go negative")
+	assert.True(t, tracker.MinedUpSize().IsZero(), "should not go negative")
 }
 
 // TestApplyMinedTrade_InvalidSize tests that zero/negative size is ignored
 func TestApplyMinedTrade_InvalidSize(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyMinedTrade("UP", "BUY", 10)
-	tracker.ApplyMinedTrade("UP", "BUY", 0)
-	tracker.ApplyMinedTrade("UP", "BUY", -5)
+	tracker.ApplyMinedTrade("UP", "BUY", decimal.NewFromInt(10))
+	tracker.ApplyMinedTrade("UP", "BUY", decimal.Zero)
+	tracker.ApplyMinedTrade("UP", "BUY", decimal.NewFromInt(-5))
 
-	assert.Equal(t, int64(10), tracker.MinedUpSize(), "zero/negative size should be ignored")
+	assert.True(t, tracker.MinedUpSize().Equal(decimal.NewFromInt(10)), "zero/negative size should be ignored")
 }
 
 // TestGetMinedNetPosition tests MINED net position calculation
@@ -511,11 +512,11 @@ func TestGetMinedNetPosition(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tracker := NewTracker()
-			tracker.ApplyMinedTrade("UP", "BUY", tt.minedUp)
-			tracker.ApplyMinedTrade("DOWN", "BUY", tt.minedDown)
+			tracker.ApplyMinedTrade("UP", "BUY", decimal.NewFromInt(tt.minedUp))
+			tracker.ApplyMinedTrade("DOWN", "BUY", decimal.NewFromInt(tt.minedDown))
 
-			assert.Equal(t, tt.wantNet, tracker.GetMinedNetPosition())
-			assert.Equal(t, tt.wantMergable, tracker.MergeableSize())
+			assert.True(t, tracker.GetMinedNetPosition().Equal(decimal.NewFromInt(tt.wantNet)))
+			assert.True(t, tracker.MergeableSize().Equal(decimal.NewFromInt(tt.wantMergable)))
 		})
 	}
 }
@@ -525,34 +526,34 @@ func TestReduceMinedBoth(t *testing.T) {
 	tracker := NewTracker()
 
 	// 设置 MATCHED 和 MINED 仓位
-	tracker.ApplyTrade("UP", "BUY", 20, decimal.NewFromFloat(0.30))
-	tracker.ApplyTrade("DOWN", "BUY", 20, decimal.NewFromFloat(0.70))
-	tracker.ApplyMinedTrade("UP", "BUY", 20)
-	tracker.ApplyMinedTrade("DOWN", "BUY", 20)
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(20), decimal.NewFromFloat(0.30))
+	tracker.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(20), decimal.NewFromFloat(0.70))
+	tracker.ApplyMinedTrade("UP", "BUY", decimal.NewFromInt(20))
+	tracker.ApplyMinedTrade("DOWN", "BUY", decimal.NewFromInt(20))
 
 	// 只减少 MINED
-	tracker.ReduceMinedBoth(10)
+	tracker.ReduceMinedBoth(decimal.NewFromInt(10))
 
 	// MATCHED 应该不变
-	assert.Equal(t, int64(20), tracker.UpSize())
-	assert.Equal(t, int64(20), tracker.DownSize())
+	assert.True(t, tracker.UpSize().Equal(decimal.NewFromInt(20)))
+	assert.True(t, tracker.DownSize().Equal(decimal.NewFromInt(20)))
 
 	// MINED 应该减少
-	assert.Equal(t, int64(10), tracker.MinedUpSize())
-	assert.Equal(t, int64(10), tracker.MinedDownSize())
+	assert.True(t, tracker.MinedUpSize().Equal(decimal.NewFromInt(10)))
+	assert.True(t, tracker.MinedDownSize().Equal(decimal.NewFromInt(10)))
 }
 
 // TestReduceMinedBoth_InvalidSize tests that zero/negative size is ignored
 func TestReduceMinedBoth_InvalidSize(t *testing.T) {
 	tracker := NewTracker()
-	tracker.ApplyMinedTrade("UP", "BUY", 10)
-	tracker.ApplyMinedTrade("DOWN", "BUY", 10)
+	tracker.ApplyMinedTrade("UP", "BUY", decimal.NewFromInt(10))
+	tracker.ApplyMinedTrade("DOWN", "BUY", decimal.NewFromInt(10))
 
-	tracker.ReduceMinedBoth(0)
-	tracker.ReduceMinedBoth(-5)
+	tracker.ReduceMinedBoth(decimal.Zero)
+	tracker.ReduceMinedBoth(decimal.NewFromInt(-5))
 
-	assert.Equal(t, int64(10), tracker.MinedUpSize())
-	assert.Equal(t, int64(10), tracker.MinedDownSize())
+	assert.True(t, tracker.MinedUpSize().Equal(decimal.NewFromInt(10)))
+	assert.True(t, tracker.MinedDownSize().Equal(decimal.NewFromInt(10)))
 }
 
 // ============================================================================
@@ -564,27 +565,27 @@ func TestGetSnapshot(t *testing.T) {
 	tracker := NewTracker()
 
 	// 设置各种仓位
-	tracker.ApplyTrade("UP", "BUY", 100, decimal.NewFromFloat(0.30))
-	tracker.ApplyTrade("DOWN", "BUY", 80, decimal.NewFromFloat(0.70))
-	tracker.ApplyMinedTrade("UP", "BUY", 90)
-	tracker.ApplyMinedTrade("DOWN", "BUY", 70)
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(100), decimal.NewFromFloat(0.30))
+	tracker.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(80), decimal.NewFromFloat(0.70))
+	tracker.ApplyMinedTrade("UP", "BUY", decimal.NewFromInt(90))
+	tracker.ApplyMinedTrade("DOWN", "BUY", decimal.NewFromInt(70))
 
 	snap := tracker.GetSnapshot()
 
 	// MATCHED 状态
-	assert.Equal(t, int64(100), snap.UpSize)
-	assert.Equal(t, int64(80), snap.DownSize)
+	assert.True(t, snap.UpSize.Equal(decimal.NewFromInt(100)))
+	assert.True(t, snap.DownSize.Equal(decimal.NewFromInt(80)))
 	assert.True(t, snap.UpAvg.Equal(decimal.NewFromFloat(0.30)))
 	assert.True(t, snap.DownAvg.Equal(decimal.NewFromFloat(0.70)))
 
 	// MINED 状态
-	assert.Equal(t, int64(90), snap.MinedUpSize)
-	assert.Equal(t, int64(70), snap.MinedDownSize)
+	assert.True(t, snap.MinedUpSize.Equal(decimal.NewFromInt(90)))
+	assert.True(t, snap.MinedDownSize.Equal(decimal.NewFromInt(70)))
 
 	// 计算值
-	assert.Equal(t, int64(20), snap.NetPosition)      // 100 - 80
-	assert.Equal(t, int64(20), snap.MinedNetPosition) // 90 - 70
-	assert.Equal(t, int64(70), snap.MergeableSize)    // min(90, 70)
+	assert.True(t, snap.NetPosition.Equal(decimal.NewFromInt(20)))      // 100 - 80
+	assert.True(t, snap.MinedNetPosition.Equal(decimal.NewFromInt(20))) // 90 - 70
+	assert.True(t, snap.MergeableSize.Equal(decimal.NewFromInt(70)))    // min(90, 70)
 }
 
 // ============================================================================
@@ -595,11 +596,11 @@ func TestGetSnapshot(t *testing.T) {
 func TestApplyTrade_InvalidSize(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.30))
-	tracker.ApplyTrade("UP", "BUY", 0, decimal.NewFromFloat(0.40))
-	tracker.ApplyTrade("UP", "BUY", -5, decimal.NewFromFloat(0.50))
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.30))
+	tracker.ApplyTrade("UP", "BUY", decimal.Zero, decimal.NewFromFloat(0.40))
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(-5), decimal.NewFromFloat(0.50))
 
-	assert.Equal(t, int64(10), tracker.UpSize(), "zero/negative size should be ignored")
+	assert.True(t, tracker.UpSize().Equal(decimal.NewFromInt(10)), "zero/negative size should be ignored")
 	assert.True(t, tracker.UpAvg().Equal(decimal.NewFromFloat(0.30)), "avg should not change")
 }
 
@@ -607,9 +608,9 @@ func TestApplyTrade_InvalidSize(t *testing.T) {
 func TestApplyTrade_InvalidSide(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyTrade("UP", "HOLD", 10, decimal.NewFromFloat(0.30))
+	tracker.ApplyTrade("UP", "HOLD", decimal.NewFromInt(10), decimal.NewFromFloat(0.30))
 
-	assert.Equal(t, int64(0), tracker.UpSize())
+	assert.True(t, tracker.UpSize().IsZero())
 }
 
 // ============================================================================
@@ -620,17 +621,17 @@ func TestApplyTrade_InvalidSide(t *testing.T) {
 func TestReset_IncludesMined(t *testing.T) {
 	tracker := NewTracker()
 
-	tracker.ApplyTrade("UP", "BUY", 100, decimal.NewFromFloat(0.30))
-	tracker.ApplyMinedTrade("UP", "BUY", 80)
-	tracker.ApplyMinedTrade("DOWN", "BUY", 50)
+	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(100), decimal.NewFromFloat(0.30))
+	tracker.ApplyMinedTrade("UP", "BUY", decimal.NewFromInt(80))
+	tracker.ApplyMinedTrade("DOWN", "BUY", decimal.NewFromInt(50))
 
 	tracker.Reset()
 
-	assert.Equal(t, int64(0), tracker.UpSize())
-	assert.Equal(t, int64(0), tracker.MinedUpSize())
-	assert.Equal(t, int64(0), tracker.MinedDownSize())
-	assert.Equal(t, int64(0), tracker.GetMinedNetPosition())
-	assert.Equal(t, int64(0), tracker.MergeableSize())
+	assert.True(t, tracker.UpSize().IsZero())
+	assert.True(t, tracker.MinedUpSize().IsZero())
+	assert.True(t, tracker.MinedDownSize().IsZero())
+	assert.True(t, tracker.GetMinedNetPosition().IsZero())
+	assert.True(t, tracker.MergeableSize().IsZero())
 }
 
 // ============================================================================
@@ -642,12 +643,12 @@ func TestSyncFromBalances_UpdatesMined(t *testing.T) {
 	tracker := NewTracker()
 
 	// 初始 MINED 仓位
-	tracker.ApplyMinedTrade("UP", "BUY", 10)
-	tracker.ApplyMinedTrade("DOWN", "BUY", 10)
+	tracker.ApplyMinedTrade("UP", "BUY", decimal.NewFromInt(10))
+	tracker.ApplyMinedTrade("DOWN", "BUY", decimal.NewFromInt(10))
 
 	// 同步后 MINED 应该被链上余额覆盖
-	tracker.SyncFromBalances(50, 30)
+	tracker.SyncFromBalances(decimal.NewFromInt(50), decimal.NewFromInt(30))
 
-	assert.Equal(t, int64(50), tracker.MinedUpSize())
-	assert.Equal(t, int64(30), tracker.MinedDownSize())
+	assert.True(t, tracker.MinedUpSize().Equal(decimal.NewFromInt(50)))
+	assert.True(t, tracker.MinedDownSize().Equal(decimal.NewFromInt(30)))
 }

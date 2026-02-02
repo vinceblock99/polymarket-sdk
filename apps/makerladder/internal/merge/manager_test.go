@@ -287,8 +287,8 @@ func TestManager_CalcProfit(t *testing.T) {
 	manager := createTestManager(50)
 
 	// Set up position with known averages
-	manager.position.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.30))
-	manager.position.ApplyTrade("DOWN", "BUY", 10, decimal.NewFromFloat(0.60))
+	manager.position.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.30))
+	manager.position.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.60))
 
 	profit := manager.calcProfit(10)
 
@@ -317,8 +317,8 @@ func TestManager_CalcProfit_Profitable(t *testing.T) {
 	manager := createTestManager(50)
 
 	// Total cost < 1.0 means profit
-	manager.position.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.40))
-	manager.position.ApplyTrade("DOWN", "BUY", 10, decimal.NewFromFloat(0.40))
+	manager.position.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.40))
+	manager.position.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.40))
 
 	profit := manager.calcProfit(10)
 
@@ -332,8 +332,8 @@ func TestManager_CalcProfit_Unprofitable(t *testing.T) {
 	manager := createTestManager(50)
 
 	// Total cost > 1.0 means loss
-	manager.position.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.60))
-	manager.position.ApplyTrade("DOWN", "BUY", 10, decimal.NewFromFloat(0.60))
+	manager.position.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.60))
+	manager.position.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.60))
 
 	profit := manager.calcProfit(10)
 
@@ -366,8 +366,8 @@ func TestManager_HandleResult_Success(t *testing.T) {
 	manager := createTestManager(50)
 
 	// Set up position
-	manager.position.ApplyTrade("UP", "BUY", 20, decimal.NewFromFloat(0.40))
-	manager.position.ApplyTrade("DOWN", "BUY", 20, decimal.NewFromFloat(0.40))
+	manager.position.ApplyTrade("UP", "BUY", decimal.NewFromInt(20), decimal.NewFromFloat(0.40))
+	manager.position.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(20), decimal.NewFromFloat(0.40))
 
 	result := Result{
 		TxHash:    "0xabcdef",
@@ -385,8 +385,8 @@ func TestManager_HandleResult_Success(t *testing.T) {
 	assert.Equal(t, 1, mergeCount)
 
 	// Position should be reduced
-	assert.Equal(t, int64(10), manager.position.UpSize())
-	assert.Equal(t, int64(10), manager.position.DownSize())
+	assert.True(t, manager.position.UpSize().Equal(decimal.NewFromInt(10)))
+	assert.True(t, manager.position.DownSize().Equal(decimal.NewFromInt(10)))
 }
 
 // TestManager_HandleResult_Error tests error result handling

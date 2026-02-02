@@ -124,7 +124,7 @@ func TestValidateFill(t *testing.T) {
 			fill := tracker.Fill{
 				Outcome: tt.outcome,
 				Side:    tt.side,
-				Size:    tt.size,
+				Size:    decimal.NewFromInt(tt.size),
 				Price:   tt.price,
 			}
 			got := e.validateFill(fill)
@@ -246,7 +246,7 @@ func TestCheckRunningTransitionWithNetPosition(t *testing.T) {
 	}
 
 	// 模拟有净仓位
-	e.position.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.35))
+	e.position.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.35))
 
 	info := newTestMarketInfo(
 		time.Date(2024, 1, 1, 10, 0, 0, 0, time.UTC),
@@ -567,19 +567,19 @@ func TestCheckAndReplaceGrid_Conditions(t *testing.T) {
 	// 测试重新铺单的条件组合
 	t.Run("有净仓位时不重新铺单", func(t *testing.T) {
 		pos := position.NewTracker()
-		pos.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.35))
+		pos.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.35))
 
-		assert.NotEqual(t, int64(0), pos.GetNetPosition(),
+		assert.False(t, pos.GetNetPosition().IsZero(),
 			"净仓位应不为0，不应触发重新铺单")
 	})
 
 	t.Run("净仓位为0时检查网格单", func(t *testing.T) {
 		pos := position.NewTracker()
 		// 模拟双侧完全成交：UP 和 DOWN 各买入相同数量
-		pos.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.35))
-		pos.ApplyTrade("DOWN", "BUY", 10, decimal.NewFromFloat(0.35))
+		pos.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.35))
+		pos.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.35))
 
-		assert.Equal(t, int64(0), pos.GetNetPosition(),
+		assert.True(t, pos.GetNetPosition().IsZero(),
 			"双侧成交后净仓位应为0")
 	})
 }
