@@ -271,12 +271,32 @@ func (e *Engine) handleMarketSwitch() {
 	if e.cfg.Account.Builder != nil {
 		funder = e.cfg.Account.Builder.Address
 	}
+
+	// 设置新市场信息 (自动缓存订单参数)
 	e.setMarketInfo(nextInfo, funder)
 	e.orderMgr.Reset()
 	e.position.Reset()               // 重置仓位追踪器，清除旧市场数据
 	e.gridPlaceCount = 0             // 重置铺单计数，新市场从0开始
 	e.lastGridPlacedAt = time.Time{} // 重置铺单时间戳
 	e.gridCanceled = false           // 重置Grid超时撤单标志
+
+	// 重置熔断器状态，新市场从健康状态开始
+	e.failMu.Lock()
+	e.failures = 0
+	e.paused = false
+	e.lastFailureAt = time.Time{}
+	e.failMu.Unlock()
+
+	// 重置统计信息，为新市场单独统计
+	e.statsMu.Lock()
+	e.maxNetExposure = 0                 // 重置最大净敞口统计
+	e.stats.OrdersPlaced = 0             // 重置订单计数
+	e.stats.HedgeOrdersPlaced = 0        // 重置对冲订单计数
+	e.stats.TradesProcessed = 0          // 重置成交处理计数
+	e.stats.StartedAt = time.Now().UTC() // 重置开始时间
+	e.stats.MarketID = nextInfo.MarketID // 更新市场ID
+	e.stats.MarketSlug = nextInfo.Slug   // 更新市场Slug
+	e.statsMu.Unlock()
 
 	// 重新订阅 WebSocket 到新市场 (包括成交和订单簿)
 	if e.watcher != nil {

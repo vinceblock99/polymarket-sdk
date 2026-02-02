@@ -21,7 +21,7 @@
 
 market:
   # 15m market base slug (需要替换为实际市场)
-  base_slug: "btc-updown-15m-1769531400"
+  slug_prefix: "btc-updown-15m-"
   step_seconds: 900
 
 grid:

@@ -92,10 +92,29 @@ func (e *Engine) resolveMarketInfo(ctx context.Context) (*types.MarketInfo, erro
 }
 
 // setMarketInfo 设置市场信息并初始化相关管理器
+//
+// 职责:
+//  1. 缓存市场订单参数 (tickSize, feeRate)
+//  2. 更新市场信息到 engine
+//  3. 初始化策略管理器 (opening, hedge, endgame)
+//  4. 更新 merge 管理器市场信息
+//
+// 注意: 必须在 engine.Start() 之后调用 (需要 e.ctx)
 func (e *Engine) setMarketInfo(info *types.MarketInfo, funder string) {
 	if info == nil {
 		return
 	}
+
+	// 1. 缓存订单参数 (必须在初始化策略管理器之前，因为它们依赖这些参数)
+	if e.ctx != nil && e.sdk != nil {
+		ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
+		defer cancel()
+		if err := e.cacheOrderParams(ctx, info); err != nil {
+			logger.Warn("[engine] failed to cache order params, will fallback to HTTP", "error", err)
+		}
+	}
+
+	// 2. 更新市场信息
 	e.marketMu.Lock()
 	e.marketInfo = info
 	e.marketMu.Unlock()
@@ -105,6 +124,7 @@ func (e *Engine) setMarketInfo(info *types.MarketInfo, funder string) {
 	e.stats.MarketSlug = info.Slug
 	e.statsMu.Unlock()
 
+	// 3. 初始化策略管理器 (依赖已缓存的订单参数)
 	e.opening = strategy.NewOpeningManager(&e.cfg.Strategy.Grid, info, e.orderMgr, e.sdk, e.gridWindow, funder)
 	e.hedge = strategy.NewHedgeManager(&e.cfg.Strategy.Hedge, &e.cfg.Strategy.Grid, info, e.orderMgr, e.position, e.sdk, e.watcher, e.closeWindow, funder)
 	e.endgame = strategy.NewEndGameHandler(&e.cfg.Strategy.EndGame, info, e.position, e.sdk, e.watcher, funder)
@@ -117,6 +137,7 @@ func (e *Engine) setMarketInfo(info *types.MarketInfo, funder string) {
 		})
 	}
 
+	// 4. 更新 merge 管理器
 	if e.mergeMgr != nil {
 		e.mergeMgr.UpdateMarketInfo(info)
 	}
