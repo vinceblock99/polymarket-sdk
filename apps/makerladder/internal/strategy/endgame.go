@@ -63,48 +63,45 @@ func (h *EndGameHandler) Handle(ctx context.Context) error {
 	}
 	logger.Info("[endgame] unbalanced net position", "mined_up", minedUp, "mined_down", minedDown)
 
-	// 3. 获取当前买一价
-	current, err := h.getBestBid(ctx, tokenID)
-	if err != nil {
-		return err
-	}
-
-	// 4. 直接以买一价（Best Bid）作为 Taker 卖出
-	if err := h.sellPositionWithRetry(ctx, tokenID, size, current); err != nil {
+	// 3. 直接以买一价（Best Bid）作为 Taker 卖出（带重试）
+	if err := h.sellPositionWithRetry(ctx, tokenID, size); err != nil {
 		return err
 	}
 
 	logger.Info("[endgame] sell at market success",
 		"outcome", outcome,
-		"size", size,
-		"price", current)
+		"size", size)
 
 	return nil
 }
 
 // sellPositionWithRetry 卖出仓位 (带重试)
-// 最多重试 3 次，每次刷新最新价格
-func (h *EndGameHandler) sellPositionWithRetry(ctx context.Context, tokenID string, size int64, initialPrice decimal.Decimal) error {
+// 最多重试 3 次，每次重试时都会重新获取最新的买一价
+func (h *EndGameHandler) sellPositionWithRetry(ctx context.Context, tokenID string, size int64) error {
 	var lastErr error
+	var lastPrice decimal.Decimal
+
 	for attempt := 1; attempt <= 3; attempt++ {
-		// 每次重试刷新价格
-		price := initialPrice
-		if attempt > 1 {
-			if newPrice, err := h.getBestBid(ctx, tokenID); err == nil {
-				price = newPrice
-			}
+		// 每次重试都刷新价格
+		price, err := h.getBestBid(ctx, tokenID)
+		if err != nil {
+			lastErr = fmt.Errorf("failed to get best bid: %w", err)
+			continue
 		}
 
-		err := h.sellPosition(ctx, tokenID, size, price)
+		lastPrice = price
+
+		// 尝试卖出
+		err = h.sellPosition(ctx, tokenID, size, price)
 		if err == nil {
-			logger.Info("[endgame] sell order placed", "size", size, "price", price, "attempt", attempt)
+			logger.Info("[endgame] sell success", "size", size, "price", price, "attempt", attempt)
 			return nil
 		}
 
 		lastErr = err
-		logger.Warn("[endgame] sell failed, retrying", "attempt", attempt, "error", err)
 	}
-	return fmt.Errorf("sell position failed after 3 attempts: %w", lastErr)
+
+	return fmt.Errorf("sell position failed after 3 attempts (last price: %s): %w", lastPrice, lastErr)
 }
 
 // sellPosition 卖出仓位 (单次)
