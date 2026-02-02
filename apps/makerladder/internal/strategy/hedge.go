@@ -53,7 +53,7 @@ type HedgeManager struct {
 type TakerOrderCallback func(orderID string)
 
 // ============================================================================
-// 构造函数和设置方法
+// 构造函数和初始化
 // ============================================================================
 
 // NewHedgeManager 创建对冲管理器
@@ -94,6 +94,35 @@ func NewHedgeManager(
 
 	return m
 }
+
+// buildProgressConfig 构建 Progress 配置
+//
+// 从配置文件构建 ProgressConfig，委托给 pricing 包的工厂函数
+func (m *HedgeManager) buildProgressConfig() (pricing.ProgressConfig, error) {
+	return pricing.NewProgressConfigFromStrings(
+		m.cfg.ProgressWeights.Time,
+		m.cfg.ProgressWeights.Exposure,
+		m.cfg.ProgressWeights.Timeout,
+		m.cfg.ProgressWeights.Deviation,
+		m.cfg.TimeoutFactor.Threshold,
+		m.cfg.TimeoutFactor.MaxOvertime,
+		m.cfg.DeviationFactor.Threshold,
+		m.cfg.DeviationFactor.MaxDeviation,
+	)
+}
+
+// calculateSingleSideGridSize 计算单边铺单总量
+func (m *HedgeManager) calculateSingleSideGridSize() int64 {
+	var total int64
+	for _, level := range m.gridCfg.LadderLevels {
+		total += level.Size
+	}
+	return total
+}
+
+// ============================================================================
+// 生命周期和回调
+// ============================================================================
 
 // SetOnTakerOrder 设置 Taker 订单回调
 // 用于在下单后立即预注册订单 ID 到 FillTracker
@@ -160,11 +189,9 @@ func (m *HedgeManager) CheckAndHedge(ctx context.Context, remaining, total time.
 		return 0, err
 	}
 
-	// 5. 撤销旧对冲单
-	if m.hasActiveHedge() {
-		if err := m.cancelAllHedgeOrders(ctx); err != nil {
-			return 0, fmt.Errorf("cancel hedge orders failed: %w", err)
-		}
+	// 5. 撤销旧对冲单（内部包含兜底逻辑）
+	if err := m.cancelAllHedgeOrders(ctx); err != nil {
+		return 0, fmt.Errorf("cancel hedge orders failed: %w", err)
 	}
 
 	// 6. 下新对冲单
@@ -328,44 +355,137 @@ func (m *HedgeManager) calculateHedgeProgress(
 	)
 }
 
+// levelsToOrders 将 pricing.OrderLevels 转换为订单请求
+func (m *HedgeManager) levelsToOrders(levels pricing.OrderLevels, tokenID string) []*trading.CreateOrderRequest {
+	orders := make([]*trading.CreateOrderRequest, 0, len(levels))
+
+	for _, level := range levels {
+		orders = append(orders, &trading.CreateOrderRequest{
+			TokenID: tokenID,
+			Price:   level.Price,
+			Size:    decimal.NewFromInt(level.Size),
+			Side:    trading.OrderSideBuy,
+		})
+	}
+
+	return orders
+}
+
 // ============================================================================
 // 订单管理
 // ============================================================================
 
-// hasActiveHedge 检查是否有活跃的对冲订单
-func (m *HedgeManager) hasActiveHedge() bool {
-	orders := m.orderMgr.ActiveOrdersByPurpose(order.PurposeHedge)
-	return len(orders) > 0
-}
-
-// cancelAllHedgeOrders 撤销所有对冲单
+// cancelAllHedgeOrders 撤销所有对冲单（包含兜底逻辑）
 //
-// 用途: 随着时间推移，需要重新计算对冲单档位以提高成交率
-// 流程: 撤销旧对冲单 → 根据新的 progress 计算更激进的价格 → 下新对冲单
+// 流程:
+//  1. 从本地状态获取对冲单
+//  2. 如果本地状态为空，从交易所 API 获取（兜底）
+//  3. 批量撤销所有对冲单
 //
-// 注意: 净仓位翻转时不会有旧对冲单残留
-// 因为对冲单数量 = |net|，翻转意味着对冲单已全部成交
+// 兜底机制说明:
+//   - 正常情况: 本地状态准确，直接撤销，无额外 API 调用
+//   - 异常情况: 本地状态丢失，调用交易所 API 查找孤儿订单并撤销
 func (m *HedgeManager) cancelAllHedgeOrders(ctx context.Context) error {
+	// 1. 尝试从本地状态获取对冲单
 	hedgeOrders := m.orderMgr.ActiveOrdersByPurpose(order.PurposeHedge)
+
+	// 2. 如果本地状态为空，尝试从交易所获取（兜底机制）
 	if len(hedgeOrders) == 0 {
+		orphanIDs, err := m.findOrphanHedgeOrders(ctx)
+		if err != nil {
+			logger.Warn("[hedge] failed to check exchange for orphan orders", "error", err)
+			// 不返回错误，允许继续下新对冲单
+			return nil
+		}
+
+		if len(orphanIDs) > 0 {
+			logger.Warn("[hedge] found and cancelling orphan orders",
+				"count", len(orphanIDs),
+				"order_ids", orphanIDs,
+			)
+			// 直接调用交易所 API 撤销孤儿订单
+			if err := m.cancelOrdersByIDs(ctx, orphanIDs); err != nil {
+				return fmt.Errorf("failed to cancel orphan orders: %w", err)
+			}
+		}
 		return nil
 	}
 
-	resp, err := m.orderMgr.CancelOrders(ctx, order.CollectOrderIDs(hedgeOrders))
+	// 3. 正常流程：撤销本地追踪的对冲单
+	orderIDs := order.CollectOrderIDs(hedgeOrders)
+	resp, err := m.orderMgr.CancelOrders(ctx, orderIDs)
 	if err != nil {
 		return err
 	}
 
-	if resp != nil {
-		if len(resp.Canceled) > 0 {
-			logger.Info("[hedge] canceled hedge orders", "count", len(resp.Canceled))
-		}
-		if len(resp.NotCanceled) > 0 {
-			logger.Warn("[hedge] failed to cancel hedge orders", "count", len(resp.NotCanceled))
-		}
+	// 只记录撤销失败的情况
+	if resp != nil && len(resp.NotCanceled) > 0 {
+		logger.Warn("[hedge] failed to cancel some orders", "count", len(resp.NotCanceled))
 	}
 
 	return nil
+}
+
+// findOrphanHedgeOrders 从交易所查找孤儿对冲订单
+//
+// 识别逻辑:
+//   - 查询交易所所有活跃订单
+//   - 筛选出对冲 token 的订单（与当前净仓位方向相反）
+//   - 排除已知的网格单（通过 OrderManager 查询）
+//
+// 返回: 孤儿订单的 ID 列表
+func (m *HedgeManager) findOrphanHedgeOrders(ctx context.Context) ([]string, error) {
+	// 1. 获取交易所所有活跃订单
+	openOrders, err := m.sdk.Trading.GetOpenOrders(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get open orders: %w", err)
+	}
+
+	if len(openOrders) == 0 {
+		return nil, nil
+	}
+
+	// 2. 确定对冲 token（与净仓位方向相反）
+	net := m.position.GetNetPosition()
+	hedgeTokenID := ""
+	if net.GreaterThan(decimal.Zero) {
+		hedgeTokenID = m.market.DownTokenID // net > 0，需要买 DOWN 对冲
+	} else if net.LessThan(decimal.Zero) {
+		hedgeTokenID = m.market.UpTokenID // net < 0，需要买 UP 对冲
+	} else {
+		// 净仓位为 0，不应该有对冲单
+		return nil, nil
+	}
+
+	// 3. 筛选对冲 token 的 BUY 订单
+	orphanIDs := []string{}
+	for _, o := range openOrders {
+		// 必须是对冲 token 的 BUY 订单
+		if o.AssetID != hedgeTokenID || o.Side != trading.OrderSideBuy {
+			continue
+		}
+
+		// 检查是否被本地追踪（任何被追踪的订单都跳过）
+		_, found := m.orderMgr.GetOrderPurpose(o.ID)
+		if found {
+			continue // 已被本地追踪的订单，跳过
+		}
+
+		// 未被本地追踪的订单 → 孤儿订单
+		orphanIDs = append(orphanIDs, o.ID)
+	}
+
+	return orphanIDs, nil
+}
+
+// cancelOrdersByIDs 直接通过订单 ID 撤销（不依赖本地状态）
+func (m *HedgeManager) cancelOrdersByIDs(ctx context.Context, orderIDs []string) error {
+	if len(orderIDs) == 0 {
+		return nil
+	}
+
+	_, err := m.sdk.Trading.CancelOrders(ctx, orderIDs)
+	return err
 }
 
 // enrichOrderParams 填充订单参数 (tickSize, feeRate, negRisk, funder)
@@ -391,22 +511,6 @@ func (m *HedgeManager) enrichOrderParams(_ context.Context, orders []*trading.Cr
 	}
 
 	return nil
-}
-
-// levelsToOrders 将 pricing.OrderLevels 转换为订单请求
-func (m *HedgeManager) levelsToOrders(levels pricing.OrderLevels, tokenID string) []*trading.CreateOrderRequest {
-	orders := make([]*trading.CreateOrderRequest, 0, len(levels))
-
-	for _, level := range levels {
-		orders = append(orders, &trading.CreateOrderRequest{
-			TokenID: tokenID,
-			Price:   level.Price,
-			Size:    decimal.NewFromInt(level.Size),
-			Side:    trading.OrderSideBuy,
-		})
-	}
-
-	return orders
 }
 
 // ============================================================================
@@ -451,7 +555,7 @@ func (m *HedgeManager) logHedgeOrders(
 }
 
 // ============================================================================
-// Pricing 集成辅助方法
+// 市场数据获取
 // ============================================================================
 
 // getHedgeDuration 获取对冲持续时间（用于超时因子）
@@ -478,50 +582,4 @@ func (m *HedgeManager) getBestBid(_ context.Context, tokenID string) (decimal.De
 	}
 
 	return bestBid.Price, nil
-}
-
-// buildProgressConfig 构建 Progress 配置
-func (m *HedgeManager) buildProgressConfig() (pricing.ProgressConfig, error) {
-	// 解析 timeout_factor 配置
-	threshold, err := time.ParseDuration(m.cfg.TimeoutFactor.Threshold)
-	if err != nil {
-		return pricing.ProgressConfig{}, fmt.Errorf("parse timeout threshold failed: %w", err)
-	}
-	maxOvertime, err := time.ParseDuration(m.cfg.TimeoutFactor.MaxOvertime)
-	if err != nil {
-		return pricing.ProgressConfig{}, fmt.Errorf("parse timeout max_overtime failed: %w", err)
-	}
-
-	progressCfg := pricing.ProgressConfig{
-		Weights: pricing.ProgressWeights{
-			Time:      m.cfg.ProgressWeights.Time,
-			Exposure:  m.cfg.ProgressWeights.Exposure,
-			Timeout:   m.cfg.ProgressWeights.Timeout,
-			Deviation: m.cfg.ProgressWeights.Deviation,
-		},
-		TimeoutFactor: pricing.TimeoutFactorConfig{
-			Threshold:   threshold,
-			MaxOvertime: maxOvertime,
-		},
-		DeviationFactor: pricing.DeviationFactorConfig{
-			Threshold:    m.cfg.DeviationFactor.Threshold,
-			MaxDeviation: m.cfg.DeviationFactor.MaxDeviation,
-		},
-	}
-
-	// 验证配置
-	if err := progressCfg.Validate(); err != nil {
-		return pricing.ProgressConfig{}, fmt.Errorf("invalid progress config: %w", err)
-	}
-
-	return progressCfg, nil
-}
-
-// calculateSingleSideGridSize 计算单边铺单总量
-func (m *HedgeManager) calculateSingleSideGridSize() int64 {
-	var total int64
-	for _, level := range m.gridCfg.LadderLevels {
-		total += level.Size
-	}
-	return total
 }

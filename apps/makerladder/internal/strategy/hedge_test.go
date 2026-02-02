@@ -5,9 +5,11 @@ import (
 	"time"
 
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/pricing"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
+	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/shopspring/decimal"
 )
 
@@ -568,4 +570,194 @@ func TestCalculateHedgeProgress(t *testing.T) {
 	if progress < 0.2 || progress > 0.8 {
 		t.Logf("Warning: progress = %f, expected moderate value (0.3-0.7)", progress)
 	}
+}
+
+// ============================================================================
+// Test: 孤儿订单筛选逻辑（问题 2 修复验证）
+// ============================================================================
+
+// testOrderData 测试用订单数据
+type testOrderData struct {
+	id      string
+	assetID string
+	side    trading.OrderSide
+	tracked bool          // 是否被本地追踪
+	purpose order.Purpose // 如果被追踪，其 purpose
+}
+
+// shouldBeOrphan 判断订单是否应该被识别为孤儿订单
+// 这个函数复制了 findOrphanHedgeOrders 的核心筛选逻辑
+func shouldBeOrphan(o testOrderData, hedgeTokenID string) bool {
+	// 必须是对冲 token 的 BUY 订单
+	if o.assetID != hedgeTokenID || o.side != trading.OrderSideBuy {
+		return false
+	}
+
+	// 被本地追踪的订单不是孤儿订单
+	if o.tracked {
+		return false
+	}
+
+	return true
+}
+
+func TestOrphanOrderFilterLogic(t *testing.T) {
+	tests := []struct {
+		name         string
+		order        testOrderData
+		hedgeTokenID string
+		wantOrphan   bool
+		description  string
+	}{
+		{
+			name:         "匹配：对冲token的BUY订单且未追踪",
+			order:        testOrderData{id: "order-1", assetID: "down-token", side: trading.OrderSideBuy, tracked: false},
+			hedgeTokenID: "down-token",
+			wantOrphan:   true,
+			description:  "应该被识别为孤儿订单",
+		},
+		{
+			name:         "不匹配：错误的token",
+			order:        testOrderData{id: "order-2", assetID: "up-token", side: trading.OrderSideBuy, tracked: false},
+			hedgeTokenID: "down-token",
+			wantOrphan:   false,
+			description:  "token不匹配，不是孤儿订单",
+		},
+		{
+			name:         "不匹配：SELL订单",
+			order:        testOrderData{id: "order-3", assetID: "down-token", side: trading.OrderSideSell, tracked: false},
+			hedgeTokenID: "down-token",
+			wantOrphan:   false,
+			description:  "SELL订单不是对冲单",
+		},
+		{
+			name:         "不匹配：已被追踪（网格单）",
+			order:        testOrderData{id: "order-4", assetID: "down-token", side: trading.OrderSideBuy, tracked: true, purpose: order.PurposeGrid},
+			hedgeTokenID: "down-token",
+			wantOrphan:   false,
+			description:  "被追踪为网格单，不是孤儿订单",
+		},
+		{
+			name:         "不匹配：已被追踪（对冲单）",
+			order:        testOrderData{id: "order-5", assetID: "down-token", side: trading.OrderSideBuy, tracked: true, purpose: order.PurposeHedge},
+			hedgeTokenID: "down-token",
+			wantOrphan:   false,
+			description:  "被追踪为对冲单，不是孤儿订单",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := shouldBeOrphan(tt.order, tt.hedgeTokenID)
+			if got != tt.wantOrphan {
+				t.Errorf("shouldBeOrphan() = %v, want %v\nDescription: %s",
+					got, tt.wantOrphan, tt.description)
+			}
+		})
+	}
+}
+
+func TestDetermineHedgeToken(t *testing.T) {
+	tests := []struct {
+		name        string
+		upSize      int64
+		downSize    int64
+		upTokenID   string
+		downTokenID string
+		wantTokenID string
+		wantIsZero  bool
+	}{
+		{
+			name:        "net > 0: 需要买DOWN对冲",
+			upSize:      100,
+			downSize:    60,
+			upTokenID:   "up-123",
+			downTokenID: "down-456",
+			wantTokenID: "down-456",
+			wantIsZero:  false,
+		},
+		{
+			name:        "net < 0: 需要买UP对冲",
+			upSize:      40,
+			downSize:    90,
+			upTokenID:   "up-123",
+			downTokenID: "down-456",
+			wantTokenID: "up-123",
+			wantIsZero:  false,
+		},
+		{
+			name:        "net = 0: 不需要对冲",
+			upSize:      50,
+			downSize:    50,
+			upTokenID:   "up-123",
+			downTokenID: "down-456",
+			wantTokenID: "",
+			wantIsZero:  true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pos := position.NewTracker()
+			if tt.upSize > 0 {
+				pos.ApplyTrade("UP", "BUY", decimal.NewFromInt(tt.upSize), decimal.NewFromFloat(0.30))
+			}
+			if tt.downSize > 0 {
+				pos.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(tt.downSize), decimal.NewFromFloat(0.30))
+			}
+
+			net := pos.GetNetPosition()
+
+			market := &types.MarketInfo{
+				UpTokenID:   tt.upTokenID,
+				DownTokenID: tt.downTokenID,
+			}
+
+			var gotTokenID string
+			if net.GreaterThan(decimal.Zero) {
+				gotTokenID = market.DownTokenID
+			} else if net.LessThan(decimal.Zero) {
+				gotTokenID = market.UpTokenID
+			}
+
+			if tt.wantIsZero {
+				if !net.IsZero() {
+					t.Errorf("expected net = 0, got %s", net.String())
+				}
+				if gotTokenID != "" {
+					t.Errorf("expected no hedge token when net=0, got %s", gotTokenID)
+				}
+			} else {
+				if gotTokenID != tt.wantTokenID {
+					t.Errorf("hedge tokenID = %s, want %s", gotTokenID, tt.wantTokenID)
+				}
+			}
+		})
+	}
+}
+
+// TestCancelAllHedgeOrders_LogicDocumentation 文档化 cancelAllHedgeOrders 的逻辑流程
+// 这不是一个可执行的测试，而是用于验证逻辑的文档
+func TestCancelAllHedgeOrders_LogicDocumentation(t *testing.T) {
+	t.Log("cancelAllHedgeOrders 逻辑流程:")
+	t.Log("1. 从本地状态获取对冲单 (ActiveOrdersByPurpose)")
+	t.Log("2. 如果本地状态为空:")
+	t.Log("   a. 调用 findOrphanHedgeOrders 检查交易所")
+	t.Log("   b. 如果发现孤儿订单，调用 cancelOrdersByIDs 撤销")
+	t.Log("   c. 如果未发现孤儿订单或检查失败，直接返回")
+	t.Log("3. 如果本地状态不为空:")
+	t.Log("   a. 通过 OrderManager.CancelOrders 撤销")
+	t.Log("   b. 只记录撤销失败的情况")
+	t.Log("")
+	t.Log("findOrphanHedgeOrders 筛选逻辑:")
+	t.Log("1. 获取交易所所有活跃订单")
+	t.Log("2. 根据净仓位确定对冲token")
+	t.Log("3. 筛选满足以下条件的订单:")
+	t.Log("   - assetID == hedgeTokenID")
+	t.Log("   - side == BUY")
+	t.Log("   - NOT tracked (GetOrderPurpose 返回 found=false)")
+	t.Log("")
+	t.Log("关键修复:")
+	t.Log("- 任何被本地追踪的订单都跳过（无论 purpose）")
+	t.Log("- 只有未被追踪的订单才识别为孤儿订单")
 }

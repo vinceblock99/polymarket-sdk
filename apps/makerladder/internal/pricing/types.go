@@ -84,8 +84,69 @@ type MixedPriceInput struct {
 }
 
 // ============================================================================
-// 验证方法
+// 工厂函数
 // ============================================================================
+
+// NewProgressConfig 创建并验证 ProgressConfig
+//
+// 参数:
+//   - weights: Progress 回归权重配置
+//   - timeoutThreshold: 超时阈值（如 3 分钟）
+//   - timeoutMaxOvertime: 最大超时（如 5 分钟）
+//   - deviationThreshold: 偏离阈值（如 0.15，即 15%）
+//   - deviationMaxDeviation: 最大偏离（如 0.50，即 50%）
+func NewProgressConfig(
+	weights ProgressWeights,
+	timeoutThreshold, timeoutMaxOvertime time.Duration,
+	deviationThreshold, deviationMaxDeviation float64,
+) (ProgressConfig, error) {
+	cfg := ProgressConfig{
+		Weights: weights,
+		TimeoutFactor: TimeoutFactorConfig{
+			Threshold:   timeoutThreshold,
+			MaxOvertime: timeoutMaxOvertime,
+		},
+		DeviationFactor: DeviationFactorConfig{
+			Threshold:    deviationThreshold,
+			MaxDeviation: deviationMaxDeviation,
+		},
+	}
+
+	// 验证配置
+	if err := cfg.Validate(); err != nil {
+		return ProgressConfig{}, err
+	}
+
+	return cfg, nil
+}
+
+// NewProgressConfigFromStrings 从字符串格式的超时配置创建 ProgressConfig
+func NewProgressConfigFromStrings(
+	timeWeight, exposureWeight, timeoutWeight, deviationWeight float64,
+	timeoutThresholdStr, timeoutMaxOvertimeStr string,
+	deviationThreshold, deviationMaxDeviation float64,
+) (ProgressConfig, error) {
+	// 解析超时阈值
+	threshold, err := time.ParseDuration(timeoutThresholdStr)
+	if err != nil {
+		return ProgressConfig{}, fmt.Errorf("parse timeout threshold failed: %w", err)
+	}
+
+	// 解析最大超时
+	maxOvertime, err := time.ParseDuration(timeoutMaxOvertimeStr)
+	if err != nil {
+		return ProgressConfig{}, fmt.Errorf("parse timeout max_overtime failed: %w", err)
+	}
+
+	// 构建 weights 并调用基础构造函数
+	weights := ProgressWeights{
+		Time:      timeWeight,
+		Exposure:  exposureWeight,
+		Timeout:   timeoutWeight,
+		Deviation: deviationWeight,
+	}
+	return NewProgressConfig(weights, threshold, maxOvertime, deviationThreshold, deviationMaxDeviation)
+}
 
 // Validate 验证 ProgressConfig 配置是否合法
 func (c *ProgressConfig) Validate() error {
