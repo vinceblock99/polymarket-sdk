@@ -26,22 +26,22 @@ market:
 
 grid:
   # 网格档位 (价格降序, 数量升序)
-  # 总成本: 1.2 + 1.8 + 2.75 + 4.0 = 9.75 USDC
-  # 总数量: 5 + 7 + 11 + 17 = 40 shares (减少敞口)
+  # 总成本: 1.75 + 3.0 + 2.5 + 3.0 = 10.25 USDC
+  # 总数量: 5 + 10 + 10 + 15 = 40 shares (减少敞口)
   ladder_levels:
+    - price: 0.35
+      size: 5      # 成本: 1.75 USDC
     - price: 0.30
-      size: 5      # 成本: 1.50 USDC
-    - price: 0.26
-      size: 7      # 成本: 1.82 USDC
-    - price: 0.22
-      size: 11     # 成本: 2.42 USDC
-    - price: 0.18
-      size: 17     # 成本: 3.06 USDC (最低档提高到 0.18)
+      size: 10     # 成本: 3.00 USDC
+    - price: 0.25
+      size: 10     # 成本: 2.50 USDC
+    - price: 0.20
+      size: 15     # 成本: 3.00 USDC (最低档提高到 0.20)
   # 开盘窗口：5分钟内允许铺单和补铺，超时撤销未成交Grid单
   grid_window_duration: "5m"
   # 初始价差: 更大的价差更保守
-  # UP@0.30 + DOWN@0.30 = 0.60 < 1 - 0.40 = 0.60 ✓
-  initial_spread: 0.40
+  # UP@0.35 + DOWN@0.35 = 0.7 <= 1 - 0.30 = 0.70 ✓
+  initial_spread: 0.30
 
 hedge:
   # 最大总成本: 接近 1.0 以提高对冲成交率

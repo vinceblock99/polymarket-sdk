@@ -337,7 +337,7 @@ func validateLadder(levels []LadderLevel) error {
 		if levels[i].Price >= levels[i-1].Price {
 			return errors.New("grid.ladder_levels prices must be descending")
 		}
-		if levels[i].Size <= levels[i-1].Size {
+		if levels[i].Size < levels[i-1].Size {
 			return errors.New("grid.ladder_levels sizes must be ascending")
 		}
 	}

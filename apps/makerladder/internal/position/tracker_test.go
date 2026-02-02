@@ -205,49 +205,86 @@ func TestGetNetPosition(t *testing.T) {
 }
 
 // TestSyncFromBalances tests balance synchronization
-func TestSyncFromBalances_PreservesAverage(t *testing.T) {
+func TestSyncFromBalances_OnlyUpdatesMined(t *testing.T) {
 	tracker := NewTracker()
 
-	// Build position with known average
+	// Build MATCHED position with known average
 	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.25))
-	originalAvg := tracker.UpAvg()
+	tracker.ApplyTrade("DOWN", "BUY", decimal.NewFromInt(5), decimal.NewFromFloat(0.75))
+	originalUpAvg := tracker.UpAvg()
+	originalDownAvg := tracker.DownAvg()
 
-	// Sync with larger balance (simulating external buy)
-	tracker.SyncFromBalances(decimal.NewFromInt(15), decimal.Zero)
+	// Sync with chain balance (simulating only partial MINED)
+	tracker.SyncFromBalances(decimal.NewFromInt(7), decimal.NewFromInt(3))
 
-	assert.True(t, tracker.UpSize().Equal(decimal.NewFromInt(15)))
-	assert.True(t, tracker.UpAvg().Equal(originalAvg),
-		"average should be preserved on sync")
+	// MATCHED 仓位和均价应该保持不变
+	assert.True(t, tracker.UpSize().Equal(decimal.NewFromInt(10)),
+		"MATCHED UP size should not change")
+	assert.True(t, tracker.DownSize().Equal(decimal.NewFromInt(5)),
+		"MATCHED DOWN size should not change")
+	assert.True(t, tracker.UpAvg().Equal(originalUpAvg),
+		"UP average should be preserved")
+	assert.True(t, tracker.DownAvg().Equal(originalDownAvg),
+		"DOWN average should be preserved")
+
+	// MINED 仓位应该更新为链上余额
+	assert.True(t, tracker.MinedUpSize().Equal(decimal.NewFromInt(7)),
+		"MINED UP size should update to chain balance")
+	assert.True(t, tracker.MinedDownSize().Equal(decimal.NewFromInt(3)),
+		"MINED DOWN size should update to chain balance")
 }
 
-// TestSyncFromBalances_ResetsOnZero tests that zero balance resets average
-func TestSyncFromBalances_ResetsOnZero(t *testing.T) {
+// TestSyncFromBalances_ZeroBalance tests syncing with zero balance
+func TestSyncFromBalances_ZeroBalance(t *testing.T) {
 	tracker := NewTracker()
 
+	// Build position
 	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.25))
+	tracker.ApplyMinedTrade("UP", "BUY", decimal.NewFromInt(10))
 	assert.False(t, tracker.UpAvg().IsZero())
 
+	// Sync with zero balance
 	tracker.SyncFromBalances(decimal.Zero, decimal.Zero)
 
-	assert.True(t, tracker.UpSize().IsZero())
-	assert.True(t, tracker.UpAvg().IsZero())
+	// MATCHED 仓位和均价应该保持不变
+	assert.True(t, tracker.UpSize().Equal(decimal.NewFromInt(10)),
+		"MATCHED size should not change")
+	assert.True(t, tracker.UpAvg().Equal(decimal.NewFromFloat(0.25)),
+		"average should be preserved")
+
+	// MINED 仓位应该为 0
+	assert.True(t, tracker.MinedUpSize().IsZero(),
+		"MINED size should be zero")
+	assert.True(t, tracker.MinedDownSize().IsZero(),
+		"MINED size should be zero")
 }
 
-// TestSyncFromBalances_Tolerance tests that small differences are ignored
-func TestSyncFromBalances_Tolerance(t *testing.T) {
+// TestSyncFromBalances_NoTolerance tests that all values are synced immediately
+func TestSyncFromBalances_NoTolerance(t *testing.T) {
 	tracker := NewTracker()
 
 	tracker.ApplyTrade("UP", "BUY", decimal.NewFromInt(10), decimal.NewFromFloat(0.25))
+	tracker.ApplyMinedTrade("UP", "BUY", decimal.NewFromInt(10))
 
-	// Difference of 1 is within tolerance (syncTolerance = 1), so it's ignored
+	// 链上余额即使只差 1 也会立即同步到 MINED
 	tracker.SyncFromBalances(decimal.NewFromInt(11), decimal.Zero)
 
-	// Size should NOT update because abs(diff) <= tolerance
+	// MATCHED 仓位不变
+	assert.True(t, tracker.UpSize().Equal(decimal.NewFromInt(10)),
+		"MATCHED size should not change")
+
+	// MINED 仓位立即更新（无容差）
+	assert.True(t, tracker.MinedUpSize().Equal(decimal.NewFromInt(11)),
+		"MINED size should update immediately")
+
+	// 再次同步，差异为 2
+	tracker.SyncFromBalances(decimal.NewFromInt(12), decimal.Zero)
+
+	// MATCHED 仓位仍然不变
 	assert.True(t, tracker.UpSize().Equal(decimal.NewFromInt(10)))
 
-	// Difference of 2 should be applied
-	tracker.SyncFromBalances(decimal.NewFromInt(12), decimal.Zero)
-	assert.True(t, tracker.UpSize().Equal(decimal.NewFromInt(12)))
+	// MINED 仓位更新
+	assert.True(t, tracker.MinedUpSize().Equal(decimal.NewFromInt(12)))
 }
 
 // TestReduceBoth tests merge operation reducing both sides
