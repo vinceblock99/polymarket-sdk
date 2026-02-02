@@ -197,8 +197,8 @@ func (e *Engine) Start(ctx context.Context) error {
 	// 初始化生命周期管理器
 	e.lifecycleMgr = lifecycle.NewManager(&e.cfg.Strategy.Lifecycle, &e.cfg.Strategy.Market, e.sdk, e.position)
 
-	// 如果启用自动轮转且设置了 base_slug，查找当前市场
-	if e.lifecycleMgr.IsAutoRotateEnabled() && e.cfg.Strategy.Market.BaseSlug != "" {
+	// 如果启用自动轮转且设置了 slug_prefix，查找当前市场
+	if e.lifecycleMgr.IsAutoRotateEnabled() && e.cfg.Strategy.Market.SlugPrefix != "" {
 		if info, err := e.lifecycleMgr.FindCurrentMarket(e.ctx); err != nil {
 			logger.Warn("[engine] failed to find current market, using config values", "error", err)
 		} else {

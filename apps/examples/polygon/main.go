@@ -5,14 +5,13 @@ import (
 	"fmt"
 	"log"
 	"math/big"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/polymarket/go-sdk/internal/market"
 	"github.com/polymarket/go-sdk/internal/polygon"
 	"github.com/polymarket/go-sdk/internal/trading"
+	"github.com/polymarket/go-sdk/pkg/slug"
 	"github.com/shopspring/decimal"
 
 	polymarket "github.com/polymarket/go-sdk"
@@ -21,7 +20,7 @@ import (
 
 const (
 	// Bitcoin Up or Down 15m 配置
-	BaseSlug    = "btc-updown-15m-1769014800"
+	SlugPrefix  = "btc-updown-15m-"
 	StepSeconds = int64(900) // 15 分钟 = 900 秒
 )
 
@@ -108,12 +107,16 @@ func main() {
 	}
 	fmt.Println("\n✓ 将使用 Proxy Wallet 下单")
 
-	// 5. 使用 BaseSlug 获取当前 Bitcoin Up or Down 15m 市场
+	// 5. 使用 SlugPrefix 计算并获取当前 Bitcoin Up or Down 15m 市场
 	fmt.Println("\n=== 获取当前 Bitcoin Up or Down 15m 市场 ===")
-	fmt.Printf("Base Slug: %s\n", BaseSlug)
+	fmt.Printf("Slug Prefix: %s\n", SlugPrefix)
 	fmt.Printf("当前时间: %s\n", time.Now().Format(time.RFC3339))
 
-	selectedMarket, err := findCurrentMarketBySlug(ctx, sdk, BaseSlug, StepSeconds, time.Now())
+	// 使用 slug 包计算当前市场 slug
+	currentSlug := slug.CalculateCurrentSlug(SlugPrefix, StepSeconds)
+	fmt.Printf("计算出的 Slug: %s\n", currentSlug)
+
+	selectedMarket, err := sdk.Markets.GetMarketBySlug(ctx, currentSlug)
 	if err != nil {
 		log.Fatalf("获取当前市场失败: %v", err)
 	}
@@ -442,84 +445,6 @@ func formatDecimal(d decimal.Decimal) string {
 		return d.String()
 	}
 	return "+" + d.String()
-}
-
-// findCurrentMarketBySlug 根据 BaseSlug 和当前时间找到当前活跃的市场
-func findCurrentMarketBySlug(ctx context.Context, sdk *polymarket.SDK, baseSlug string, stepSeconds int64, now time.Time) (*market.Market, error) {
-	base, err := sdk.Markets.GetMarketBySlug(ctx, baseSlug)
-	if err != nil {
-		return nil, fmt.Errorf("base slug not found: %w", err)
-	}
-	baseEnd, err := base.GetEndTime()
-	if err != nil {
-		return nil, fmt.Errorf("base end date invalid: %w", err)
-	}
-
-	baseEpoch, prefix, err := parseSlugEpoch(baseSlug)
-	if err != nil {
-		return nil, err
-	}
-
-	// 估算当前所在的 15m 段
-	estimate := int64(0)
-	if stepSeconds > 0 {
-		estimate = (now.Unix() - baseEnd.Unix()) / stepSeconds
-	}
-
-	// 在估算附近做小范围探测，避免时间偏差
-	offsets := []int64{estimate - 1, estimate, estimate + 1, estimate + 2}
-	for _, off := range offsets {
-		slug := fmt.Sprintf("%s%d", prefix, baseEpoch+(off*stepSeconds))
-		m, err := sdk.Markets.GetMarketBySlug(ctx, slug)
-		if err != nil {
-			continue
-		}
-		start, end := getMarketWindow(m)
-		if !start.IsZero() && !end.IsZero() && !now.Before(start) && now.Before(end) {
-			fmt.Printf("✓ 找到当前市场: %s\n", slug)
-			return m, nil
-		}
-	}
-
-	return nil, fmt.Errorf("current market not found for base slug %s", baseSlug)
-}
-
-// parseSlugEpoch 解析 slug，提取时间戳和前缀
-func parseSlugEpoch(slug string) (int64, string, error) {
-	if slug == "" {
-		return 0, "", fmt.Errorf("slug is empty")
-	}
-	idx := strings.LastIndex(slug, "-")
-	if idx <= 0 || idx == len(slug)-1 {
-		return 0, "", fmt.Errorf("invalid slug: %s", slug)
-	}
-	prefix := slug[:idx+1]
-	suffix := slug[idx+1:]
-	epoch, err := strconv.ParseInt(suffix, 10, 64)
-	if err != nil {
-		return 0, "", fmt.Errorf("invalid slug suffix: %s", slug)
-	}
-	return epoch, prefix, nil
-}
-
-// getMarketWindow 获取市场的开盘和收盘时间
-func getMarketWindow(m *market.Market) (time.Time, time.Time) {
-	endDate, _ := m.GetEndTime()
-	var startDate time.Time
-	if m.EventStartTime != "" {
-		if t, err := m.GetEventStartTime(); err == nil {
-			startDate = t
-		}
-	}
-	if startDate.IsZero() {
-		if t, err := m.GetStartTime(); err == nil {
-			startDate = t
-		}
-	}
-	if startDate.IsZero() && !endDate.IsZero() {
-		startDate = endDate.Add(-15 * time.Minute)
-	}
-	return startDate, endDate
 }
 
 // waitForOrderFill 等待订单成交，返回订单状态

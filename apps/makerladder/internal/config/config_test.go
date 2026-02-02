@@ -127,7 +127,7 @@ func TestAccountConfig_ToBuilderConfig(t *testing.T) {
 func createValidStrategy() StrategyConfig {
 	return StrategyConfig{
 		Market: MarketConfig{
-			BaseSlug:    "btc-updown-15m-1768747500",
+			SlugPrefix:  "btc-updown-15m-",
 			StepSeconds: 900,
 		},
 		Grid: GridConfig{
@@ -185,9 +185,9 @@ func TestStrategyConfig_Validate_Market(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name:    "missing base_slug",
-			modify:  func(s *StrategyConfig) { s.Market.BaseSlug = "" },
-			wantErr: "market.base_slug is required",
+			name:    "missing slug_prefix",
+			modify:  func(s *StrategyConfig) { s.Market.SlugPrefix = "" },
+			wantErr: "market.slug_prefix is required",
 		},
 		{
 			name:    "invalid step_seconds",
@@ -479,7 +479,7 @@ func TestConfig_Validate_StrategyError(t *testing.T) {
 			SignatureType: 0,
 		},
 		Strategy: StrategyConfig{
-			Market: MarketConfig{BaseSlug: ""},
+			Market: MarketConfig{SlugPrefix: ""},
 		},
 	}
 

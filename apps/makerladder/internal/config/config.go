@@ -142,8 +142,8 @@ func (a *AccountConfig) Validate() error {
 // Validate 验证策略配置
 func (s *StrategyConfig) Validate() error {
 	// 市场配置验证
-	if strings.TrimSpace(s.Market.BaseSlug) == "" {
-		return errors.New("market.base_slug is required")
+	if strings.TrimSpace(s.Market.SlugPrefix) == "" {
+		return errors.New("market.slug_prefix is required")
 	}
 	if s.Market.StepSeconds <= 0 {
 		s.Market.StepSeconds = 900

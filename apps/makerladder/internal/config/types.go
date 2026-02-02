@@ -109,8 +109,8 @@ type StrategyConfig struct {
 
 // MarketConfig 市场标识配置
 type MarketConfig struct {
-	// BaseSlug 基准市场 slug (例: "btc-updown-15m-1768747500")
-	BaseSlug string `yaml:"base_slug,omitempty"`
+	// SlugPrefix 市场 slug 前缀 (例: "btc-updown-15m-")
+	SlugPrefix string `yaml:"slug_prefix"`
 
 	// StepSeconds 市场轮换间隔 (秒)，默认 900 (15分钟)
 	StepSeconds int64 `yaml:"step_seconds,omitempty"`

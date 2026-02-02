@@ -11,6 +11,7 @@ import (
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/position"
 	"github.com/polymarket/go-sdk/internal/market"
 	"github.com/polymarket/go-sdk/internal/trading"
+	"github.com/polymarket/go-sdk/pkg/slug"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,7 +27,7 @@ func TestNewManager_Basic(t *testing.T) {
 		AutoRotate: true,
 	}
 	marketCfg := &config.MarketConfig{
-		BaseSlug:    "btc-updown-15m-1768747500",
+		SlugPrefix:  "btc-updown-15m-",
 		StepSeconds: 900,
 	}
 	pos := position.NewTracker()
@@ -34,7 +35,7 @@ func TestNewManager_Basic(t *testing.T) {
 	manager := NewManager(cfg, marketCfg, nil, pos)
 
 	require.NotNil(t, manager)
-	assert.Equal(t, "btc-updown-15m-1768747500", manager.currentSlug)
+	assert.Equal(t, "", manager.currentSlug) // 初始状态为空，需调用 FindCurrentMarket 填充
 	assert.Nil(t, manager.currentMarket)
 	assert.Nil(t, manager.nextMarket)
 	assert.NotNil(t, manager.position)
@@ -42,7 +43,7 @@ func TestNewManager_Basic(t *testing.T) {
 
 // TestNewManager_NilConfig tests manager with nil lifecycle config
 func TestNewManager_NilConfig(t *testing.T) {
-	marketCfg := &config.MarketConfig{BaseSlug: "test-slug"}
+	marketCfg := &config.MarketConfig{SlugPrefix: "test-slug"}
 	manager := NewManager(nil, marketCfg, nil, position.NewTracker())
 
 	require.NotNil(t, manager)
@@ -80,7 +81,7 @@ func TestManager_IsAutoRotateEnabled(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			marketCfg := &config.MarketConfig{BaseSlug: "test"}
+			marketCfg := &config.MarketConfig{SlugPrefix: "test"}
 			manager := NewManager(tt.cfg, marketCfg, nil, position.NewTracker())
 
 			assert.Equal(t, tt.expected, manager.IsAutoRotateEnabled())
@@ -95,7 +96,7 @@ func TestManager_IsAutoRotateEnabled(t *testing.T) {
 // TestManager_GetCurrentMarket tests getting current market
 func TestManager_GetCurrentMarket(t *testing.T) {
 	cfg := &config.LifecycleConfig{}
-	marketCfg := &config.MarketConfig{BaseSlug: "test"}
+	marketCfg := &config.MarketConfig{SlugPrefix: "test"}
 	manager := NewManager(cfg, marketCfg, nil, position.NewTracker())
 
 	// Initially nil
@@ -113,10 +114,11 @@ func TestManager_GetCurrentMarket(t *testing.T) {
 
 // TestManager_GetCurrentSlug tests getting current slug
 func TestManager_GetCurrentSlug(t *testing.T) {
-	marketCfg := &config.MarketConfig{BaseSlug: "btc-updown-15m-1768747500"}
+	marketCfg := &config.MarketConfig{SlugPrefix: "btc-updown-15m-"}
 	manager := NewManager(nil, marketCfg, nil, position.NewTracker())
 
-	assert.Equal(t, "btc-updown-15m-1768747500", manager.GetCurrentSlug())
+	// 初始状态 currentSlug 为空
+	assert.Equal(t, "", manager.GetCurrentSlug())
 
 	// Update slug
 	manager.mu.Lock()
@@ -128,7 +130,7 @@ func TestManager_GetCurrentSlug(t *testing.T) {
 
 // TestManager_GetNextMarket tests getting next market
 func TestManager_GetNextMarket(t *testing.T) {
-	manager := NewManager(nil, &config.MarketConfig{BaseSlug: "test"}, nil, position.NewTracker())
+	manager := NewManager(nil, &config.MarketConfig{SlugPrefix: "test"}, nil, position.NewTracker())
 
 	// Initially nil
 	assert.Nil(t, manager.GetNextMarket())
@@ -151,7 +153,7 @@ func TestManager_GetNextMarket(t *testing.T) {
 // TestManager_SwitchToNextMarket_NoNextMarket tests switching without prepared next market
 func TestManager_SwitchToNextMarket_NoNextMarket(t *testing.T) {
 	cfg := &config.LifecycleConfig{}
-	marketCfg := &config.MarketConfig{BaseSlug: "test"}
+	marketCfg := &config.MarketConfig{SlugPrefix: "test"}
 	manager := NewManager(cfg, marketCfg, nil, position.NewTracker())
 
 	_, err := manager.SwitchToNextMarket()
@@ -165,7 +167,7 @@ func TestManager_SwitchToNextMarket_Success(t *testing.T) {
 	pos := position.NewTracker()
 	pos.ApplyTrade("UP", "BUY", 10, decimal.NewFromFloat(0.30))
 
-	manager := NewManager(nil, &config.MarketConfig{BaseSlug: "test"}, nil, pos)
+	manager := NewManager(nil, &config.MarketConfig{SlugPrefix: "test"}, nil, pos)
 
 	// Set current market
 	currentMarket := &market.Market{
@@ -211,7 +213,7 @@ func TestManager_SwitchToNextMarket_Success(t *testing.T) {
 
 // TestManager_SwitchToNextMarket_NoPreviousMarket tests switch without previous market
 func TestManager_SwitchToNextMarket_NoPreviousMarket(t *testing.T) {
-	manager := NewManager(nil, &config.MarketConfig{BaseSlug: "test"}, nil, position.NewTracker())
+	manager := NewManager(nil, &config.MarketConfig{SlugPrefix: "test"}, nil, position.NewTracker())
 
 	// Only set next market (no current market)
 	nextMarket := &market.Market{
@@ -238,7 +240,7 @@ func TestManager_SwitchToNextMarket_NoPreviousMarket(t *testing.T) {
 
 // TestManager_HandleMarketEnd_NilCallbacks tests nil callback handling
 func TestManager_HandleMarketEnd_NilCallbacks(t *testing.T) {
-	manager := NewManager(nil, &config.MarketConfig{BaseSlug: "test"}, nil, position.NewTracker())
+	manager := NewManager(nil, &config.MarketConfig{SlugPrefix: "test"}, nil, position.NewTracker())
 
 	err := manager.HandleMarketEnd(context.Background(), nil, nil)
 
@@ -247,7 +249,7 @@ func TestManager_HandleMarketEnd_NilCallbacks(t *testing.T) {
 
 // TestManager_HandleMarketEnd_WithCallbacks tests with actual callbacks
 func TestManager_HandleMarketEnd_WithCallbacks(t *testing.T) {
-	manager := NewManager(nil, &config.MarketConfig{BaseSlug: "test"}, nil, position.NewTracker())
+	manager := NewManager(nil, &config.MarketConfig{SlugPrefix: "test"}, nil, position.NewTracker())
 
 	cancelCalled := false
 	flushCalled := false
@@ -273,7 +275,7 @@ func TestManager_HandleMarketEnd_WithCallbacks(t *testing.T) {
 
 // TestManager_HandleMarketEnd_CancelError tests cancel error handling
 func TestManager_HandleMarketEnd_CancelError(t *testing.T) {
-	manager := NewManager(nil, &config.MarketConfig{BaseSlug: "test"}, nil, position.NewTracker())
+	manager := NewManager(nil, &config.MarketConfig{SlugPrefix: "test"}, nil, position.NewTracker())
 
 	cancelOrders := func(ctx context.Context) (*trading.CancelResponse, error) {
 		return nil, fmt.Errorf("cancel failed")
@@ -286,7 +288,7 @@ func TestManager_HandleMarketEnd_CancelError(t *testing.T) {
 }
 
 // ============================================================================
-// parseSlugEpoch 测试
+// slug.ParseSlugEpoch 测试
 // ============================================================================
 
 // TestParseSlugEpoch tests slug parsing
@@ -354,7 +356,7 @@ func TestParseSlugEpoch(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			epoch, prefix, err := parseSlugEpoch(tt.slug)
+			epoch, prefix, err := slug.ParseSlugEpoch(tt.slug)
 
 			if tt.wantErr {
 				assert.Error(t, err)
@@ -375,7 +377,7 @@ func TestParseSlugEpoch_GenerateNextSlug(t *testing.T) {
 	currentSlug := "btc-updown-15m-1768747500"
 	stepSeconds := int64(900) // 15 minutes
 
-	epoch, prefix, err := parseSlugEpoch(currentSlug)
+	epoch, prefix, err := slug.ParseSlugEpoch(currentSlug)
 	require.NoError(t, err)
 
 	// Generate next slug using fmt.Sprintf like the actual implementation
@@ -439,7 +441,7 @@ func TestGetMarketWindow_NoEndDate(t *testing.T) {
 // TestManager_ConcurrentAccess tests thread safety
 func TestManager_ConcurrentAccess(t *testing.T) {
 	cfg := &config.LifecycleConfig{}
-	marketCfg := &config.MarketConfig{BaseSlug: "test"}
+	marketCfg := &config.MarketConfig{SlugPrefix: "test"}
 	manager := NewManager(cfg, marketCfg, nil, position.NewTracker())
 
 	var wg sync.WaitGroup
@@ -479,7 +481,7 @@ func TestManager_ConcurrentAccess(t *testing.T) {
 
 // TestManager_ConcurrentSwitchAndRead tests concurrent switch and read
 func TestManager_ConcurrentSwitchAndRead(t *testing.T) {
-	manager := NewManager(nil, &config.MarketConfig{BaseSlug: "test"}, nil, position.NewTracker())
+	manager := NewManager(nil, &config.MarketConfig{SlugPrefix: "test"}, nil, position.NewTracker())
 
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -507,4 +509,141 @@ func TestManager_ConcurrentSwitchAndRead(t *testing.T) {
 	wg.Wait()
 
 	assert.NotNil(t, manager)
+}
+
+// ============================================================================
+// Slug 计算函数测试
+// ============================================================================
+
+func TestCalculateSlugForTime(t *testing.T) {
+	tests := []struct {
+		name        string
+		prefix      string
+		unixTime    int64
+		stepSeconds int64
+		wantSlug    string
+	}{
+		{
+			name:        "整点时间",
+			prefix:      "btc-updown-15m-",
+			unixTime:    1705491000, // 已对齐到 900 秒边界
+			stepSeconds: 900,
+			wantSlug:    "btc-updown-15m-1705491000",
+		},
+		{
+			name:        "非整点时间（向下取整）",
+			prefix:      "btc-updown-15m-",
+			unixTime:    1705490625, // 2024-01-17 10:03:45
+			stepSeconds: 900,
+			wantSlug:    "btc-updown-15m-1705490100", // 向下取整
+		},
+		{
+			name:        "接近下一个周期",
+			prefix:      "btc-updown-15m-",
+			unixTime:    1705491899, // 接近下一个周期
+			stepSeconds: 900,
+			wantSlug:    "btc-updown-15m-1705491000", // 仍在当前周期
+		},
+		{
+			name:        "刚好下一个周期",
+			prefix:      "btc-updown-15m-",
+			unixTime:    1705491900, // 刚好到下一个周期
+			stepSeconds: 900,
+			wantSlug:    "btc-updown-15m-1705491900",
+		},
+		{
+			name:        "自定义前缀",
+			prefix:      "eth-price-5m-",
+			unixTime:    1705490400,
+			stepSeconds: 300, // 5分钟
+			wantSlug:    "eth-price-5m-1705490400",
+		},
+		{
+			name:        "默认 stepSeconds",
+			prefix:      "btc-updown-15m-",
+			unixTime:    1705491000,
+			stepSeconds: 0, // 使用默认值 900
+			wantSlug:    "btc-updown-15m-1705491000",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := slug.CalculateSlugForTime(tt.prefix, tt.unixTime, tt.stepSeconds)
+			assert.Equal(t, tt.wantSlug, got)
+		})
+	}
+}
+
+func TestCalculateCurrentSlug(t *testing.T) {
+	prefix := "btc-updown-15m-"
+	stepSeconds := int64(900)
+
+	result := slug.CalculateCurrentSlug(prefix, stepSeconds)
+
+	// 验证格式正确
+	assert.Contains(t, result, prefix)
+
+	// 验证时间戳可解析
+	_, extractedPrefix, err := slug.ParseSlugEpoch(result)
+	assert.NoError(t, err)
+	assert.Equal(t, prefix, extractedPrefix)
+}
+
+func TestCalculateNextSlug(t *testing.T) {
+	tests := []struct {
+		name        string
+		currentSlug string
+		stepSeconds int64
+		wantSlug    string
+		wantErr     bool
+	}{
+		{
+			name:        "正常情况",
+			currentSlug: "btc-updown-15m-1705490400",
+			stepSeconds: 900,
+			wantSlug:    "btc-updown-15m-1705491300",
+			wantErr:     false,
+		},
+		{
+			name:        "使用默认 stepSeconds",
+			currentSlug: "btc-updown-15m-1705490400",
+			stepSeconds: 0,
+			wantSlug:    "btc-updown-15m-1705491300",
+			wantErr:     false,
+		},
+		{
+			name:        "自定义前缀和间隔",
+			currentSlug: "eth-price-5m-1705490400",
+			stepSeconds: 300,
+			wantSlug:    "eth-price-5m-1705490700",
+			wantErr:     false,
+		},
+		{
+			name:        "无效 slug 格式",
+			currentSlug: "invalid-slug",
+			stepSeconds: 900,
+			wantSlug:    "",
+			wantErr:     true,
+		},
+		{
+			name:        "空 slug",
+			currentSlug: "",
+			stepSeconds: 900,
+			wantSlug:    "",
+			wantErr:     true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := slug.CalculateNextSlug(tt.currentSlug, tt.stepSeconds)
+			if tt.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+				assert.Equal(t, tt.wantSlug, got)
+			}
+		})
+	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
 	sdkconfig "github.com/polymarket/go-sdk/internal/config"
 	"github.com/polymarket/go-sdk/pkg/logger"
+	"github.com/polymarket/go-sdk/pkg/slug"
 	"github.com/shopspring/decimal"
 )
 
@@ -69,13 +70,21 @@ func (e *Engine) logProxyWalletBalance() {
 
 // resolveMarketInfo 解析市场信息
 func (e *Engine) resolveMarketInfo(ctx context.Context) (*types.MarketInfo, error) {
-	baseSlug := e.cfg.Strategy.Market.BaseSlug
-	if strings.TrimSpace(baseSlug) == "" {
-		return nil, fmt.Errorf("market.base_slug is required")
+	slugPrefix := e.cfg.Strategy.Market.SlugPrefix
+	if strings.TrimSpace(slugPrefix) == "" {
+		return nil, fmt.Errorf("market.slug_prefix is required")
 	}
+
+	// 计算当前市场 slug
+	stepSeconds := e.cfg.Strategy.Market.StepSeconds
+	if stepSeconds <= 0 {
+		stepSeconds = 900
+	}
+	currentSlug := slug.CalculateCurrentSlug(slugPrefix, stepSeconds)
+
 	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	mk, err := e.sdk.Markets.GetMarketBySlug(reqCtx, baseSlug)
+	mk, err := e.sdk.Markets.GetMarketBySlug(reqCtx, currentSlug)
 	if err != nil {
 		return nil, err
 	}
