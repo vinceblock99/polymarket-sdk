@@ -39,11 +39,16 @@ type RelayerClient struct {
 }
 
 const (
-	defaultGasLimit       = 10_000_000
-	relayerStateMined     = "STATE_MINED"
-	relayerStateConfirmed = "STATE_CONFIRMED"
-	relayerStateFailed    = "STATE_FAILED"
-	relayerStateInvalid   = "STATE_INVALID"
+	defaultGasLimit = 10_000_000
+
+	// Relayer transaction states
+	// See: https://docs.polymarket.com/developers/builders/relayer-client
+	relayerStateNew       = "STATE_NEW"       // Transaction received
+	relayerStateExecuted  = "STATE_EXECUTED"  // Transaction sent to chain
+	relayerStateMined     = "STATE_MINED"     // Transaction included in block
+	relayerStateConfirmed = "STATE_CONFIRMED" // Transaction finalized (success)
+	relayerStateFailed    = "STATE_FAILED"    // Transaction failed (terminal)
+	relayerStateInvalid   = "STATE_INVALID"   // Transaction rejected (terminal)
 )
 
 type relayPayload struct {
@@ -216,7 +221,7 @@ func (c *RelayerClient) executeGaslessTransaction(to common.Address, data []byte
 	}
 
 	// Poll relayer until mined/confirmed
-	finalTx, err := c.pollRelayerTransaction(relayResponse.TransactionID, 100, 2*time.Second)
+	finalTx, err := c.pollRelayerTransaction(relayResponse.TransactionID, 10, 2*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -703,12 +708,20 @@ func (c *RelayerClient) pollRelayerTransaction(transactionID string, maxPolls in
 		if err != nil {
 			return nil, err
 		}
-		if tx.State == relayerStateFailed || tx.State == relayerStateInvalid {
+
+		switch tx.State {
+		case relayerStateFailed, relayerStateInvalid:
+			// Terminal failure states
 			return tx, fmt.Errorf("relayer transaction failed: %s (state: %s, error: %s)", tx.TransactionID, tx.State, tx.ErrorMessage)
-		}
-		if tx.State == relayerStateMined || tx.State == relayerStateConfirmed {
+		case relayerStateMined, relayerStateConfirmed:
+			// Terminal success states
 			return tx, nil
+		case relayerStateNew, relayerStateExecuted:
+			// Intermediate states - continue polling
+		default:
+			// Unknown state - continue polling
 		}
+
 		time.Sleep(interval)
 	}
 	return nil, fmt.Errorf("relayer transaction timeout: %s", transactionID)

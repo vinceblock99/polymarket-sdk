@@ -251,8 +251,9 @@ func (ob *OrderBook) GetBestBid() *BestPrice {
 	}
 
 	return &BestPrice{
-		Price: ob.sortedBids[0].Price,
-		Size:  ob.sortedBids[0].Size,
+		Price:     ob.sortedBids[0].Price,
+		Size:      ob.sortedBids[0].Size,
+		Timestamp: ob.timestamp,
 	}
 }
 

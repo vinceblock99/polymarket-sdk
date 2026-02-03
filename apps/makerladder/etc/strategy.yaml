@@ -1,50 +1,89 @@
 # ===========================================
-# Strategy config (mock example)
+# Strategy config for 200 USDC (Conservative - Easy to Balance)
+# ===========================================
+#
+# 设计目标: 容易两腿配平，降低单边敞口风险
+#
+# 资金规划 (200 USDC):
+#   - 单轮单侧网格成本: ~10 USDC (5%)
+#   - 预留对冲资金: ~15 USDC (7.5%)
+#   - 流动资金: ~175 USDC (87.5%)
+#   - 单轮最大风险: ~25 USDC (12.5%)
+#
+# 关键改进:
+#   1. 减少网格单总量 (40 shares vs 73)
+#   2. max_total_cost 接近 1.0 (提高对冲成交率)
+#   3. 缩短开盘窗口 (减少单边累积)
+#   4. 最低档价格提高 (避免被大单吃掉)
+#   5. 使用多因子 Progress 模型动态调整对冲价格
+#
 # ===========================================
 
 market:
-  # 15m market base slug
-  base_slug: "btc-updown-15m-1769016600"
+  # 15m market base slug (需要替换为实际市场)
+  slug_prefix: "btc-updown-15m-"
   step_seconds: 900
 
 grid:
+  # 网格档位 (价格降序, 数量升序)
+  # 总成本: 1.75 + 3.0 + 2.5 + 3.0 = 10.25 USDC
+  # 总数量: 5 + 10 + 10 + 15 = 40 shares (减少敞口)
   ladder_levels:
-#    - price: 0.35
-#      size: 5
+    - price: 0.35
+      size: 5      # 成本: 1.75 USDC
     - price: 0.30
-      size: 5
+      size: 10     # 成本: 3.00 USDC
     - price: 0.25
-      size: 10
+      size: 10     # 成本: 2.50 USDC
     - price: 0.20
-      size: 15
-    - price: 0.15
-      size: 20
-    - price: 0.10
-      size: 25
-  open_window_duration: "5m"
+      size: 15     # 成本: 3.00 USDC (最低档提高到 0.20)
+  # 开盘窗口：5分钟内允许铺单和补铺，超时撤销未成交Grid单
+  grid_window_duration: "5m"
+  # 初始价差: 更大的价差更保守
+  # UP@0.35 + DOWN@0.35 = 0.7 <= 1 - 0.30 = 0.70 ✓
   initial_spread: 0.30
 
 hedge:
-  max_total_cost: 0.94
-  # linear=线性衰减 | exponential=指数衰减 (k=3)
-  hedge_price_decay: "linear"
-  hedge_retry_interval: "30s"
-  max_position_size: 50
+  # 最大总成本: 接近 1.0 以提高对冲成交率
+  # 即使入场价 0.18，对冲价最高可达 0.99-0.18=0.81
+  max_total_cost: 0.99
+  # 对冲重试间隔: 缩短以更快响应价格变化
+  hedge_retry_interval: "15s"
+  # 定价进度系数: 影响对冲价格随进度的变化幅度
+  # 值越小利润空间越大，建议 0.3-0.5
+  profit_ratio: 0.4
+  # Progress 回归模型权重
+  progress_weights:
+    time: 0.4       # 时间因子权重
+    exposure: 0.3   # 敞口因子权重
+    timeout: 0.4    # 超时因子权重
+    deviation: 0.5  # 偏离因子权重
+  # 超时因子配置
+  timeout_factor:
+    threshold: "3m"    # 超时阈值
+    max_overtime: "5m" # 最大超时
+  # 偏离因子配置
+  deviation_factor:
+    threshold: 0.15     # 偏离阈值
+    max_deviation: 0.50 # 最大偏离
 
 endgame:
+  # 收盘窗口: 最后 1 分钟进入收盘模式，无条件以市场价清仓
   close_window: "1m"
-  panic_sell_threshold: 0.08
 
 merge:
+  # Merge 阈值: 累积 15 shares 后触发 merge
+  # 更频繁 merge，快速回收资金用于对冲
   merge_threshold: 15
-  force_merge_before_close: "30s"
 
 lifecycle:
+  # 自动轮换到下一个市场
   auto_rotate: true
-  resolution_timeout: "10m"
-  redeem_retry: 3
 
 system:
+  # 轮询间隔
   poll_interval: "1s"
+  # 使用 gasless merge 节省 gas
   gasless_merge: true
+  # 日志级别
   log_level: "info"

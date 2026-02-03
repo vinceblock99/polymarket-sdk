@@ -19,6 +19,7 @@ polymarket-sdk/
 │   ├── trading/        # 交易模块 (CLOB API)
 │   └── websocket/      # WebSocket 模块 (订单簿/订单/成交)
 ├── pkg/                # 公共工具包
+│   ├── aws/            # AWS 服务集成 (Secrets Manager)
 │   ├── common/         # 公共常量与端点
 │   ├── errors/         # 错误定义
 │   ├── http/           # HTTP 客户端
@@ -26,8 +27,7 @@ polymarket-sdk/
 │   └── utils/          # 通用工具函数
 ├── apps/               # 应用程序
 │   ├── makerladder/    # MakerLadder 做市策略
-│   ├── examples/       # 使用示例代码
-│   └── confidential/   # 机密应用
+│   └── examples/       # 使用示例代码
 └── docs/               # 文档
 ```
 

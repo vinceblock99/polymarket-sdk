@@ -267,8 +267,9 @@ func (c *WSClient) readLoop() {
 			return
 		}
 
-		// 设置读取超时
-		conn.SetReadDeadline(time.Now().Add(time.Duration(c.config.PingInterval+c.config.PongTimeout) * time.Second))
+		// 不设置读取超时，依靠 heartbeatLoop 检测死连接
+		// 如果设置读取超时，当市场空闲（无交易）时会导致不必要的重连
+		conn.SetReadDeadline(time.Time{})
 
 		_, message, err := conn.ReadMessage()
 		if err != nil {
@@ -507,13 +508,15 @@ func (c *WSClient) Close() {
 		c.cancel()
 		close(c.closeChan)
 
-		// 2. 等待所有 goroutine 退出（确保不再处理消息）
-		c.stopLoops()
-
-		// 3. 关闭 WebSocket 连接
+		// 2. 先关闭 WebSocket 连接，使 readLoop 的 ReadMessage 立即返回
+		// 注意：必须在 stopLoops 之前关闭连接，否则 readLoop 会阻塞在 ReadMessage 上
+		// 导致 stopLoops 的 Wait() 无限等待（因为 ReadMessage 没有设置超时）
 		c.closeConnection()
 
-		// 4. 最后设置状态为 Closed（此时已不会再收到任何消息）
+		// 3. 等待所有 goroutine 退出
+		c.stopLoops()
+
+		// 4. 最后设置状态为 Closed
 		c.setState(StateClosed)
 	})
 }

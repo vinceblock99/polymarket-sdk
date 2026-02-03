@@ -13,66 +13,64 @@ apps/makerladder/
 └── internal/
     ├── config/                 # 配置加载与校验
     │   ├── config.go
-    │   └── types.go
-    ├── strategy/               # 核心策略引擎
-    │   ├── engine.go           # 主循环与状态机
-    │   ├── state.go            # 状态定义与转换
+    │   ├── types.go
+    │   └── config_test.go
+    ├── engine/                 # 核心引擎 (状态机、生命周期)
+    │   ├── engine.go           # 引擎定义、构造器、Start/Stop
+    │   ├── engine_state.go     # 状态机逻辑、状态转换
+    │   ├── engine_trade.go     # WebSocket 成交处理
+    │   ├── engine_internal.go  # 内部辅助方法
+    │   ├── state.go            # 状态枚举定义
+    │   ├── stats.go            # 统计输出
+    │   └── market_watcher.go   # 市场时间监控
+    ├── strategy/               # 交易策略
     │   ├── opening.go          # 开盘铺单
     │   ├── hedge.go            # 对冲管理
-    │   ├── endgame.go          # 收盘处理
-    │   ├── market_watcher.go   # 市场时间监控
-    │   └── stats.go            # 统计输出
+    │   └── endgame.go          # 收盘处理
     ├── order/                  # 订单管理
     │   ├── manager.go          # 订单跟踪与创建
     │   ├── ladder.go           # 网格/对冲订单生成
     │   └── types.go
     ├── position/               # 仓位跟踪
-    │   └── tracker.go          # 持仓与均价计算
+    │   └── tracker.go          # 持仓与均价计算 (MATCHED/MINED 双层)
+    ├── tracker/                # WebSocket 成交监听
+    │   ├── watcher.go          # 成交监听器
+    │   └── types.go
     ├── merge/                  # 合并操作
     │   └── manager.go          # 异步批量 merge
-    └── lifecycle/              # 市场轮换
-        └── manager.go          # 自动切换下一个15分钟市场
+    ├── lifecycle/              # 市场轮换
+    │   └── manager.go          # 自动切换下一个15分钟市场
+    └── types/                  # 公共类型
+        └── market.go
 ```
 
 ## 状态机
 
 ```
-                                ┌─────────────────────────────────────────────────┐
-                                │                                                 │
-                                v                                                 │
-┌──────────┐   market    ┌───────────┐  open_window   ┌─────────┐  close_window   │
-│          │   started   │           │   expired      │         │   approaching   │
-│   INIT   │ ──────────> │  OPENING  │ ─────────────> │ RUNNING │ ───────────┐    │
-│          │             │           │                │         │            │    │
-└──────────┘             └───────────┘                └─────────┘            │    │
-     │                        │                            │ ^               │    │
-     │ too late               │ net != 0         net != 0  │ │ net == 0      │    │
-     │ for opening            │ (立即对冲)                  v │               │    │
-     │                        │                       ┌─────────┐            │    │
-     │                        │                       │         │            │    │
-     v                        └─────────────────────> │ HEDGING │ ───────────┤    │
-┌──────────────────┐                                  │         │            │    │
-│                  │                                  └─────────┘            │    │
-│ WAITING_NEXT_MKT │────────────────────────────────────────────────────┐    │    │
-│                  │  market ended                                      │    │    │
-└──────────────────┘                                                    │    v    │
-     ^                                                              ┌─────────┐   │
-     │                                                              │         │   │
-     │                                                              │ ENDGAME │   │
-     │                                                              │         │   │
-     │                                                              └─────────┘   │
-     │                                                                   │        │
-     │  auto_rotate                    ┌───────────────┐  market_ended   │        │
-     │  enabled                        │               │ <───────────────┘        │
-     └──────────────────────────────── │ MARKET_SWITCH │ ─────────────────────────┘
-                                       │               │
-                                       └───────────────┘
-                                              │
-                                              │ auto_rotate disabled
-                                              v
-                                       ┌───────────┐
-                                       │  STOPPED  │
-                                       └───────────┘
+┌──────────┐   market    ┌───────────┐  grid_placed    ┌─────────┐  close_window
+│          │   started   │           │  (instant)      │         │   approaching
+│   INIT   │ ──────────> │  OPENING  │ ─────────────> │ RUNNING │ ────────┐
+│          │             │ (铺单后    │                │         │         │
+└──────────┘             │  立即转入) │                └─────────┘         │
+     │  ^                └───────────┘                                    │
+     │  │                                                                 │
+     │  │ switch                                                          v
+     │  │ completed            ┌───────────────┐  market_ended  ┌─────────┐
+     │  └───────────────────── │               │ <───────────── │         │
+     │                         │ MARKET_SWITCH │                │ ENDGAME │
+     │                         │               │                │         │
+     │  too late               └───────────────┘                └─────────┘
+     │  for opening                    ^                              ^
+     v                                 │ market ended                 │
+┌──────────────────┐                   │                              │
+│                  │ ──────────────────┘                              │
+│ WAITING_NEXT_MKT │                                                 │
+│                  │ (auto_rotate disabled) ──────────────────────────┘
+└──────────────────┘                                                 │
+                                                                     v
+                                                              ┌───────────┐
+        (任意非终止状态均可直接转入) ──────────────────────────> │  STOPPED  │
+                                                              └───────────┘
 ```
 
 ## 状态说明
@@ -80,9 +78,8 @@ apps/makerladder/
 | 状态 | 说明 | 执行操作 |
 |------|------|----------|
 | **INIT** | 等待市场开始 | 不下单，监控市场时间 |
-| **OPENING** | 开盘铺单阶段 | 赎回上一盘残余 token，在 UP/DOWN 双边铺设网格买单；**铺单成交产生净仓位时立即进入 HEDGING** |
-| **RUNNING** | 正常运行 | 监控成交、同步仓位、队列 merge（净仓=0） |
-| **HEDGING** | 对冲阶段 | 下对冲单减少净敞口（净仓≠0） |
+| **OPENING** | 开盘铺单（瞬时） | 铺设 UP/DOWN 双边网格买单后立即转入 RUNNING |
+| **RUNNING** | 正常运行 | 监控成交、同步仓位、队列 merge；gridWindow 内双侧完全成交后自动重新铺单；Grid 成交触发对冲检查；hedgeTicker 定时兜底对冲 |
 | **ENDGAME** | 收盘阶段 | 撤销所有订单，评估仓位盈亏 |
 | **WAITING_NEXT_MARKET** | 等待下一盘 | 启动太晚，跳过当前市场 |
 | **MARKET_SWITCH** | 市场切换 | 撤单、flush merge、赎回、切换市场 |
@@ -90,7 +87,7 @@ apps/makerladder/
 
 ## 对冲算法
 
-当净仓位 ≠ 0 时触发对冲：
+当 Grid 铺单成交导致净仓位 ≠ 0 时，立即触发对冲检查（hedgeTicker 定时兜底）：
 
 ### 1. 对冲方向
 - 净仓 > 0（多 UP）→ 买入 DOWN
@@ -127,20 +124,37 @@ price = base + aggressive * (1 - ratio)
 
 ## 配置说明
 
-### account.yaml
+### account.yaml (本地配置)
 ```yaml
 # 私钥（也可通过 POLYMARKET_PRIVATE_KEY 环境变量设置）
 private_key: "0x..."
 
-# 签名类型: eoa | polyproxy | polygnosissafe
-signature_type: "eoa"
+# 签名类型: 0=EOA, 1=Proxy, 2=Safe
+signature_type: 1
 
 # 可选：Builder 中继配置（用于 gasless 交易）
 builder:
-  address: ""
-  api_key: ""
-  secret: ""
-  passphrase: ""
+  address: "0x..."
+  api_key: "..."
+  secret: "..."
+  passphrase: "..."
+```
+
+### AWS Secret 格式 (当 account-source=aws)
+
+在 AWS Secrets Manager 中存储的账户配置 JSON 格式：
+
+```json
+{
+  "private_key": "0x...",
+  "signature_type": 1,
+  "builder": {
+    "address": "0x...",
+    "api_key": "...",
+    "secret": "...",
+    "passphrase": "..."
+  }
+}
 ```
 
 ### strategy.yaml
@@ -166,7 +180,7 @@ grid:
       size: 25
     - price: 0.10
       size: 30
-  open_window_duration: "5m"   # 开盘窗口时长
+  grid_window_duration: "5m"   # 开盘窗口时长
   initial_spread: 0.10         # 初始价差要求（UP + DOWN < 1 - spread）
 
 hedge:
@@ -177,19 +191,16 @@ hedge:
 
 endgame:
   close_window: "1m"           # 收盘前进入 ENDGAME 的时间
-  panic_sell_threshold: 0.05   # 恐慌抛售阈值
 
 merge:
   merge_threshold: 50          # 触发 merge 的最小数量
-  force_merge_before_close: "30s"  # 收盘前强制 merge
 
 lifecycle:
   auto_rotate: true            # 自动轮换到下一个市场
-  resolution_timeout: "10m"    # 等待市场结算超时
   redeem_retry: 3              # 赎回重试次数
 
 system:
-  poll_interval: "1s"          # 主循环轮询间隔
+  poll_interval: "1s"          # 市场时间轮询间隔
   gasless_merge: true          # 使用 gasless merge
   log_level: "info"            # 日志级别: debug | info | warn | error
 ```
@@ -209,6 +220,8 @@ mkdir -p etc
 ```
 
 ### 3. 运行
+
+#### 本地配置文件 (默认)
 ```bash
 # 使用默认配置路径
 ./makerladder
@@ -221,38 +234,56 @@ export POLYMARKET_PRIVATE_KEY="0x..."
 ./makerladder
 ```
 
+#### AWS Secrets Manager (推荐生产环境)
+```bash
+# 从 AWS Secrets Manager 加载账户配置
+./makerladder -aws-secret "polymarket/account" -strategy etc/strategy.yaml
+```
+
+### 命令行参数
+
+| 参数            | 默认值 | 说明 |
+|---------------|--------|------|
+| `-aws-secret` | - | AWS Secrets Manager 密钥名称 (source=aws) |
+| `-account`    | `etc/account.yaml` | 本地账户配置文件路径 (source=local) |
+| `-strategy`   | `etc/strategy.yaml` | 策略配置文件路径 |
+| `-logDir`     | `apps/makerladder/logs` | 日志目录 |
+
 ### 4. 信号处理
 - `SIGINT` (Ctrl+C): 优雅停止
 - `SIGTERM`: 优雅停止
 
 ## 核心流程
 
-### 开盘 (OPENING)
-1. 赎回上一盘残余 token（如果存在）
-2. 检查抵押品余额
-3. 生成 UP/DOWN 双边网格订单
-4. 校验价差安全性 (`UP + DOWN < 1 - spread`)
-5. 提交订单
+### 开盘 (OPENING → RUNNING)
+1. 检查抵押品余额
+2. 生成 UP/DOWN 双边网格订单
+3. 校验价差安全性 (`UP + DOWN < 1 - spread`)
+4. 提交订单
+5. 铺单完成后立即转入 RUNNING（无论成功或失败）
+6. **双侧完全成交后自动重新铺单**（由 RUNNING 状态在 gridWindow 时间窗口内执行）
 
 ### 运行 (RUNNING)
-1. 同步订单状态和成交
-2. 更新仓位（持仓数量、均价）
-3. 检测净仓位，触发对冲或队列 merge
+1. WebSocket 实时接收成交事件
+2. 更新仓位（MATCHED 用于对冲计算，MINED 用于 merge 计算）
+3. Grid 铺单成交时立即触发对冲检查，hedgeTicker 定时兜底
 4. 监控市场时间
 
-### 对冲 (HEDGING)
-1. 计算对冲方向和数量
-2. 根据时间进度计算对冲价格
-3. 撤销对向网格单
-4. 提交对冲订单
-5. 净仓位归零后返回 RUNNING
+### 对冲逻辑
+对冲不再是独立状态，而是在 Running 状态下由 Grid 成交事件驱动：
+1. Grid 铺单成交 → `handleFill()` 检测为 Grid 订单 → 立即调用 `checkAndHedge()`
+2. 计算对冲方向和数量 (hedgeSize = |net|)
+3. 根据时间进度计算对冲价格 (progress 越大价格越激进)
+4. 撤销旧对冲单 (如有)，下新对冲单
+5. **保留双侧网格单**：成交侧继续挂单，对冲侧防止价格下跌时吃不到低价铺单
+
+> 详细策略参见 [docs/order-strategy.md](docs/order-strategy.md)
 
 ### 收盘 (ENDGAME)
 1. 撤销所有订单
-2. 评估剩余仓位：
-   - 价格 < `panic_sell_threshold`: 恐慌抛售
-   - 价格 > 均价: 获利卖出
-   - 否则: 持有到期
+2. 处理剩余仓位：
+   - 净仓位 = 0: 平衡，无需处理
+   - 净仓位 ≠ 0: 无条件以买一价（Best Bid）作为 Taker 卖出
 
 ### 市场切换 (MARKET_SWITCH)
 1. 撤销所有订单
@@ -263,82 +294,73 @@ export POLYMARKET_PRIVATE_KEY="0x..."
 
 ## 交易时序流程
 
-### 成交同步与对冲触发
+### WebSocket 成交监听
+
+系统通过 WebSocket 实时接收成交事件，Grid 成交直接触发对冲：
 
 ```
-铺单成交 → syncTrades() → position.ApplyTrade() → checkStateTransition() → HEDGING → checkAndHedge() → 下对冲单
+WebSocket Trade Event → handleFill() → isGridFill? → checkAndHedge()
 ```
 
-#### syncTrades 流程
+#### 仓位双层设计
 
-> **TODO**: 当前每 1 秒轮询一次，后续优化为 WebSocket 订单簿推送
+| 仓位类型 | 更新时机 | 用途 | 延迟 |
+|---------|---------|------|------|
+| **MATCHED 仓位** | Trade MATCHED 事件 | Hedge 计算 (GetNetPosition) | 实时 |
+| **MINED 仓位** | Trade MINED 事件 | Merge 计算 (MergeableSize) | ~15 秒 |
+
+- MATCHED 表示订单撮合成功，但 token 尚未上链
+- MINED 表示交易已上链确认，token 可用于 merge 操作
+
+#### 成交处理流程
 
 ```
-1. 拉取最近成交记录 (limit=50)
-2. 从旧到新遍历，跳过已处理的 (lastSeenID)
-3. 解析并更新仓位 (position.ApplyTrade)
-4. 检查可合并数量，推入 merge 队列
-5. 有新成交时立即触发状态检查 (checkStateTransition)
-   - Opening 状态 + 净仓位 ≠ 0 → 立即转换到 Hedging
-   - 状态转换触发 onStateEnter(Hedging) → checkAndHedge()
+1. WebSocket 收到 MATCHED 事件
+2. 解析并更新 MATCHED 仓位 (position.ApplyTrade)
+3. 判断成交订单类型:
+   - Grid 铺单成交 → 立即调用 checkAndHedge() 检查对冲
+   - Hedge 对冲单成交 → 跳过（对冲正在生效，避免重复计算）
+4. 触发状态检查 (checkStateTransition)
+5. WebSocket 收到 MINED 事件
+6. 更新 MINED 仓位 (position.ApplyMinedTrade)
+7. 检查可合并数量，推入 merge 队列
 ```
 
 #### 对冲触发时机
-1. **成交触发**: 铺单成交后立即触发状态转换，进入 HEDGING 后自动执行对冲（延迟几乎为 0）
-2. **定时触发**: 每 `hedge_retry_interval` 检查一次
+1. **Grid 成交触发**: Grid 铺单成交后立即调用 `checkAndHedge()`
+2. **定时兜底触发**: 每 `hedge_retry_interval` 在 Running 状态下检查一次
+3. **无节流**: 每次触发都即时撤旧下新，确保对冲单反映最新净敞口
 
-#### 对冲节流
-- 已有对冲单且未到重试间隔时跳过
-- 避免频繁撤单/下单
-
-### 对冲订单生成
-
-```
-hedgeSize (净仓位) → 计算档位数 → 分配数量 → 生成价格梯度 → 订单列表
-```
-
-#### 约束条件
-- 最小下单量: 5 shares
-- 价格精度: 0.01 (向下取整)
-- 最多档位: 6 档
-
-#### 价格计算
-```
-maxPrice = max_total_cost - entryPrice  // 向下取整到 0.01
-
-// 价格区间随 progress 递增
-progress=0: [maxPrice*0.6, maxPrice*0.8]  // 保守
-progress=1: [maxPrice*0.9, maxPrice*1.0]  // 激进
-```
+#### 断连处理
+- WebSocket 断开后自动重连（指数退避）
+- 重连失败超过阈值后进入 STOPPED 状态
+- 断连时自动撤销所有订单
 
 ### 时序图
 
 ```mermaid
 sequenceDiagram
+    participant WS as WebSocket
     participant E as Engine
-    participant S as syncTrades
     participant P as Position
-    participant ST as StateMachine
     participant H as HedgeManager
     participant M as MergeQueue
 
-    loop 每 1 秒轮询
-        E->>S: syncTrades()
-        S->>S: 拉取成交记录
-        alt 有新成交
-            S->>P: ApplyTrade(outcome, side, size, price)
-            P-->>S: 更新仓位
-            S->>M: Push(mergeableSize)
-            S->>ST: checkStateTransition()
-            alt Opening + 净仓 ≠ 0
-                ST->>ST: 转换到 HEDGING
-                ST->>H: onStateEnter(HEDGING) → checkAndHedge()
-                H->>H: 计算对冲参数
-                H->>H: 撤销对向网格单
-                H->>H: 下对冲单
-            end
-        end
+    WS->>E: Trade MATCHED Event
+    E->>P: ApplyTrade(outcome, side, size, price)
+    P-->>E: 更新 MATCHED 仓位
+    alt Grid 铺单成交
+        E->>H: checkAndHedge()
+        H->>H: 计算对冲参数 (方向/价格/数量)
+        H->>H: 撤销旧对冲单 (如有)
+        H->>H: 下新对冲单 (保留双侧网格单)
     end
+    E->>E: checkStateTransition()
+
+    WS->>E: Trade MINED Event
+    E->>P: ApplyMinedTrade(outcome, side, size)
+    P-->>E: 更新 MINED 仓位
+    E->>M: QueueMerge(mergeableSize)
 ```
 
 ## 资金配置建议
@@ -358,12 +380,12 @@ sequenceDiagram
 
 ### 其他参数配置
 
-| 资金 | initial_spread | max_total_cost | max_position_size | merge_threshold | panic_sell_threshold |
-|------|----------------|----------------|-------------------|-----------------|----------------------|
-| 200u | 0.30 | 0.94 | 50 | 15 | 0.08 |
-| 500u | 0.30 | 0.95 | 120 | 35 | 0.06 |
-| 1000u | 0.30 | 0.96 | 250 | 80 | 0.05 |
-| 3000u | 0.30 | 0.97 | 750 | 200 | 0.05 |
+| 资金 | initial_spread | max_total_cost | max_position_size | merge_threshold |
+|------|----------------|----------------|-------------------|-----------------|
+| 200u | 0.30 | 0.94 | 50 | 15 |
+| 500u | 0.30 | 0.95 | 120 | 35 |
+| 1000u | 0.30 | 0.96 | 250 | 80 |
+| 3000u | 0.30 | 0.97 | 750 | 200 |
 
 ### 参数说明
 
@@ -374,12 +396,11 @@ sequenceDiagram
 | `max_total_cost` | 对冲最大成本，`持仓均价+对冲价 ≤ 此值` |
 | `max_position_size` | 单次对冲上限 |
 | `merge_threshold` | 触发合并的最小数量 |
-| `panic_sell_threshold` | 恐慌抛售价格阈值 |
 
 ### 风险应对
 
 | 场景 | 调整方案 |
 |------|---------|
 | 单边行情 | 降低 `max_total_cost`（如 0.92） |
-| 高波动 | 提高 `panic_sell_threshold`（如 0.10） |
+| 高波动 | 缩短 `close_window`（如 30 秒） |
 | 低流动性 | 减小 `max_position_size`，增大 `merge_threshold` |

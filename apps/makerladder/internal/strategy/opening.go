@@ -8,28 +8,27 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/config"
-	"github.com/polymarket/go-sdk/apps/makerladder/internal/marketinfo"
 	"github.com/polymarket/go-sdk/apps/makerladder/internal/order"
+	"github.com/polymarket/go-sdk/apps/makerladder/internal/types"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/polymarket/go-sdk/pkg/logger"
 	"github.com/shopspring/decimal"
 )
 
-// OpeningManager handles opening grid placement.
+// OpeningManager 开盘管理器
+// 负责在市场开盘时下达网格订单
 type OpeningManager struct {
 	cfg      *config.GridConfig
-	market   *marketinfo.MarketInfo
+	market   *types.MarketInfo
 	orderMgr *order.Manager
 	sdk      *polymarket.SDK
 	// builder.address as funder and proxyAddress
 	funder       string
 	proxyAddress common.Address
-
-	startTime  time.Time
-	openWindow time.Duration
+	gridWindow   time.Duration
 }
 
-func NewOpeningManager(cfg *config.GridConfig, market *marketinfo.MarketInfo, orderMgr *order.Manager, sdk *polymarket.SDK, openWindow time.Duration, funder string) *OpeningManager {
+func NewOpeningManager(cfg *config.GridConfig, market *types.MarketInfo, orderMgr *order.Manager, sdk *polymarket.SDK, gridWindow time.Duration, funder string) *OpeningManager {
 	var proxyAddr common.Address
 	if funder != "" {
 		proxyAddr = common.HexToAddress(funder)
@@ -41,10 +40,18 @@ func NewOpeningManager(cfg *config.GridConfig, market *marketinfo.MarketInfo, or
 		sdk:          sdk,
 		funder:       funder,
 		proxyAddress: proxyAddr,
-		openWindow:   openWindow,
+		gridWindow:   gridWindow,
 	}
 }
 
+// PlaceGrid 下达网格订单
+//
+// 流程:
+//  1. 检查 SDK 和配置
+//  2. 计算所需保证金并检查余额
+//  3. 生成 UP/DOWN 双边阶梯订单
+//  4. 检查价差安全性
+//  5. 填充订单参数并下单
 func (m *OpeningManager) PlaceGrid(ctx context.Context) (int, error) {
 	if m.sdk == nil {
 		return 0, fmt.Errorf("sdk is not initialized")
@@ -103,18 +110,13 @@ func (m *OpeningManager) PlaceGrid(ctx context.Context) (int, error) {
 		logger.Info("[opening] DOWN order placed", "side", req.Side, "price", req.Price.String(), "size", req.Size)
 	}
 
-	m.startTime = time.Now()
 	logger.Info("[opening] grid placed", "up_orders", len(upOrders), "down_orders", len(downOrders))
 	return len(allOrders), nil
 }
 
-func (m *OpeningManager) IsWindowExpired() bool {
-	if m.startTime.IsZero() {
-		return false
-	}
-	return time.Since(m.startTime) >= m.openWindow
-}
-
+// checkSpreadSafety 检查价差安全性
+// 确保 UP 价格 + DOWN 价格 ≤ 1 - initialSpread
+// 这保证了即使双边同时成交，也不会超过 1 美元的成本
 func (m *OpeningManager) checkSpreadSafety(upOrders, downOrders []*trading.CreateOrderRequest) error {
 	if len(upOrders) != len(downOrders) {
 		return fmt.Errorf("ladder size mismatch")
@@ -128,6 +130,8 @@ func (m *OpeningManager) checkSpreadSafety(upOrders, downOrders []*trading.Creat
 	return nil
 }
 
+// requiredCollateral 计算所需保证金
+// 返回 UP + DOWN 双边订单所需的 USDC 总额
 func (m *OpeningManager) requiredCollateral() (decimal.Decimal, error) {
 	total := decimal.Zero
 	for _, level := range m.cfg.LadderLevels {
@@ -139,24 +143,23 @@ func (m *OpeningManager) requiredCollateral() (decimal.Decimal, error) {
 	return total.Mul(decimal.NewFromInt(2)), nil
 }
 
-func (m *OpeningManager) enrichOrderParams(ctx context.Context, orders []*trading.CreateOrderRequest, tokenID string) error {
-	tick, err := m.sdk.Trading.GetTickSize(ctx, tokenID)
-	if err != nil {
-		return fmt.Errorf("get tick size: %w", err)
+// enrichOrderParams 填充订单参数 (tickSize, feeRate, negRisk, funder)
+func (m *OpeningManager) enrichOrderParams(_ context.Context, orders []*trading.CreateOrderRequest, tokenID string) error {
+	if !m.market.OrderParamsCached {
+		return fmt.Errorf("order params not cached, market not properly initialized")
 	}
-	feeRate, err := m.sdk.Trading.GetFeeRateBps(ctx, tokenID)
-	if err != nil {
-		return fmt.Errorf("get fee rate: %w", err)
-	}
-	negRisk, err := m.sdk.Trading.GetNegRisk(ctx, tokenID)
-	if err != nil {
-		return fmt.Errorf("get neg risk: %w", err)
+
+	var tickSize decimal.Decimal
+	if tokenID == m.market.UpTokenID {
+		tickSize = m.market.UpTickSize
+	} else {
+		tickSize = m.market.DownTickSize
 	}
 
 	for _, req := range orders {
-		req.FeeRateBps = feeRate
-		req.TickSize = tick.TickSize
-		req.IsNegRisk = negRisk
+		req.FeeRateBps = m.market.FeeRateBps
+		req.TickSize = tickSize
+		req.IsNegRisk = m.market.NegRisk
 		if m.funder != "" {
 			req.Funder = m.funder
 		}

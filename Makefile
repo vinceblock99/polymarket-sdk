@@ -1,129 +1,117 @@
-.PHONY: help build run clean test tidy makerladder-build makerladder-run
+.PHONY: help build test clean tidy fmt vet check run run-local run-aws stop stop-aws
 
-# 默认目标
+# ============================================================================
+# 帮助
+# ============================================================================
+
 help:
-	@echo "Available targets:"
-	@echo "  make build              - Build all applications"
-	@echo "  make run                - Run the makerladder service"
-	@echo "  make clean              - Clean build artifacts"
-	@echo "  make test               - Run all tests"
-	@echo "  make tidy               - Run go mod tidy"
-	@echo "  make makerladder-build  - Build makerladder service"
-	@echo "  make makerladder-run    - Run makerladder service with default configs"
+	@echo "Usage: make <target>"
+	@echo ""
+	@echo "Build & Test:"
+	@echo "  build     - Build makerladder binary"
+	@echo "  test      - Run all tests"
+	@echo "  check     - Run fmt, vet, test"
+	@echo "  clean     - Clean build artifacts"
+	@echo ""
+	@echo "Run:"
+	@echo "  run       - Run with local config (foreground)"
+	@echo "  run-local - Run with local config (background, logs: apps/makerladder/logs/)"
+	@echo "  run-aws   - Run with AWS secret (background, logs: logs/)"
+	@echo "  stop      - Stop local background process"
+	@echo "  stop-aws  - Stop AWS background process"
+	@echo ""
+	@echo "Go Tools:"
+	@echo "  tidy      - go mod tidy"
+	@echo "  fmt       - go fmt"
+	@echo "  vet       - go vet"
 
-# Go 相关变量
-GOCMD=go
-GOBUILD=$(GOCMD) build
-GORUN=$(GOCMD) run
-GOCLEAN=$(GOCMD) clean
-GOTEST=$(GOCMD) test
-GOMOD=$(GOCMD) mod
+# ============================================================================
+# 变量
+# ============================================================================
 
-# 项目相关变量
-MAKERLADDER_DIR=./apps/makerladder
-MAKERLADDER_BIN=./apps/makerladder/bin/makerladder
-MAKERLADDER_MAIN=$(MAKERLADDER_DIR)/main.go
+GO := go
+MAKERLADDER := ./apps/makerladder
+BIN := $(MAKERLADDER)/bin/makerladder
 
-# 默认配置文件路径
-ACCOUNT_CONFIG?=$(MAKERLADDER_DIR)/etc/account.yaml
-STRATEGY_CONFIG?=$(MAKERLADDER_DIR)/etc/strategy.yaml
+# 配置（可通过环境变量覆盖）
+ACCOUNT  ?= $(MAKERLADDER)/etc/account.yaml
+STRATEGY ?= $(MAKERLADDER)/etc/strategy.yaml
+LOG_DIR  ?= $(MAKERLADDER)/logs
+PID_FILE := $(LOG_DIR)/makerladder.pid
 
-# 构建所有应用
-build: makerladder-build
+# AWS 模式配置
+AWS_SECRET  ?= polymarket-markerladder-qa
+AWS_REGION  ?= eu-west-1
+AWS_LOG_DIR ?= ./logs
+AWS_PID_FILE := $(AWS_LOG_DIR)/makerladder.pid
 
-# 构建 makerladder 服务
-makerladder-build:
-	@echo "Building makerladder service..."
-	@mkdir -p $(MAKERLADDER_DIR)/bin
-	$(GOBUILD) -o $(MAKERLADDER_BIN) $(MAKERLADDER_MAIN)
-	@echo "Build complete: $(MAKERLADDER_BIN)"
+# ============================================================================
+# 构建 & 测试
+# ============================================================================
 
-# 运行 makerladder 服务（使用默认配置）
-makerladder-run:
-	@echo "Running makerladder service..."
-	@if [ ! -f $(ACCOUNT_CONFIG) ]; then \
-		echo "Error: Account config not found at $(ACCOUNT_CONFIG)"; \
-		exit 1; \
-	fi
-	@if [ ! -f $(STRATEGY_CONFIG) ]; then \
-		echo "Error: Strategy config not found at $(STRATEGY_CONFIG)"; \
-		exit 1; \
-	fi
-	$(GORUN) $(MAKERLADDER_MAIN) -account=$(ACCOUNT_CONFIG) -strategy=$(STRATEGY_CONFIG)
+build:
+	@mkdir -p $(MAKERLADDER)/bin
+	$(GO) build -o $(BIN) $(MAKERLADDER)/main.go
+	@echo "Built: $(BIN)"
 
-# 运行 makerladder 服务（使用自定义配置）
-# 用法: make makerladder-run-custom ACCOUNT_CONFIG=path/to/account.yaml STRATEGY_CONFIG=path/to/strategy.yaml
-makerladder-run-custom:
-	@echo "Running makerladder service with custom configs..."
-	$(GORUN) $(MAKERLADDER_MAIN) -account=$(ACCOUNT_CONFIG) -strategy=$(STRATEGY_CONFIG)
-
-# 使用已构建的二进制文件运行
-makerladder-exec:
-	@if [ ! -f $(MAKERLADDER_BIN) ]; then \
-		echo "Binary not found. Building..."; \
-		$(MAKE) makerladder-build; \
-	fi
-	@echo "Executing makerladder binary..."
-	$(MAKERLADDER_BIN) -account=$(ACCOUNT_CONFIG) -strategy=$(STRATEGY_CONFIG)
-
-# 默认运行目标
-run: makerladder-run
-
-# 运行所有测试
 test:
-	@echo "Running tests..."
-	$(GOTEST) -v ./...
+	$(GO) test -v ./...
 
-# 运行特定包的测试
-test-pkg:
-	@echo "Running tests for package: $(PKG)"
-	$(GOTEST) -v $(PKG)
-
-# 清理构建产物
 clean:
-	@echo "Cleaning build artifacts..."
-	$(GOCLEAN)
-	rm -rf $(MAKERLADDER_DIR)/bin
-	@echo "Clean complete"
+	$(GO) clean
+	rm -rf $(MAKERLADDER)/bin $(MAKERLADDER)/logs
 
-# 运行 go mod tidy
+# ============================================================================
+# 运行
+# ============================================================================
+
+# 前台运行（本地配置）
+run: build
+	$(BIN) -account=$(ACCOUNT) -strategy=$(STRATEGY) -logDir=$(LOG_DIR)
+
+# 后台运行（本地配置）
+run-local: build
+	@mkdir -p $(LOG_DIR)
+	@nohup $(BIN) -account=$(ACCOUNT) -strategy=$(STRATEGY) -logDir=$(LOG_DIR) \
+		> $(LOG_DIR)/nohup.out 2>&1 & echo $$! > $(PID_FILE)
+	@echo "Started PID: $$(cat $(PID_FILE)), logs: $(LOG_DIR)/nohup.out"
+
+# 后台运行（AWS 配置，日志在根目录 logs/）
+run-aws: build
+	@mkdir -p $(AWS_LOG_DIR)
+	@AWS_REGION=$(AWS_REGION) nohup $(BIN) -aws-secret=$(AWS_SECRET) -strategy=$(STRATEGY) -logDir=$(AWS_LOG_DIR) \
+		> $(AWS_LOG_DIR)/nohup.out 2>&1 & echo $$! > $(AWS_PID_FILE)
+	@echo "Started PID: $$(cat $(AWS_PID_FILE)), logs: $(AWS_LOG_DIR)/nohup.out"
+
+# 停止后台进程（本地模式）
+stop:
+	@if [ -f $(PID_FILE) ]; then \
+		kill $$(cat $(PID_FILE)) 2>/dev/null && echo "Stopped PID: $$(cat $(PID_FILE))" || echo "Process not running"; \
+		rm -f $(PID_FILE); \
+	else \
+		echo "No PID file found"; \
+	fi
+
+# 停止后台进程（AWS 模式）
+stop-aws:
+	@if [ -f $(AWS_PID_FILE) ]; then \
+		kill $$(cat $(AWS_PID_FILE)) 2>/dev/null && echo "Stopped PID: $$(cat $(AWS_PID_FILE))" || echo "Process not running"; \
+		rm -f $(AWS_PID_FILE); \
+	else \
+		echo "No PID file found"; \
+	fi
+
+# ============================================================================
+# Go 工具
+# ============================================================================
+
 tidy:
-	@echo "Running go mod tidy..."
-	$(GOMOD) tidy
-	@echo "go mod tidy complete"
+	$(GO) mod tidy
 
-# 下载依赖
-deps:
-	@echo "Downloading dependencies..."
-	$(GOMOD) download
-	@echo "Dependencies downloaded"
-
-# 验证依赖
-verify:
-	@echo "Verifying dependencies..."
-	$(GOMOD) verify
-	@echo "Dependencies verified"
-
-# 格式化代码
 fmt:
-	@echo "Formatting code..."
-	$(GOCMD) fmt ./...
-	@echo "Code formatted"
+	$(GO) fmt ./...
 
-# 代码检查
 vet:
-	@echo "Running go vet..."
-	$(GOCMD) vet ./...
-	@echo "go vet complete"
+	$(GO) vet ./...
 
-# 开发模式：构建、测试、运行
-dev: tidy fmt vet test makerladder-build makerladder-run
-
-# 检查所有代码质量
 check: fmt vet test
-
-# 安装到 GOPATH/bin
-install:
-	@echo "Installing makerladder..."
-	$(GOCMD) install $(MAKERLADDER_MAIN)
-	@echo "Installation complete"

@@ -18,7 +18,7 @@ var (
 // MarketClient Market Channel 订单簿客户端，实现对外接口
 type MarketClient struct {
 	mu      sync.RWMutex
-	manager *MarketManager
+	manager *marketManager
 	config  *Config
 	started bool
 }
@@ -51,7 +51,7 @@ func (s *MarketClient) Subscribe(tokenIDs []string) error {
 		return errors.New("tokenIDs cannot be empty")
 	}
 
-	s.manager = NewMarketManager(s.config)
+	s.manager = newMarketManager(s.config)
 	if err := s.manager.Subscribe(tokenIDs); err != nil {
 		s.manager = nil
 		return err
@@ -70,6 +70,23 @@ func (s *MarketClient) Updates() <-chan OrderBookUpdate {
 		return nil
 	}
 	return s.manager.Updates()
+}
+
+// Resubscribe 重新订阅新的 token 列表
+// 可用于切换到新市场而无需重建客户端
+func (s *MarketClient) Resubscribe(tokenIDs []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !s.started || s.manager == nil {
+		return errors.New("client not started, call Subscribe first")
+	}
+
+	if len(tokenIDs) == 0 {
+		return errors.New("tokenIDs cannot be empty")
+	}
+
+	return s.manager.Resubscribe(tokenIDs)
 }
 
 // Close 关闭SDK
@@ -106,6 +123,28 @@ func (s *MarketClient) IsAllInitialized() bool {
 	return s.manager.IsAllInitialized()
 }
 
+// IsHealthy 检查客户端是否健康
+// 健康条件：已启动、所有连接处于 Active 状态、所有订单簿已初始化
+func (s *MarketClient) IsHealthy() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if !s.started || s.manager == nil {
+		return false
+	}
+
+	// 检查所有连接是否 Active
+	status := s.manager.GetConnectionStatus()
+	for _, state := range status {
+		if state != StateActive {
+			return false
+		}
+	}
+
+	// 检查所有订单簿是否初始化
+	return s.manager.IsAllInitialized()
+}
+
 // GetConnectionStatus 获取连接状态
 func (s *MarketClient) GetConnectionStatus() map[string]ConnectionState {
 	s.mu.RLock()
@@ -131,7 +170,7 @@ func (s *MarketClient) getOrderBookLocked(tokenID string) (*OrderBook, error) {
 	return ob, nil
 }
 
-// GetBestBid 获取最优买价（包括量）
+// GetBestBid 获取最优买价（买一价，包括量）
 func (s *MarketClient) GetBestBid(tokenID string) (*BestPrice, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -150,7 +189,7 @@ func (s *MarketClient) GetBestBid(tokenID string) (*BestPrice, error) {
 	return result, nil
 }
 
-// GetBestAsk 获取最优卖价（包括量）
+// GetBestAsk 获取最优卖价（卖一价，包括量）
 func (s *MarketClient) GetBestAsk(tokenID string) (*BestPrice, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

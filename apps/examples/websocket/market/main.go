@@ -6,20 +6,19 @@ import (
 	"log"
 	"os"
 	"os/signal"
-	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/internal/config"
-	"github.com/polymarket/go-sdk/internal/market"
 	"github.com/polymarket/go-sdk/internal/websocket"
+	"github.com/polymarket/go-sdk/pkg/slug"
+	"github.com/shopspring/decimal"
 )
 
-// BaseSlug 配置 - Bitcoin Up or Down 15m 市场
+// SlugPrefix 配置 - Bitcoin Up or Down 15m 市场
 const (
-	BaseSlug    = "btc-updown-15m-1769085900"
+	SlugPrefix  = "btc-updown-15m-"
 	StepSeconds = int64(900) // 15 分钟
 )
 
@@ -38,15 +37,19 @@ func main() {
 	sdk := polymarket.NewPublicSDK(sdkConfig)
 	defer sdk.Close()
 
-	// 2. 通过 BaseSlug 定位当前 15m 市场
+	// 2. 通过 SlugPrefix 计算当前 15m 市场
 	fmt.Println("=== 定位当前 Bitcoin Up or Down 15m 市场 ===")
 	now := time.Now()
 	fmt.Printf("当前时间: %s\n", now.Format(time.RFC3339))
-	fmt.Printf("Base Slug: %s\n", BaseSlug)
+	fmt.Printf("Slug Prefix: %s\n", SlugPrefix)
 
-	currentMarket, err := findCurrentMarketBySlug(ctx, sdk, BaseSlug, StepSeconds, now)
+	// 使用 slug 包计算当前市场 slug
+	currentSlug := slug.CalculateCurrentSlug(SlugPrefix, StepSeconds)
+	fmt.Printf("计算出的 Slug: %s\n", currentSlug)
+
+	currentMarket, err := sdk.Markets.GetMarketBySlug(ctx, currentSlug)
 	if err != nil {
-		log.Fatalf("定位当前市场失败: %v", err)
+		log.Fatalf("获取当前市场失败: %v", err)
 	}
 
 	tokenIDs := currentMarket.GetClobTokenIDs()
@@ -122,21 +125,17 @@ func main() {
 			continue
 		}
 
-		// 获取 BBO
-		if bbo, err := marketClient.GetBBO(tokenID); err == nil {
-			fmt.Printf("BBO:\n")
-			if bbo.BestBid != nil {
-				fmt.Printf("  最优买价: %s @ %s\n", bbo.BestBid.Price, bbo.BestBid.Size)
-			} else {
-				fmt.Printf("  最优买价: (无)\n")
-			}
-			if bbo.BestAsk != nil {
-				fmt.Printf("  最优卖价: %s @ %s\n", bbo.BestAsk.Price, bbo.BestAsk.Size)
-			} else {
-				fmt.Printf("  最优卖价: (无)\n")
-			}
+		// 获取最优买价和卖价
+		fmt.Printf("最优买卖价:\n")
+		if bestBid, err := marketClient.GetBestBid(tokenID); err == nil {
+			fmt.Printf("  最优买价: %s @ %s\n", bestBid.Price, bestBid.Size)
 		} else {
-			fmt.Printf("获取 BBO 失败: %v\n", err)
+			fmt.Printf("  最优买价: (无)\n")
+		}
+		if bestAsk, err := marketClient.GetBestAsk(tokenID); err == nil {
+			fmt.Printf("  最优卖价: %s @ %s\n", bestAsk.Price, bestAsk.Size)
+		} else {
+			fmt.Printf("  最优卖价: (无)\n")
 		}
 
 		// 获取中间价
@@ -171,8 +170,12 @@ func main() {
 		}
 	}
 
-	// 7. 监听订单簿更新
-	fmt.Println("\n=== 监听订单簿更新 (15秒) ===")
+	// 7. 测试高级功能 (策略相关)
+	fmt.Println("\n=== 测试高级功能 (策略相关) ===")
+	testAdvancedFeatures(marketClient, tokenIDs)
+
+	// 8. 监听订单簿更新
+	fmt.Println("\n=== 监听订单簿更新 (5秒) ===")
 	updateChan := marketClient.Updates()
 	stopChan := make(chan struct{})
 
@@ -197,9 +200,11 @@ func main() {
 				fmt.Printf("[更新 #%d] Token=%s Event=%s Timestamp=%d\n",
 					updateCount, tokenLabel, update.EventType, update.Timestamp)
 
-				// 每次更新后打印该 token 的 BBO
-				if bbo, err := marketClient.GetBBO(update.TokenID); err == nil && bbo.BestBid != nil && bbo.BestAsk != nil {
-					fmt.Printf("  BBO: %s / %s\n", bbo.BestBid.Price, bbo.BestAsk.Price)
+				// 每次更新后打印该 token 的最优买卖价
+				bestBid, errBid := marketClient.GetBestBid(update.TokenID)
+				bestAsk, errAsk := marketClient.GetBestAsk(update.TokenID)
+				if errBid == nil && errAsk == nil {
+					fmt.Printf("  最优买卖价: %s / %s\n", bestBid.Price, bestAsk.Price)
 				}
 			}
 		}
@@ -212,13 +217,13 @@ func main() {
 	select {
 	case <-sigChan:
 		fmt.Println("\n收到退出信号")
-	case <-time.After(15 * time.Second):
+	case <-time.After(5 * time.Second):
 		fmt.Println("\n监听超时")
 	}
 
 	close(stopChan)
 
-	// 8. 打印连接状态
+	// 9. 打印连接状态
 	fmt.Println("\n=== 连接状态 ===")
 	status := marketClient.GetConnectionStatus()
 	for connID, state := range status {
@@ -229,79 +234,90 @@ func main() {
 }
 
 // ============================================================================
-// BaseSlug 市场定位函数 (从 market_rotator 复制)
+// 高级功能测试 (策略相关)
 // ============================================================================
 
-func findCurrentMarketBySlug(ctx context.Context, sdk *polymarket.SDK, baseSlug string, stepSeconds int64, now time.Time) (*market.Market, error) {
-	base, err := sdk.Markets.GetMarketBySlug(ctx, baseSlug)
-	if err != nil {
-		return nil, fmt.Errorf("base slug not found: %w", err)
-	}
-	baseEnd, err := base.GetEndTime()
-	if err != nil {
-		return nil, fmt.Errorf("base end date invalid: %w", err)
-	}
+func testAdvancedFeatures(marketClient *websocket.MarketClient, tokenIDs []string) {
+	for i, tokenID := range tokenIDs {
+		label := "Up/YES"
+		if i == 1 {
+			label = "Down/NO"
+		}
 
-	baseEpoch, prefix, err := parseSlugEpoch(baseSlug)
-	if err != nil {
-		return nil, err
-	}
+		fmt.Printf("\n--- %s Token 高级功能 ---\n", label)
 
-	// 估算当前所在的 15m 段
-	estimate := int64(0)
-	if stepSeconds > 0 {
-		estimate = (now.Unix() - baseEnd.Unix()) / stepSeconds
-	}
-
-	// 在估算附近做小范围探测，避免时间偏差
-	offsets := []int64{estimate - 1, estimate, estimate + 1, estimate + 2}
-	for _, off := range offsets {
-		slug := fmt.Sprintf("%s%d", prefix, baseEpoch+(off*stepSeconds))
-		m, err := sdk.Markets.GetMarketBySlug(ctx, slug)
-		if err != nil {
+		if !marketClient.IsInitialized(tokenID) {
+			fmt.Println("  (未初始化，跳过)")
 			continue
 		}
-		start, end := getMarketWindow(m)
-		if !start.IsZero() && !end.IsZero() && !now.Before(start) && now.Before(end) {
-			return m, nil
+
+		// 获取最优买卖价作为基准
+		bestBid, errBid := marketClient.GetBestBid(tokenID)
+		bestAsk, errAsk := marketClient.GetBestAsk(tokenID)
+		if errBid != nil || errAsk != nil {
+			fmt.Println("  (最优买卖价不可用，跳过)")
+			continue
+		}
+
+		fmt.Printf("当前最优买卖价: %s / %s\n", bestBid.Price, bestAsk.Price)
+
+		// 1. SimulateBuyAsks - 模拟吃单买入 100 个 token
+		fmt.Println("\n[测试] SimulateBuyAsks - 模拟买入 100 个:")
+		if result, err := marketClient.SimulateBuyAsks(tokenID, decimal.NewFromInt(100)); err == nil {
+			fmt.Printf("  完全成交: %v\n", result.IsFullFill)
+			fmt.Printf("  成交数量: %s\n", result.FilledSize)
+			fmt.Printf("  总成本: %s USDC\n", result.TotalCost.Round(4))
+			fmt.Printf("  加权平均价: %s\n", result.AvgPrice.Round(6))
+			if !result.IsFullFill {
+				fmt.Printf("  剩余数量: %s\n", result.RemainSize)
+			}
+			fmt.Printf("  吃单档位: %d 档\n", len(result.Orders))
+		} else {
+			fmt.Printf("  失败: %v\n", err)
+		}
+
+		// 2. ScanAsksBelow - 扫描价格低于 bestAsk * 1.05 的所有卖单
+		fmt.Println("\n[测试] ScanAsksBelow - 扫描卖单 (价格 <= bestAsk * 1.05):")
+		maxPrice := bestAsk.Price.Mul(decimal.NewFromFloat(1.05))
+		if result, err := marketClient.ScanAsksBelow(tokenID, maxPrice); err == nil {
+			fmt.Printf("  总数量: %s\n", result.TotalSize)
+			fmt.Printf("  加权平均价: %s\n", result.AvgPrice.Round(6))
+			fmt.Printf("  档位数: %d 档\n", len(result.Orders))
+			if len(result.Orders) > 0 && len(result.Orders) <= 5 {
+				fmt.Println("  详细档位:")
+				for j, order := range result.Orders {
+					fmt.Printf("    [%d] %s @ %s\n", j+1, order.Price, order.Size)
+				}
+			}
+		} else {
+			fmt.Printf("  失败: %v\n", err)
+		}
+
+		// 3. ScanBidsAbove - 扫描价格高于 bestBid * 0.95 的所有买单
+		fmt.Println("\n[测试] ScanBidsAbove - 扫描买单 (价格 >= bestBid * 0.95):")
+		minPrice := bestBid.Price.Mul(decimal.NewFromFloat(0.95))
+		if result, err := marketClient.ScanBidsAbove(tokenID, minPrice); err == nil {
+			fmt.Printf("  总数量: %s\n", result.TotalSize)
+			fmt.Printf("  加权平均价: %s\n", result.AvgPrice.Round(6))
+			fmt.Printf("  档位数: %d 档\n", len(result.Orders))
+			if len(result.Orders) > 0 && len(result.Orders) <= 5 {
+				fmt.Println("  详细档位:")
+				for j, order := range result.Orders {
+					fmt.Printf("    [%d] %s @ %s\n", j+1, order.Price, order.Size)
+				}
+			}
+		} else {
+			fmt.Printf("  失败: %v\n", err)
+		}
+
+		// 4. 价差分析
+		fmt.Println("\n[分析] 价差和中间价:")
+		if mid, err := marketClient.GetMidPrice(tokenID); err == nil {
+			fmt.Printf("  中间价: %s\n", mid.Round(6))
+		}
+		if spread, err := marketClient.GetSpread(tokenID); err == nil {
+			spreadPct := spread.Div(bestBid.Price).Mul(decimal.NewFromInt(100))
+			fmt.Printf("  价差: %s (%.3f%%)\n", spread.Round(6), spreadPct.InexactFloat64())
 		}
 	}
-
-	return nil, fmt.Errorf("current market not found for base slug %s", baseSlug)
-}
-
-func parseSlugEpoch(slug string) (int64, string, error) {
-	if slug == "" {
-		return 0, "", fmt.Errorf("slug is empty")
-	}
-	idx := strings.LastIndex(slug, "-")
-	if idx <= 0 || idx == len(slug)-1 {
-		return 0, "", fmt.Errorf("invalid slug: %s", slug)
-	}
-	prefix := slug[:idx+1]
-	suffix := slug[idx+1:]
-	epoch, err := strconv.ParseInt(suffix, 10, 64)
-	if err != nil {
-		return 0, "", fmt.Errorf("invalid slug suffix: %s", slug)
-	}
-	return epoch, prefix, nil
-}
-
-func getMarketWindow(m *market.Market) (time.Time, time.Time) {
-	endDate, _ := m.GetEndTime()
-	var startDate time.Time
-	if m.EventStartTime != "" {
-		if t, err := m.GetEventStartTime(); err == nil {
-			startDate = t
-		}
-	}
-	if startDate.IsZero() {
-		if t, err := m.GetStartTime(); err == nil {
-			startDate = t
-		}
-	}
-	if startDate.IsZero() && !endDate.IsZero() {
-		startDate = endDate.Add(-15 * time.Minute)
-	}
-	return startDate, endDate
 }

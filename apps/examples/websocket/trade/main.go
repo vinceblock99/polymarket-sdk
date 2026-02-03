@@ -4,22 +4,23 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"strconv"
+	"math/big"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
 	polymarket "github.com/polymarket/go-sdk"
 	"github.com/polymarket/go-sdk/internal/config"
-	"github.com/polymarket/go-sdk/internal/market"
 	"github.com/polymarket/go-sdk/internal/trading"
 	"github.com/polymarket/go-sdk/internal/websocket"
+	"github.com/polymarket/go-sdk/pkg/slug"
 	"github.com/shopspring/decimal"
 )
 
-// BaseSlug 配置 - Bitcoin Up or Down 15m 市场
+// SlugPrefix 配置 - Bitcoin Up or Down 15m 市场
 const (
-	BaseSlug    = "btc-updown-15m-1769094000"
+	SlugPrefix  = "btc-updown-15m-"
 	StepSeconds = int64(900) // 15 分钟
 )
 
@@ -65,15 +66,19 @@ func main() {
 	creds := sdk.Trading.GetCredentials()
 	fmt.Printf("API Key: %s\n\n", creds.APIKey)
 
-	// 4. 通过 BaseSlug 定位当前 15m 市场
+	// 4. 通过 SlugPrefix 计算当前 15m 市场
 	fmt.Println("=== 定位当前 Bitcoin Up or Down 15m 市场 ===")
 	now := time.Now()
 	fmt.Printf("当前时间: %s\n", now.Format(time.RFC3339))
-	fmt.Printf("Base Slug: %s\n", BaseSlug)
+	fmt.Printf("Slug Prefix: %s\n", SlugPrefix)
 
-	currentMarket, err := findCurrentMarketBySlug(ctx, sdk, BaseSlug, StepSeconds, now)
+	// 使用 slug 包计算当前市场 slug
+	currentSlug := slug.CalculateCurrentSlug(SlugPrefix, StepSeconds)
+	fmt.Printf("计算出的 Slug: %s\n", currentSlug)
+
+	currentMarket, err := sdk.Markets.GetMarketBySlug(ctx, currentSlug)
 	if err != nil {
-		log.Fatalf("定位当前市场失败: %v", err)
+		log.Fatalf("获取当前市场失败: %v", err)
 	}
 
 	tokenIDs := currentMarket.GetClobTokenIDs()
@@ -129,16 +134,29 @@ func main() {
 				if !ok {
 					return
 				}
-				fmt.Printf("\n[ORDER] type=%s id=%s price=%s placed=%s matched=%s side=%s\n",
-					order.Type, order.ID, order.Price, order.OriginalSize, order.SizeMatched, order.Outcome)
+				fmt.Printf("\n[ORDER] type=%s id=%s\n", order.Type, order.ID)
+				fmt.Printf("        price=%s side=%s\n", order.Price, order.Outcome)
+				fmt.Printf("        placed=%s matched=%s\n", order.OriginalSize, order.SizeMatched)
 
 				mu.Lock()
 				if order.Type == websocket.OrderActionPlacement {
 					orderPlacements = append(orderPlacements, order)
-					fmt.Println("  -> PLACEMENT 消息已收到")
+					fmt.Println("  ➜ PLACEMENT: 订单已创建")
 				} else if order.Type == websocket.OrderActionUpdate {
+					prevCount := len(orderUpdates)
 					orderUpdates = append(orderUpdates, order)
-					fmt.Printf("  -> UPDATE 消息: SizeMatched=%s (Maker 成交信息)\n", order.SizeMatched)
+
+					// 计算成交增量
+					if prevCount > 0 {
+						prevMatched, _ := decimal.NewFromString(orderUpdates[prevCount-1].SizeMatched)
+						currentMatched, _ := decimal.NewFromString(order.SizeMatched)
+						increment := currentMatched.Sub(prevMatched)
+						fmt.Printf("  ➜ UPDATE #%d: 成交 +%s (累计 %s)\n",
+							len(orderUpdates), increment, order.SizeMatched)
+					} else {
+						fmt.Printf("  ➜ UPDATE #%d: 首次成交 %s\n",
+							len(orderUpdates), order.SizeMatched)
+					}
 				}
 				mu.Unlock()
 
@@ -146,28 +164,30 @@ func main() {
 				if !ok {
 					return
 				}
-				fmt.Printf("\n[TRADE] status=%s id=%s price=%s size=%s side=%s owner=%s\n",
-					trade.Status, trade.ID, trade.Price, trade.Size, trade.Side, trade.TradeOwner)
+				fmt.Printf("\n[TRADE] status=%s id=%s\n", trade.Status, trade.ID)
+				fmt.Printf("        price=%s size=%s side=%s\n", trade.Price, trade.Size, trade.Side)
+				fmt.Printf("        owner=%s\n", trade.TradeOwner)
+				fmt.Printf("        TakerOrderID=%s\n", trade.TakerOrderID)
 
 				mu.Lock()
 				// 根据 Side 区分 Maker (买入) 和 Taker (卖出)
 				if trade.Side == "BUY" {
 					makerTrades = append(makerTrades, trade)
-					fmt.Println("  -> Maker BUY 成交消息")
+					fmt.Printf("  ➜ Maker BUY 成交 (第 %d 笔)\n", len(makerTrades))
 				} else {
 					takerTrades = append(takerTrades, trade)
-					fmt.Println("  -> Taker SELL 成交消息")
+					fmt.Printf("  ➜ Taker SELL 成交 (第 %d 笔)\n", len(takerTrades))
 				}
 
 				switch trade.Status {
 				case websocket.TradeStatusMatched:
-					fmt.Println("  -> 状态: 已匹配")
+					fmt.Println("  ➜ 状态: ✓ 已匹配 (订单簿撮合成功)")
 				case websocket.TradeStatusMined:
-					fmt.Println("  -> 状态: 已上链")
+					fmt.Println("  ➜ 状态: ⛏ 已上链 (区块确认)")
 				case websocket.TradeStatusConfirmed:
-					fmt.Println("  -> 状态: 已确认")
+					fmt.Println("  ➜ 状态: ✓✓ 已确认 (最终确认)")
 				case websocket.TradeStatusFailed:
-					fmt.Println("  -> 状态: 失败")
+					fmt.Println("  ➜ 状态: ✗ 失败")
 				}
 				mu.Unlock()
 			}
@@ -214,7 +234,10 @@ func main() {
 		makerBuyPrice = maxPrice
 	}
 
-	tradeSize := decimal.NewFromInt(5) // 交易数量
+	// 使用非整数 size 来测试 decimal 精度
+	// 模拟实盘情况：Maker 单可能部分成交，产生非整数 size (如 4.99813)
+	// 注意：必须满足市场的最小下单量限制（通常是 5）
+	tradeSize := decimal.RequireFromString("5.99813") // 故意使用非整数，且 > 5
 
 	makerOrderReq := &trading.CreateOrderRequest{
 		TokenID:    tokenID,
@@ -230,13 +253,16 @@ func main() {
 		TickSize:   tickSize.TickSize,
 	}
 
-	fmt.Printf("Maker 买单: %s %s @ %s\n", makerOrderReq.Side, makerOrderReq.Size, makerOrderReq.Price)
+	fmt.Printf("Maker 买单: %s %s @ %s (非整数 size 测试)\n", makerOrderReq.Side, makerOrderReq.Size, makerOrderReq.Price)
 	fmt.Printf("市场价格: Best Bid=%s, Best Ask=%s\n", buyPrice.Price, sellPrice.Price)
 	fmt.Printf("策略说明: 买价 %s < Best Bid %s (保守 2%%)，确保挂单\n",
 		makerOrderReq.Price, buyPrice.Price)
 
 	makerResp, err := sdk.Trading.CreateOrder(ctx, makerOrderReq)
 	if err != nil {
+		if strings.Contains(err.Error(), "lower than the minimum") {
+			log.Fatalf("Maker 买单失败: %v\n\n提示：\n  - 当前 size: %s\n  - 该市场有最小下单量限制（通常是 5）\n  - 请增加 tradeSize，例如改为 5.99813 或更大\n  - 这证明了 Polymarket API 支持 decimal size，但有最小值限制", err, makerOrderReq.Size)
+		}
 		log.Fatalf("Maker 买单失败: %v", err)
 	}
 	fmt.Printf("下单响应: OrderID=%s, Status=%s\n", makerResp.OrderID, makerResp.Status)
@@ -301,9 +327,14 @@ func main() {
 	var makerTradeSize string
 	// 重要：使用 Order UPDATE 事件获取 Maker 成交数量（准确）
 	// Trade 事件的 size 不准确，不可使用！
+	// 注意：取最后一次 UPDATE 的 SizeMatched（累计值）
 	if wsReceivedUpdate {
-		makerTradeSize = orderUpdates[0].SizeMatched
-		fmt.Printf("\n[WS] 从 Order UPDATE 获取成交数量: %s (准确)\n", makerTradeSize)
+		lastUpdate := orderUpdates[len(orderUpdates)-1]
+		makerTradeSize = lastUpdate.SizeMatched
+		fmt.Printf("\n[WS] 从 Order UPDATE 获取成交数量: %s (最后一次 UPDATE 的累计值)\n", makerTradeSize)
+		if len(orderUpdates) > 1 {
+			fmt.Printf("  注意: Maker 订单分 %d 次成交，使用累计成交量\n", len(orderUpdates))
+		}
 	}
 	mu.Unlock()
 
@@ -361,8 +392,20 @@ func main() {
 		takerSellPrice = minPrice
 	}
 
-	// 卖出数量 = Maker 成交数量
+	// 卖出数量 = Maker 成交数量（关键：直接使用 decimal size，不转换为整数）
 	sellSize, _ := decimal.NewFromString(makerTradeSize)
+
+	// 验证 sellSize 是否保留了小数精度
+	fmt.Printf("\n【Decimal 精度验证】\n")
+	fmt.Printf("  Maker 成交 size (原始): %s\n", makerTradeSize)
+	fmt.Printf("  Taker 卖出 size (直接使用): %s\n", sellSize)
+	if !sellSize.Equal(decimal.RequireFromString(makerTradeSize)) {
+		fmt.Println("  ⚠️  警告: decimal 转换丢失了精度！")
+	} else if sellSize.Mod(decimal.NewFromInt(1)).IsZero() {
+		fmt.Printf("  ℹ️  注意: 成交 size 是整数 (%s)，无法测试小数精度\n", sellSize)
+	} else {
+		fmt.Printf("  ✅ 成交 size 包含小数 (%s)，正在测试 Polymarket API 是否支持\n", sellSize)
+	}
 
 	takerOrderReq := &trading.CreateOrderRequest{
 		TokenID:    tokenID,
@@ -378,7 +421,7 @@ func main() {
 		TickSize:   tickSize.TickSize,
 	}
 
-	fmt.Printf("Taker 卖单: %s %s @ %s\n", takerOrderReq.Side, takerOrderReq.Size, takerOrderReq.Price)
+	fmt.Printf("\nTaker 卖单: %s %s @ %s (使用 decimal size)\n", takerOrderReq.Side, takerOrderReq.Size, takerOrderReq.Price)
 	fmt.Printf("市场价格: Best Bid=%s, Best Ask=%s\n", buyPrice.Price, sellPrice.Price)
 	fmt.Printf("策略说明: 卖价 %s < Best Bid %s，确保立即成交\n",
 		takerOrderReq.Price, buyPrice.Price)
@@ -467,30 +510,60 @@ func main() {
 		fmt.Println("FAIL: 未收到 Order UPDATE 消息")
 	} else {
 		fmt.Printf("收到 %d 条 Order UPDATE 消息\n", len(orderUpdates))
+
+		var prevMatched decimal.Decimal
+		var totalMatched decimal.Decimal
+
 		for i, order := range orderUpdates {
 			fmt.Printf("\n  [Order UPDATE #%d]\n", i+1)
 			fmt.Printf("    OrderID: %s\n", order.ID)
 			fmt.Printf("    Price: %s\n", order.Price)
 			fmt.Printf("    OriginalSize: %s\n", order.OriginalSize)
-			fmt.Printf("    SizeMatched: %s\n", order.SizeMatched)
+
+			// 解析累计成交量
+			currentMatched, _ := decimal.NewFromString(order.SizeMatched)
+			fmt.Printf("    SizeMatched: %s (累计)\n", order.SizeMatched)
+
+			// 计算本次成交增量
+			if i == 0 {
+				fmt.Printf("    本次成交: %s (首次成交)\n", currentMatched)
+			} else {
+				increment := currentMatched.Sub(prevMatched)
+				fmt.Printf("    本次成交: %s (增量 = %s - %s)\n",
+					increment, currentMatched, prevMatched)
+			}
+			prevMatched = currentMatched
+			totalMatched = currentMatched
+
 			fmt.Printf("    Side: %s\n", order.Side)
 
 			// 校验 SizeMatched
-			sizeMatched, _ := decimal.NewFromString(order.SizeMatched)
-			if sizeMatched.GreaterThan(decimal.Zero) {
-				fmt.Printf("    PASS: SizeMatched=%s > 0，订单已成交\n", order.SizeMatched)
+			if currentMatched.GreaterThan(decimal.Zero) {
+				fmt.Printf("    ✅ PASS: 订单已成交\n")
 			}
 
 			// 校验 Price（Order UPDATE 的 price 是准确的下单价格）
 			orderPrice, _ := decimal.NewFromString(order.Price)
 			if orderPrice.Equal(makerOrderReq.Price) {
-				fmt.Printf("    PASS: Price=%s == 下单价格\n", order.Price)
+				fmt.Printf("    ✅ PASS: Price=%s == 下单价格\n", order.Price)
 			}
+		}
+
+		// 显示累计成交总结
+		fmt.Println("\n  【成交总结】")
+		fmt.Printf("    下单数量: %s\n", makerOrderReq.Size)
+		fmt.Printf("    累计成交: %s\n", totalMatched)
+		remaining := makerOrderReq.Size.Sub(totalMatched)
+		if remaining.GreaterThan(decimal.Zero) {
+			fmt.Printf("    未成交量: %s\n", remaining)
+		} else {
+			fmt.Println("    ✅ 订单完全成交")
 		}
 	}
 
 	// 验证 Taker 成交
 	fmt.Println("\n--- Taker 卖单成交验证 ---")
+	fmt.Printf("下单 OrderID: %s\n", takerResp.OrderID)
 	if len(takerTrades) == 0 {
 		fmt.Println("FAIL: 未收到 Taker 成交消息")
 	} else {
@@ -501,6 +574,14 @@ func main() {
 			fmt.Printf("    Price: %s\n", trade.Price)
 			fmt.Printf("    Size: %s\n", trade.Size)
 			fmt.Printf("    Side: %s\n", trade.Side)
+			fmt.Printf("    TakerOrderID: %s\n", trade.TakerOrderID)
+
+			// 校验 TakerOrderID 是否和下单 OrderID 一致
+			if trade.TakerOrderID == takerResp.OrderID {
+				fmt.Printf("    PASS: TakerOrderID == 下单OrderID (%s)\n", takerResp.OrderID)
+			} else {
+				fmt.Printf("    FAIL: TakerOrderID=%s != 下单OrderID=%s\n", trade.TakerOrderID, takerResp.OrderID)
+			}
 
 			// 校验 Side
 			if trade.Side == "SELL" {
@@ -527,6 +608,65 @@ func main() {
 		}
 	}
 
+	// ========== 步骤 4: 验证链上余额是否清零 ==========
+	fmt.Println("\n=== 步骤 4: 验证链上 Token 余额 ===")
+	fmt.Println("等待交易上链 (10秒)...")
+	time.Sleep(10 * time.Second)
+
+	// 将 tokenID 字符串转换为 *big.Int
+	tokenIDBigInt, ok := new(big.Int).SetString(tokenID, 10)
+	if !ok {
+		fmt.Printf("WARN: 无法解析 token ID，跳过余额验证\n")
+	} else {
+		// 将地址字符串转换为 common.Address
+		proxyAddr := common.HexToAddress(cfg.ProxyWallet.Address)
+
+		// 查询链上余额
+		balance, err := sdk.Polygon.GetTokenBalance(tokenIDBigInt, proxyAddr)
+		if err != nil {
+			fmt.Printf("ERROR: 查询余额失败: %v\n", err)
+		} else {
+			// Token decimal=6，需要除以 10^6
+			balanceDec := decimal.NewFromBigInt(balance, -6)
+			fmt.Printf("\n链上 Token 余额: %s\n", balanceDec)
+			fmt.Printf("Maker 买入数量: %s\n", makerTradeSize)
+			fmt.Printf("Taker 卖出数量: %s\n", sellSize)
+
+			// 验证余额是否清零（这是关键测试）
+			fmt.Println("\n" + strings.Repeat("=", 60))
+			fmt.Println("🔬 Decimal Size 精度测试结果")
+			fmt.Println(strings.Repeat("=", 60))
+
+			if balanceDec.IsZero() {
+				fmt.Println("\n✅✅✅ 测试通过！")
+				fmt.Printf("  链上余额: %s (完全清零)\n", balanceDec)
+				fmt.Printf("  买入 size: %s\n", makerTradeSize)
+				fmt.Printf("  卖出 size: %s\n", sellSize)
+				fmt.Println("\n【结论】")
+				fmt.Println("  1. Polymarket API 完全支持 decimal.Decimal size")
+				fmt.Println("  2. 使用非整数 size (如 4.99813) 可以精确成交")
+				fmt.Println("  3. 不需要转换为 int64，否则会丢失精度")
+				fmt.Println("  4. Position Tracker 使用 decimal.Decimal 是正确的")
+			} else if balanceDec.LessThan(decimal.NewFromFloat(0.000001)) {
+				fmt.Printf("\n⚠️  链上余额: %s (非常接近 0)\n", balanceDec)
+				fmt.Println("  这可能是：")
+				fmt.Println("    - 区块链精度限制（Token 只有 6 位小数）")
+				fmt.Println("    - 舍入误差")
+				fmt.Println("  结论: 基本验证了 decimal size 支持")
+			} else {
+				fmt.Printf("\n❌ 测试失败：链上余额 %s 不为 0\n", balanceDec)
+				fmt.Printf("  买入: %s\n", makerTradeSize)
+				fmt.Printf("  卖出: %s\n", sellSize)
+				fmt.Printf("  剩余: %s\n", balanceDec)
+				fmt.Println("\n可能原因:")
+				fmt.Println("  1. 订单部分成交")
+				fmt.Println("  2. 有其他未知交易")
+				fmt.Println("  3. API 限制了 decimal 精度")
+			}
+			fmt.Println(strings.Repeat("=", 60))
+		}
+	}
+
 	// 总结
 	fmt.Println("\n" + strings.Repeat("=", 60))
 	// Maker 成交：通过 Order UPDATE 验证
@@ -543,82 +683,4 @@ func main() {
 		fmt.Println("\nFAIL: 成交验证不完整")
 	}
 	fmt.Println(strings.Repeat("=", 60))
-}
-
-// ============================================================================
-// BaseSlug 市场定位函数 (从 market_rotator 复制)
-// ============================================================================
-
-func findCurrentMarketBySlug(ctx context.Context, sdk *polymarket.SDK, baseSlug string, stepSeconds int64, now time.Time) (*market.Market, error) {
-	base, err := sdk.Markets.GetMarketBySlug(ctx, baseSlug)
-	if err != nil {
-		return nil, fmt.Errorf("base slug not found: %w", err)
-	}
-	baseEnd, err := base.GetEndTime()
-	if err != nil {
-		return nil, fmt.Errorf("base end date invalid: %w", err)
-	}
-
-	baseEpoch, prefix, err := parseSlugEpoch(baseSlug)
-	if err != nil {
-		return nil, err
-	}
-
-	// 估算当前所在的 15m 段
-	estimate := int64(0)
-	if stepSeconds > 0 {
-		estimate = (now.Unix() - baseEnd.Unix()) / stepSeconds
-	}
-
-	// 在估算附近做小范围探测，避免时间偏差
-	offsets := []int64{estimate - 1, estimate, estimate + 1, estimate + 2}
-	for _, off := range offsets {
-		slug := fmt.Sprintf("%s%d", prefix, baseEpoch+(off*stepSeconds))
-		m, err := sdk.Markets.GetMarketBySlug(ctx, slug)
-		if err != nil {
-			continue
-		}
-		start, end := getMarketWindow(m)
-		if !start.IsZero() && !end.IsZero() && !now.Before(start) && now.Before(end) {
-			return m, nil
-		}
-	}
-
-	return nil, fmt.Errorf("current market not found for base slug %s", baseSlug)
-}
-
-func parseSlugEpoch(slug string) (int64, string, error) {
-	if slug == "" {
-		return 0, "", fmt.Errorf("slug is empty")
-	}
-	idx := strings.LastIndex(slug, "-")
-	if idx <= 0 || idx == len(slug)-1 {
-		return 0, "", fmt.Errorf("invalid slug: %s", slug)
-	}
-	prefix := slug[:idx+1]
-	suffix := slug[idx+1:]
-	epoch, err := strconv.ParseInt(suffix, 10, 64)
-	if err != nil {
-		return 0, "", fmt.Errorf("invalid slug suffix: %s", slug)
-	}
-	return epoch, prefix, nil
-}
-
-func getMarketWindow(m *market.Market) (time.Time, time.Time) {
-	endDate, _ := m.GetEndTime()
-	var startDate time.Time
-	if m.EventStartTime != "" {
-		if t, err := m.GetEventStartTime(); err == nil {
-			startDate = t
-		}
-	}
-	if startDate.IsZero() {
-		if t, err := m.GetStartTime(); err == nil {
-			startDate = t
-		}
-	}
-	if startDate.IsZero() && !endDate.IsZero() {
-		startDate = endDate.Add(-15 * time.Minute)
-	}
-	return startDate, endDate
 }

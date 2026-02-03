@@ -7,32 +7,13 @@ import (
 	"github.com/polymarket/go-sdk/internal/auth"
 )
 
-// UserClientAPI User Channel 客户端接口
-type UserClientAPI interface {
-	// 生命周期
-	Subscribe(markets []string) error
-	Close()
-
-	// 状态
-	GetConnectionStatus() ConnectionState
-
-	// 事件通道
-	OrderUpdates() <-chan *OrderMessage
-	TradeUpdates() <-chan *TradeMessage
-	AllUpdates() <-chan *UserChannelUpdate
-
-	// 回调注册
-	OnOrder(callback func(*OrderMessage))
-	OnTrade(callback func(*TradeMessage))
-}
-
 // UserClient User Channel 客户端实现
 type UserClient struct {
 	mu sync.RWMutex
 
 	config      *Config
 	authPayload *WSAuthPayload
-	manager     *UserManager
+	manager     *userManager
 
 	started   bool
 	closeChan chan struct{}
@@ -79,7 +60,7 @@ func (c *UserClient) Subscribe(markets []string) error {
 		return errors.New("markets cannot be empty")
 	}
 
-	c.manager = NewUserManager(c.config, c.authPayload)
+	c.manager = newUserManager(c.config, c.authPayload)
 	if err := c.manager.Subscribe(markets); err != nil {
 		c.manager = nil
 		return err
@@ -87,6 +68,23 @@ func (c *UserClient) Subscribe(markets []string) error {
 
 	c.started = true
 	return nil
+}
+
+// Resubscribe 重新订阅新的市场列表
+// 可用于切换到新市场而无需重建客户端
+func (c *UserClient) Resubscribe(markets []string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if !c.started || c.manager == nil {
+		return errors.New("client not started, call Subscribe first")
+	}
+
+	if len(markets) == 0 {
+		return errors.New("markets cannot be empty")
+	}
+
+	return c.manager.Resubscribe(markets)
 }
 
 // Close 关闭客户端
@@ -113,6 +111,18 @@ func (c *UserClient) GetConnectionStatus() ConnectionState {
 		return StateDisconnected
 	}
 	return c.manager.GetConnectionStatus()
+}
+
+// IsHealthy 检查客户端是否健康
+// 健康条件：已启动且连接处于 Active 状态
+func (c *UserClient) IsHealthy() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	if !c.started || c.manager == nil {
+		return false
+	}
+	return c.manager.GetConnectionStatus() == StateActive
 }
 
 // OrderUpdates 获取订单更新通道
