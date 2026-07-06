@@ -1,93 +1,94 @@
 # Polymarket Go SDK
 
-一个完整的 Go 语言 SDK，用于与 Polymarket 预测市场交互，涵盖实时行情、市场数据、交易执行及链上操作。
+A complete Go SDK for interacting with the Polymarket prediction markets, covering real-time quotes, market data, trade execution, and on-chain operations.
 
-## 项目结构
+## Project Structure
 
 ```text
 polymarket-sdk/
-├── sdk.go              # 统一 SDK 入口
-├── go.mod              # Go 模块定义
-├── go.sum              # 依赖锁定
-├── Makefile            # 构建脚本
-├── internal/           # 内部实现包
-│   ├── auth/           # 认证模块 (L1 EIP-712 / L2 HMAC)
-│   ├── config/         # 配置管理
-│   ├── market/         # 市场数据模块 (Public API)
-│   ├── orderbook/      # 订单簿模块 (WebSocket)
-│   ├── polygon/        # 链上操作模块 (USDC/CTF)
-│   ├── trading/        # 交易模块 (CLOB API)
-│   └── websocket/      # WebSocket 模块 (订单簿/订单/成交)
-├── pkg/                # 公共工具包
-│   ├── aws/            # AWS 服务集成 (Secrets Manager)
-│   ├── common/         # 公共常量与端点
-│   ├── errors/         # 错误定义
-│   ├── http/           # HTTP 客户端
-│   ├── logger/         # 日志工具
-│   └── utils/          # 通用工具函数
-├── apps/               # 应用程序
-│   ├── makerladder/    # MakerLadder 做市策略
-│   └── examples/       # 使用示例代码
-└── docs/               # 文档
+├── sdk.go              # Unified SDK entry point
+├── go.mod              # Go module definition
+├── go.sum              # Dependency lock file
+├── Makefile            # Build scripts
+├── internal/           # Internal implementation packages
+│   ├── auth/           # Authentication module (L1 EIP-712 / L2 HMAC)
+│   ├── config/         # Configuration management
+│   ├── market/         # Market data module (Public API)
+│   ├── orderbook/      # Order book module (WebSocket)
+│   ├── polygon/        # On-chain operations module (USDC/CTF)
+│   ├── trading/        # Trading module (CLOB API)
+│   └── websocket/      # WebSocket module (order book / orders / trades)
+├── pkg/                # Public utility packages
+│   ├── aws/            # AWS service integration (Secrets Manager)
+│   ├── common/         # Common constants and endpoints
+│   ├── errors/         # Error definitions
+│   ├── http/           # HTTP client
+│   ├── logger/         # Logging utilities
+│   └── utils/          # General utility functions
+├── apps/               # Applications
+│   ├── makerladder/    # MakerLadder market-making strategy
+│   └── examples/       # Usage example code
+└── docs/               # Documentation
 ```
 
-## 架构概览
+## Architecture Overview
 
-SDK 采用模块化设计，统一入口 `NewSDK` 自动初始化各子模块：
+The SDK follows a modular design. The unified entry point `NewSDK` automatically initializes each sub-module:
 
 ```go
 sdk, _ := polymarket.NewSDK(config, privateKey)
-// sdk.Markets   - 市场数据 (Public Gamma API)
-// sdk.OrderBook - 实时行情 (Public WebSocket)
-// sdk.Trading   - 交易执行 (L2 Auth CLOB API)
-// sdk.Polygon   - 链上操作 (L1 Auth / Gasless)
-// Auth 模块虽然主要由 Trading 内部调用，但也可用于独立的签名和凭证管理
+// sdk.Markets   - Market data (Public Gamma API)
+// sdk.OrderBook - Real-time quotes (Public WebSocket)
+// sdk.Trading   - Trade execution (L2 Auth CLOB API)
+// sdk.Polygon   - On-chain operations (L1 Auth / Gasless)
+// The Auth module is mainly invoked internally by Trading, but can also be used
+// standalone for signing and credential management.
 
-// WebSocket 模块可独立使用:
-// websocket.MarketManager - 订单簿实时数据 (Public)
-// websocket.UserManager   - 订单/成交事件 (Private, 需 API Key)
+// The WebSocket module can be used independently:
+// websocket.MarketManager - Real-time order book data (Public)
+// websocket.UserManager   - Order/trade events (Private, requires API Key)
 ```
 
-## 模块功能说明
+## Module Reference
 
-### 1. Markets 模块
-> 提供市场元数据查询，基于 Gamma API，无需认证。
+### 1. Markets Module
+> Provides market metadata queries via the Gamma API. No authentication required.
 
-| 功能 | 方法示例 | 说明 |
+| Feature | Example Methods | Description |
 | :--- | :--- | :--- |
-| **市场列表** | `GetActiveMarkets`, `GetFeaturedMarkets` | 获取活跃或精选市场 |
-| **市场详情** | `GetMarket`, `GetMarketBySlug`, `GetMarketByConditionID` | 获取单个市场详细信息 |
-| **筛选搜索** | `SearchMarkets`, `GetMarketsByTag`, `GetMarketsByCategory` | 按关键词、标签或分类搜索 |
-| **特殊市场** | `GetNegRiskMarkets`, `GetTopVolumeMarkets`, `GetEndingSoonMarkets` | 获取 NegRisk、高交易量或即将结束的市场 |
-| **分页查询** | `GetMarkets`, `GetAllMarkets` | 基础列表查询，支持分页和自定义参数 |
+| **Market lists** | `GetActiveMarkets`, `GetFeaturedMarkets` | Fetch active or featured markets |
+| **Market details** | `GetMarket`, `GetMarketBySlug`, `GetMarketByConditionID` | Fetch details for a single market |
+| **Filter & search** | `SearchMarkets`, `GetMarketsByTag`, `GetMarketsByCategory` | Search by keyword, tag, or category |
+| **Special markets** | `GetNegRiskMarkets`, `GetTopVolumeMarkets`, `GetEndingSoonMarkets` | Fetch NegRisk, high-volume, or soon-to-close markets |
+| **Paginated queries** | `GetMarkets`, `GetAllMarkets` | Basic list queries with pagination and custom parameters |
 
-*接口定义参考: `market/types.go` - `MarketAPI`*
+*Interface definition: `market/types.go` - `MarketAPI`*
 
-### 2. OrderBook 模块
-> 维护本地实时订单簿，无需认证。
+### 2. OrderBook Module
+> Maintains a local real-time order book. No authentication required.
 
-| 功能 | 方法示例 | 说明 |
+| Feature | Example Methods | Description |
 | :--- | :--- | :--- |
-| **订阅** | `Subscribe([]string{tokenID})` | 订阅 Token 实时更新 |
-| **最优价** | `GetBestBid`, `GetBestAsk`, `GetBBO` | 获取最佳买卖价及量 |
-| **计算** | `GetMidPrice`, `GetSpread` | 计算中间价和价差 |
-| **深度** | `GetDepth(tokenID, depth)` | 获取指定深度的买卖盘 |
-| **模拟** | `SimulateBuyAsks`, `ScanAsksBelow` | 模拟吃单成本计算 |
+| **Subscribe** | `Subscribe([]string{tokenID})` | Subscribe to real-time updates for a token |
+| **Best price** | `GetBestBid`, `GetBestAsk`, `GetBBO` | Get best bid/ask price and size |
+| **Calculations** | `GetMidPrice`, `GetSpread` | Compute mid price and spread |
+| **Depth** | `GetDepth(tokenID, depth)` | Get bid/ask levels at a given depth |
+| **Simulation** | `SimulateBuyAsks`, `ScanAsksBelow` | Simulate order fill cost calculation |
 
-*接口定义参考: `orderbook/types.go` - `ClientAPI`*
+*Interface definition: `orderbook/types.go` - `ClientAPI`*
 
-### 3. WebSocket 模块
-> 提供实时 WebSocket 订阅，包含公开订单簿数据和私有订单/成交事件。
+### 3. WebSocket Module
+> Provides real-time WebSocket subscriptions, including public order book data and private order/trade events.
 
-#### Market Channel (公开)
-订阅实时订单簿更新，无需认证。
+#### Market Channel (Public)
+Subscribe to real-time order book updates. No authentication required.
 
-| 功能 | 方法示例 | 说明 |
+| Feature | Example Methods | Description |
 | :--- | :--- | :--- |
-| **订阅** | `Subscribe(tokenIDs)` | 订阅多个 Token 的订单簿 |
-| **订单簿** | `GetOrderBook(tokenID)` | 获取指定 Token 的订单簿 |
-| **状态** | `IsInitialized(tokenID)` | 检查订单簿是否初始化 |
-| **更新** | `Updates()` | 获取更新通知 Channel |
+| **Subscribe** | `Subscribe(tokenIDs)` | Subscribe to order books for multiple tokens |
+| **Order book** | `GetOrderBook(tokenID)` | Get the order book for a given token |
+| **State** | `IsInitialized(tokenID)` | Check whether the order book is initialized |
+| **Updates** | `Updates()` | Get the update notification channel |
 
 ```go
 manager := websocket.NewMarketManager(config)
@@ -100,15 +101,15 @@ for update := range manager.Updates() {
 }
 ```
 
-#### User Channel (私有)
-订阅订单状态和成交事件，需要 API Key 认证。
+#### User Channel (Private)
+Subscribe to order status and trade events. Requires API Key authentication.
 
-| 功能 | 方法示例 | 说明 |
+| Feature | Example Methods | Description |
 | :--- | :--- | :--- |
-| **订阅** | `Subscribe(conditionIDs)` | 订阅市场的订单/成交事件 |
-| **订单更新** | `OrderUpdates()` | 获取订单事件 Channel |
-| **成交更新** | `TradeUpdates()` | 获取成交事件 Channel |
-| **回调** | `OnOrder`, `OnTrade` | 设置事件回调 |
+| **Subscribe** | `Subscribe(conditionIDs)` | Subscribe to order/trade events for markets |
+| **Order updates** | `OrderUpdates()` | Get the order event channel |
+| **Trade updates** | `TradeUpdates()` | Get the trade event channel |
+| **Callbacks** | `OnOrder`, `OnTrade` | Set event callbacks |
 
 ```go
 auth := &websocket.WSAuthPayload{
@@ -119,89 +120,89 @@ auth := &websocket.WSAuthPayload{
 manager := websocket.NewUserManager(config, auth)
 manager.Subscribe([]string{conditionID})
 
-// 订单事件: PLACEMENT, UPDATE, CANCELLATION
+// Order events: PLACEMENT, UPDATE, CANCELLATION
 for order := range manager.OrderUpdates() {
     logger.Info("order", "type", order.Type, "id", order.ID, "price", order.Price)
 }
 
-// 成交事件: MATCHED, MINED, CONFIRMED
+// Trade events: MATCHED, MINED, CONFIRMED
 for trade := range manager.TradeUpdates() {
     logger.Info("trade", "status", trade.Status, "price", trade.Price, "size", trade.Size)
 }
 ```
 
-#### 日志
-WebSocket 模块使用全局 logger，日志输出到 `ws.log`：
+#### Logging
+The WebSocket module uses a global logger; logs are written to `ws.log`:
 ```go
-// 初始化全局 logger
+// Initialize the global logger
 cleanup := logger.Init("info", "logs")
 defer cleanup()
 
-// WebSocket 日志自动写入 logs/ws.log
+// WebSocket logs are automatically written to logs/ws.log
 ```
 
-*接口定义参考: `websocket/types.go`, `websocket/market_manager.go`, `websocket/user_manager.go`*
+*Interface definitions: `websocket/types.go`, `websocket/market_manager.go`, `websocket/user_manager.go`*
 
-### 4. Trading 模块
-> 核心交易功能，需 L2 (API Key) 认证。SDK 会自动处理签名。
+### 4. Trading Module
+> Core trading functionality. Requires L2 (API Key) authentication. The SDK handles signing automatically.
 
-| 功能 | 方法示例 | 说明 |
+| Feature | Example Methods | Description |
 | :--- | :--- | :--- |
-| **下单** | `CreateOrder` | 创建并提交订单 (GTC/FOK/GTD) |
-| **撤单** | `CancelOrder`, `CancelAllOrders` | 撤销指定或全部订单 |
-| **账户** | `GetBalanceAllowance` | 查询 USDC/Token 余额 |
-| **历史** | `GetTrades` | 查询历史成交记录 |
+| **Place order** | `CreateOrder` | Create and submit an order (GTC/FOK/GTD) |
+| **Cancel order** | `CancelOrder`, `CancelAllOrders` | Cancel a specific order or all orders |
+| **Account** | `GetBalanceAllowance` | Query USDC/token balance |
+| **History** | `GetTrades` | Query historical trade records |
 
-*接口定义参考: `trading/types.go` - `Client` (interface)*
+*Interface definition: `trading/types.go` - `Client` (interface)*
 
-### 5. Polygon 模块
-> 链上合约交互，需 L1 (私钥) 认证。支持 Gasless 模式。
+### 5. Polygon Module
+> On-chain contract interactions. Requires L1 (private key) authentication. Supports Gasless mode.
 
-| 功能 | 方法示例 | 说明 |
+| Feature | Example Methods | Description |
 | :--- | :--- | :--- |
-| **铸造** | `SplitPosition` | USDC → YES + NO |
-| **销毁** | `MergePosition` | YES + NO → USDC |
-| **赎回** | `RedeemPosition` | 结算后兑换获胜 Token |
-| **配置** | `EnableGasless` | 默认启用 Relayer 代付 Gas |
+| **Mint** | `SplitPosition` | USDC → YES + NO |
+| **Burn** | `MergePosition` | YES + NO → USDC |
+| **Redeem** | `RedeemPosition` | Exchange the winning token after settlement |
+| **Config** | `EnableGasless` | Uses a relayer to cover gas by default |
 
-*接口定义参考: `polygon/types.go` - `Client` (interface)*
+*Interface definition: `polygon/types.go` - `Client` (interface)*
 
-### 6. Auth 模块
-> 基础认证服务，负责签名和凭证管理。通常由 SDK 自动处理，但也可独立使用。
+### 6. Auth Module
+> Base authentication service responsible for signing and credential management. Typically handled automatically by the SDK, but can also be used standalone.
 
-| 功能 | 方法示例 | 说明 |
+| Feature | Example Methods | Description |
 | :--- | :--- | :--- |
-| **L1 签名** | `NewL1Signer` | 创建 EIP-712 签名器 (私钥操作) |
-| **L2 签名** | `NewL2Signer` | 创建 HMAC 签名器 (API 请求鉴权) |
-| **凭证管理** | `CreateAPIKey`, `DeriveAPIKey` | 生成随机或确定性 API 凭证 |
-| **结构定义** | `Credentials` | 定义 API Key, Secret, Passphrase 结构 |
+| **L1 signing** | `NewL1Signer` | Create an EIP-712 signer (private key operations) |
+| **L2 signing** | `NewL2Signer` | Create an HMAC signer (API request authentication) |
+| **Credential management** | `CreateAPIKey`, `DeriveAPIKey` | Generate random or deterministic API credentials |
+| **Struct definitions** | `Credentials` | Defines the API Key, Secret, and Passphrase structure |
 
-*接口定义参考: `auth/signer.go`, `auth/credentials.go`*
+*Interface definitions: `auth/signer.go`, `auth/credentials.go`*
 
 ---
 
-## 快速开始
+## Quick Start
 
-### 安装
+### Installation
 ```bash
 go get github.com/polymarket/go-sdk
 ```
 
-### 初始化
+### Initialization
 
-**1. 公开模式 (仅查询)**
-无需私钥，仅可用 `Markets` 和 `OrderBook` 模块。
+**1. Public mode (query only)**
+No private key required; only the `Markets` and `OrderBook` modules are available.
 ```go
 config := polymarket.DefaultConfig()
 sdk := polymarket.NewPublicSDK(config)
 defer sdk.Close()
 
-// 查询市场
+// Query markets
 markets, _ := sdk.Markets.GetActiveMarkets(ctx, 10)
 ```
 
-**2. 完整模式 (交易 + 链上)**
-需提供私钥，可用所有模块。
+**2. Full mode (trading + on-chain)**
+Requires a private key; all modules are available.
 ```go
 privateKey := os.Getenv("PRIVATE_KEY")
 sdk, err := polymarket.NewSDK(nil, privateKey)
@@ -210,52 +211,52 @@ if err != nil {
 }
 defer sdk.Close()
 
-// 首次使用自动创建/衍生 API 凭证
+// Automatically creates/derives API credentials on first use
 creds, _ := sdk.Trading.CreateOrDeriveAPICredentials(ctx)
 ```
 
-### 配置说明 (Config)
+### Configuration (Config)
 
 ```go
 type Config struct {
-    // API 端点
-    GammaEndpoint string // Gamma API (市场数据)
-    CLOBEndpoint  string // CLOB API (交易)
-    WSEndpoint    string // WebSocket (订单簿实时数据)
+    // API endpoints
+    GammaEndpoint string // Gamma API (market data)
+    CLOBEndpoint  string // CLOB API (trading)
+    WSEndpoint    string // WebSocket (real-time order book data)
 
-    // 策略配置
+    // Strategy configuration
     HTTPTimeout  time.Duration
     MaxRetries   int
     
     // Polygon / Gasless
     RPCEndpoint     string
-    UseGasless      bool // 默认 true (免 Matic)
-    DisablePolygon  bool // 测试环境可设为 true 跳过链上初始化
+    UseGasless      bool // Default true (no Matic needed)
+    DisablePolygon  bool // Set to true in test environments to skip on-chain initialization
 }
 ```
 
 ---
 
-## 开发调试
+## Development & Debugging
 
-### 常用指令
+### Common Commands
 
 ```bash
-# 运行所有测试
+# Run all tests
 go test ./...
 
-# 运行特定模块测试 (如 trading)
+# Run tests for a specific module (e.g. trading)
 go test ./trading/...
 
-# 格式化代码
+# Format code
 go fmt ./...
 
-# 运行示例
+# Run examples
 go run examples/main.go
 go run examples/trading/main.go
 ```
 
-### 文档资源
-*   [API Endpoints 参考](docs/ENDPOINTS.md) - 官方 API 端点完整列表
-*   [认证鉴权详解 (Auth & Methods)](docs/AUTH_AND_METHODS.md)
-*   [Gasless 交易指南](docs/GASLESS_TRANSACTIONS.md)
+### Documentation
+*   [API Endpoints Reference](docs/ENDPOINTS.md) - Complete list of official API endpoints
+*   [Authentication & Methods (Auth & Methods)](docs/AUTH_AND_METHODS.md)
+*   [Gasless Transactions Guide](docs/GASLESS_TRANSACTIONS.md)

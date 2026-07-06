@@ -1,55 +1,55 @@
-# Polymarket Polygon 模块使用示例
+# Polymarket Polygon Module Usage Examples
 
-本目录包含 Polygon 链上操作的完整示例代码，涵盖了 **Gasless** 模式下的 Split、Merge 和 Redeem 操作。
+This directory contains complete example code for Polygon on-chain operations, covering the Split, Merge, and Redeem operations in **Gasless** mode.
 
-## 功能列表
+## Feature List
 
-1. **Split** (拆分): 将 USDC 拆分为 YES 和 NO 条件代币。
-2. **Merge** (合并): 将 YES 和 NO 条件代币合并回 USDC。
-3. **Redeem** (赎回): 市场决议后，将获胜的条件代币赎回为 USDC。
-4. **Gasless**: 所有操作均通过 Relayer 执行，用户无需支付 MATIC Gas 费。
+1. **Split**: Split USDC into YES and NO conditional tokens.
+2. **Merge**: Merge YES and NO conditional tokens back into USDC.
+3. **Redeem**: After a market resolves, redeem the winning conditional tokens for USDC.
+4. **Gasless**: All operations are executed through a relayer, so users pay no MATIC gas fees.
 
-## 前置条件
+## Prerequisites
 
-1. **Builder API Key**: 在 [Polymarket 官网](https://polymarket.com/settings?tab=builder) 申请，用于 Relayer 鉴权。
-2. **Proxy Wallet**: 确保你的账户已激活 Proxy Wallet（在官网进行过一次充值或交易）。
-3. **配置文件**: 填写 `confidential/config.json`（参考 `config.example.json`）。
+1. **Builder API Key**: Apply on the [Polymarket website](https://polymarket.com/settings?tab=builder), used for relayer authentication.
+2. **Proxy Wallet**: Make sure your account has an activated Proxy Wallet (i.e. you have made at least one deposit or trade on the website).
+3. **Config file**: Fill out `confidential/config.json` (see `config.example.json`).
 
-## 示例代码
+## Example Code
 
-### 1. 综合流程测试 (`main.go`)
+### 1. End-to-End Flow Test (`main.go`)
 
-这是一个端到端的完整测试脚本，演示了：
-1. **查询余额**: 包括 USDC、POL 和条件代币。
-2. **寻找市场**: 自动定位当前活跃的 15m 市场。
-3. **执行交易**: 挂单买入 YES 和 NO 代币（Taker 单）。
-4. **执行 Merge**: 将持有的 YES+NO 合并回 USDC（Gasless）。
-5. **收益计算**: 估算节省的 Gas 费用。
+This is a complete end-to-end test script that demonstrates:
+1. **Query balances**: Including USDC, POL, and conditional tokens.
+2. **Find a market**: Automatically locates the currently active 15m market.
+3. **Execute trades**: Place orders to buy YES and NO tokens (taker orders).
+4. **Execute Merge**: Merge the held YES+NO back into USDC (Gasless).
+5. **Profit calculation**: Estimate the gas fees saved.
 
-**运行方式**:
+**How to run**:
 ```bash
 go run examples/polygon/main.go
 ```
 
-### 2. Redeem 专项测试 (`redeem_position/main.go`)
+### 2. Dedicated Redeem Test (`redeem_position/main.go`)
 
-专门用于测试市场决议后的赎回功能。
+Dedicated to testing the redeem functionality after a market resolves.
 
-**功能**:
-- 验证配置有效性。
-- 查询初始 YES/NO 余额。
-- 执行 Gasless Redeem (自动赎回 YES+NO)。
-- 查询最终余额验证结果。
+**Features**:
+- Validate configuration.
+- Query initial YES/NO balances.
+- Execute a Gasless Redeem (automatically redeems YES+NO).
+- Query final balances to verify the result.
 
-**运行方式**:
-1. 修改 `main.go` 中的 `MarketSlug` 为已决议的市场 Slug。
-2. 运行:
+**How to run**:
+1. Change `MarketSlug` in `main.go` to the slug of a resolved market.
+2. Run:
 ```bash
 go run examples/polygon/redeem_position/main.go
 ```
 
-## 常见问题
+## FAQ
 
-- **401 Unauthorized**: 检查 `config.json` 中的 `builder` 字段是否正确填写。
-- **Insufficient Balance**: 确保 Proxy Wallet 中有足够的 USDC（Split/Buy）或条件代币（Merge/Redeem）。
-- **Invalid Market**: 确保 `MarketSlug` 正确且市场处于预期状态（如 Redeem 需要市场已决议）。
+- **401 Unauthorized**: Check that the `builder` field in `config.json` is filled out correctly.
+- **Insufficient Balance**: Make sure the Proxy Wallet has enough USDC (Split/Buy) or conditional tokens (Merge/Redeem).
+- **Invalid Market**: Make sure `MarketSlug` is correct and the market is in the expected state (e.g. Redeem requires the market to be resolved).

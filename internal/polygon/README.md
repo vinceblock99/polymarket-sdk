@@ -1,55 +1,55 @@
-# Polymarket Polygon 模块
+# Polymarket Polygon Module
 
-Polygon 模块提供直接与 Polygon 链上 CTF Exchange 智能合约交互的功能，支持条件代币的 Split、Merge 和 Redeem 操作。
+The Polygon module provides functionality for interacting directly with the on-chain CTF Exchange smart contract on Polygon, supporting Split, Merge, and Redeem operations for conditional tokens.
 
-## 功能特性
+## Features
 
-### 核心功能
+### Core Functionality
 
-1. **Split Position** (分割头寸)
-   - USDC → YES + NO 条件代币
-   - 用于做市、套利策略
-   - 1:1 分割比例
+1. **Split Position**
+   - USDC → YES + NO conditional tokens
+   - Used for market-making and arbitrage strategies
+   - 1:1 split ratio
 
-2. **Merge Position** (合并头寸)
+2. **Merge Position**
    - YES + NO → USDC
-   - 提前退出市场
-   - 无需等待结算
+   - Exit a market early
+   - No need to wait for settlement
 
-3. **Redeem Position** (赎回头寸)
-   - 获胜代币 → USDC
-   - 市场结算后执行
-   - 收取 0.8% 手续费
+3. **Redeem Position**
+   - Winning tokens → USDC
+   - Executed after market settlement
+   - Charges a 0.8% fee
 
-4. **余额查询**
-   - POL (Polygon 原生代币)
+4. **Balance queries**
+   - POL (Polygon native token)
    - USDC (ERC-20)
-   - 条件代币 (ERC-1155)
+   - Conditional tokens (ERC-1155)
 
-### 交易模式与 Gasless ⭐
+### Trading Modes and Gasless ⭐
 
-本模块核心优势是支持 **Gasless (免 Gas)** 交易。
+The core advantage of this module is support for **Gasless** transactions.
 
-- **原理**：用户签名 → Relayer 代付 Gas 上链 → Proxy Wallet 执行。
-- **费用**：Gas 费由 Polymarket 承担，用户只需持有 USDC。
-- **钱包类型**（配置 `signature_type`）：
-    - `1` = **Proxy Wallet** (Magic/Email 用户，默认)
-    - `2` = **Safe Wallet** (MetaMask/Gnosis Safe 用户)
-- **市场类型**：
-    - **普通市场**：直接调用 Split/Merge/Redeem。
-    - **NegRisk 市场**：调用带 `*NegRisk` 后缀的方法（底层走 `NegRiskAdapter` 合约）。
+- **How it works**: User signs → relayer pays gas and submits on-chain → Proxy Wallet executes.
+- **Fees**: Gas fees are covered by Polymarket; users only need to hold USDC.
+- **Wallet types** (configured via `signature_type`):
+    - `1` = **Proxy Wallet** (Magic/Email users, default)
+    - `2` = **Safe Wallet** (MetaMask/Gnosis Safe users)
+- **Market types**:
+    - **Standard markets**: Call Split/Merge/Redeem directly.
+    - **NegRisk markets**: Call the methods with the `*NegRisk` suffix (which route through the `NegRiskAdapter` contract under the hood).
 
-> **结论**：钱包类型与 NegRisk 是两个独立维度，可任意组合。
+> **Conclusion**: Wallet type and NegRisk are two independent dimensions and can be combined freely.
 
-## 快速开始
+## Quick Start
 
-### 安装
+### Installation
 
 ```bash
 go get github.com/polymarket/go-sdk
 ```
 
-### 初始化 (Gasless 模式)
+### Initialization (Gasless Mode)
 
 ```go
 package main
@@ -61,48 +61,48 @@ import (
 )
 
 func main() {
-    // 1. 配置 Builder API Key (必须)
+    // 1. Configure the Builder API Key (required)
     config := polygon.DefaultConfig()
     config.BuilderConfig = &polygon.BuilderConfig{
-        Address:    "0xProxyWalletAddress...", // 通常是你的 Proxy Wallet 地址
+        Address:    "0xProxyWalletAddress...", // Usually your Proxy Wallet address
         APIKey:     "your-builder-api-key",
         Secret:     "your-builder-secret",
         Passphrase: "your-builder-passphrase",
     }
 
-    // 2. 创建 Relayer 客户端
-    // privateKey: 你的 EOA 私钥 (用于签名)
+    // 2. Create the relayer client
+    // privateKey: your EOA private key (used for signing)
     client, err := polygon.NewRelayerClient("your-private-key-hex", config)
     if err != nil { panic(err) }
     
-    // ... 开始操作
+    // ... start operating
 }
 ```
 
-## API 参考
+## API Reference
 
 ### 1. Split Position (USDC → Tokens)
 
-将 USDC 拆分为等量的 YES 和 NO 代币。
+Split USDC into equal amounts of YES and NO tokens.
 
 ```go
-// 普通市场
+// Standard market
 resp, err := client.SplitPositionGasless(
-    conditionID, // 市场的 ConditionID (bytes32)
-    amount,      // 拆分金额 (wei), e.g. 1 USDC = 1000000
+    conditionID, // The market's ConditionID (bytes32)
+    amount,      // Split amount (wei), e.g. 1 USDC = 1000000
 )
 
-// NegRisk 市场
+// NegRisk market
 resp, err := client.SplitPositionGaslessNegRisk(conditionID, amount)
 ```
 
 ### 2. Merge Position (Tokens → USDC)
 
-将等量的 YES 和 NO 代币合并回 USDC。
-**注意**：需要传入明确的 Token ID（可从 `Market` 对象获取）。
+Merge equal amounts of YES and NO tokens back into USDC.
+**Note**: You must pass explicit Token IDs (obtainable from the `Market` object).
 
 ```go
-// 普通市场
+// Standard market
 resp, err := client.MergePositionGaslessWithTokens(
     conditionID,
     amount,
@@ -110,7 +110,7 @@ resp, err := client.MergePositionGaslessWithTokens(
     noTokenID,  // NO Token ID (big.Int)
 )
 
-// NegRisk 市场
+// NegRisk market
 resp, err := client.MergePositionGaslessWithTokensNegRisk(
     conditionID, amount, yesTokenID, noTokenID,
 )
@@ -118,50 +118,50 @@ resp, err := client.MergePositionGaslessWithTokensNegRisk(
 
 ### 3. Redeem Position (Winning Tokens → USDC)
 
-市场决议后，赎回获胜的代币。
-**注意**：默认同时赎回 YES 和 NO（以此覆盖所有可能获胜的 Outcome）。
+After a market resolves, redeem the winning tokens.
+**Note**: By default this redeems both YES and NO (to cover every possible winning outcome).
 
 ```go
-// 普通市场 (自动赎回所有 Outcome)
+// Standard market (automatically redeems all outcomes)
 resp, err := client.RedeemPositionGasless(conditionID)
 
-// NegRisk 市场 (需指定每个 Token 的赎回数量)
-// amounts 对应 outcome index 顺序
+// NegRisk market (requires specifying the redeem amount for each token)
+// amounts follow the outcome index order
 resp, err := client.RedeemPositionGaslessNegRisk(conditionID, amounts)
 ```
 
-### 4. 余额查询
+### 4. Balance Queries
 
 ```go
-// 查询 USDC
+// Query USDC
 bal, _ := client.GetUSDCBalance(proxyAddress)
 
-// 查询特定 Token (YES/NO)
+// Query a specific token (YES/NO)
 bal, _ := client.GetTokenBalance(tokenID, proxyAddress)
 
-// 查询 POL (Matic)
+// Query POL (Matic)
 bal, _ := client.GetPOLBalance()
 ```
 
-## 配置说明
+## Configuration
 
-`polygon.Config` 关键字段：
+Key fields of `polygon.Config`:
 
-| 字段 | 说明 | 默认值 |
+| Field | Description | Default |
 | :--- | :--- | :--- |
-| `RPCEndpoint` | Polygon RPC 节点 | `https://polygon-rpc.com` |
-| `ChainID` | 链 ID | `137` (Mainnet) |
-| `SignatureType` | 钱包类型 (`0`=EOA, `1`=Proxy, `2`=Safe) | `1` |
-| `BuilderConfig` | Relayer 认证信息 | `nil` (必须手动配置) |
-| `NegRiskAdapterAddress` | NegRisk 适配器合约地址 | (内置主网地址) |
+| `RPCEndpoint` | Polygon RPC node | `https://polygon-rpc.com` |
+| `ChainID` | Chain ID | `137` (Mainnet) |
+| `SignatureType` | Wallet type (`0`=EOA, `1`=Proxy, `2`=Safe) | `1` |
+| `BuilderConfig` | Relayer authentication info | `nil` (must be configured manually) |
+| `NegRiskAdapterAddress` | NegRisk adapter contract address | (built-in mainnet address) |
 
-## 常见问题
+## FAQ
 
-1.  **ConditionID 从哪来？**
-    从 `sdk.Market` 对象中获取 `ConditionID` 字段。不同市场的 ConditionID 是唯一的。
+1.  **Where does the ConditionID come from?**
+    Get the `ConditionID` field from the `sdk.Market` object. Each market has a unique ConditionID.
 
-2.  **TokenID 从哪来？**
-    从 `sdk.Market` 对象中获取 `TokenID` (CLOB Token ID) 或使用 `GetYesNoTokenIDs()` 方法。
+2.  **Where does the TokenID come from?**
+    Get the `TokenID` (CLOB Token ID) from the `sdk.Market` object, or use the `GetYesNoTokenIDs()` method.
 
-3.  **为什么需要 Builder Key？**
-    Gasless 交易通过 Relayer 发送，Builder Key 是使用 Relayer 服务的凭证。可在 Polymarket 官网设置页面申请。
+3.  **Why is a Builder Key needed?**
+    Gasless transactions are sent through a relayer, and the Builder Key is the credential for using the relayer service. You can apply for one on the settings page of the Polymarket website.
